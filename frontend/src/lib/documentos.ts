@@ -25,8 +25,8 @@ export const TIPOS_DOCUMENTO: InfoTipoDocumento[] = [
   { codigo: 'OTRO', etiqueta: 'Otro', grupo: 'Otros', icono: 'file' },
 ];
 
-export const AYUDA_ENLACE_DOCUMENTO =
-  'Pegá el enlace al archivo (en SAE, una carpeta compartida o la web del fabricante)';
+/** MQ2, 4: los archivos se suben; el enlace queda para lo que vive afuera. */
+export const AYUDA_ENLACE_DOCUMENTO = 'Para videos o manuales en la web del fabricante';
 
 export function infoTipoDocumento(tipo: string): InfoTipoDocumento {
   return TIPOS_DOCUMENTO.find((t) => t.codigo === tipo) ?? TIPOS_DOCUMENTO[TIPOS_DOCUMENTO.length - 1];

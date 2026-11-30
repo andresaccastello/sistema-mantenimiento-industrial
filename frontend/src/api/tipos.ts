@@ -71,6 +71,8 @@ export interface ConfiguracionPublica {
   nombre_empresa: string | null;
   tiene_logo: boolean;
   actualizado_en?: string;
+  /** MQ2: si se pueden subir archivos (si no, el front no muestra "Subir archivo"). */
+  archivos_habilitados: boolean;
 }
 
 export type PrioridadNotificacion = 'ALTA' | 'NORMAL' | 'BAJA' | string;
@@ -275,13 +277,20 @@ export interface ParticipantesIntervencion {
 /** MQ1, 1: `GET /api/maquinas/:id/documentos`, `POST` y `PATCH /api/documentos/:id`. */
 export type TipoDocumento = 'MANUAL' | 'FOTO' | 'VIDEO' | 'INSTRUCTIVO' | 'PLANO' | 'OTRO';
 
+export type OrigenDocumento = 'ENLACE' | 'ARCHIVO';
+
 export interface DocumentoMaquina {
   id: number;
   maquina_id: number;
   titulo: string;
   tipo: TipoDocumento;
-  url: string;
+  /** Solo los ENLACE; un ARCHIVO se abre con GET /api/documentos/:id/descarga (MQ2). */
+  url: string | null;
   notas: string | null;
+  origen: OrigenDocumento;
+  nombre_archivo: string | null;
+  tipo_mime: string | null;
+  tamano_bytes: number | null;
   creado_por: { id: number; nombre: string; apellido: string | null };
   creado_en: string;
   actualizado_en: string;
@@ -292,6 +301,36 @@ export interface CuerpoDocumento {
   tipo?: TipoDocumento;
   url?: string;
   notas?: string | null;
+}
+
+/** MQ2: POST /api/maquinas/:id/documentos/subida */
+export interface CuerpoSubidaDocumento {
+  titulo: string;
+  tipo: TipoDocumento;
+  nombre_archivo: string;
+  tipo_mime: string;
+  tamano_bytes: number;
+}
+
+export interface SubidaDocumento {
+  id: number;
+  url_subida: string;
+  expira_en: string;
+}
+
+/** MQ2: GET /api/documentos/:id/descarga */
+export interface DescargaDocumento {
+  url: string;
+  expira_en: string;
+}
+
+/** MQ2: GET /api/configuracion/almacenamiento */
+export interface UsoAlmacenamiento {
+  habilitado: boolean;
+  transporte: 'r2' | 'simulado' | null;
+  archivos: number;
+  bytes: number;
+  limite_gratis_bytes: number;
 }
 
 export interface IntervencionCreada {

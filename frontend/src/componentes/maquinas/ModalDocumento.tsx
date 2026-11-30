@@ -16,9 +16,13 @@ interface Props {
 
 const OPCIONES_TIPO = TIPOS_DOCUMENTO.map((t) => ({ value: t.codigo, label: t.etiqueta }));
 
-/** MQ1, 4.1: alta y edición de un documento de la máquina (solo el enlace). */
+/**
+ * MQ1, 4.1: alta y edición de un documento de la máquina (solo el enlace).
+ * MQ2, 4: un archivo subido se edita igual, pero no tiene enlace.
+ */
 export function ModalDocumento({ maquinaId, documento, onCerrar, onGuardado }: Props) {
   const actual = documento !== null && documento !== 'nuevo' ? documento : null;
+  const esArchivo = actual?.origen === 'ARCHIVO';
   const [titulo, setTitulo] = useState('');
   const [tipo, setTipo] = useState<TipoDocumento>('MANUAL');
   const [url, setUrl] = useState('');
@@ -40,12 +44,14 @@ export function ModalDocumento({ maquinaId, documento, onCerrar, onGuardado }: P
   const guardar = async () => {
     const t = titulo.trim();
     const errT = t === '' ? 'Cargá el título' : null;
-    const errU = validarEnlaceDocumento(url);
+    const errU = esArchivo ? null : validarEnlaceDocumento(url);
     setErrorTitulo(errT);
     setErrorUrl(errU);
     if (errT || errU) return;
 
-    const cuerpo: CuerpoDocumento = { titulo: t, tipo, url: url.trim(), notas: notas.trim() || null };
+    const cuerpo: CuerpoDocumento = esArchivo
+      ? { titulo: t, tipo, notas: notas.trim() || null }
+      : { titulo: t, tipo, url: url.trim(), notas: notas.trim() || null };
     setGuardando(true);
     try {
       if (actual) {
@@ -63,7 +69,7 @@ export function ModalDocumento({ maquinaId, documento, onCerrar, onGuardado }: P
   };
 
   return (
-    <Modal opened={documento !== null} onClose={onCerrar} title={actual ? 'Editar documento' : 'Agregar documento'} centered>
+    <Modal opened={documento !== null} onClose={onCerrar} title={actual ? 'Editar documento' : 'Agregar enlace'} centered>
       <Stack gap="md">
         <TextInput
           label="Título"
@@ -86,19 +92,21 @@ export function ModalDocumento({ maquinaId, documento, onCerrar, onGuardado }: P
           allowDeselect={false}
           required
         />
-        <TextInput
-          label="Enlace"
-          description={AYUDA_ENLACE_DOCUMENTO}
-          placeholder="https://"
-          maxLength={1000}
-          required
-          value={url}
-          onChange={(e) => {
-            setUrl(e.currentTarget.value);
-            setErrorUrl(null);
-          }}
-          error={errorUrl}
-        />
+        {!esArchivo && (
+          <TextInput
+            label="Enlace"
+            description={AYUDA_ENLACE_DOCUMENTO}
+            placeholder="https://"
+            maxLength={1000}
+            required
+            value={url}
+            onChange={(e) => {
+              setUrl(e.currentTarget.value);
+              setErrorUrl(null);
+            }}
+            error={errorUrl}
+          />
+        )}
         <Textarea
           label="Notas"
           placeholder="Opcional"

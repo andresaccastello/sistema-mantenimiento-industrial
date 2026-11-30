@@ -1,25 +1,25 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Anchor, Button, Group, Modal, Paper, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { Button, Group, Modal, Paper, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   IconBook,
-  IconEdit,
-  IconExternalLink,
   IconFile,
+  IconLink,
   IconListCheck,
   IconPhoto,
-  IconPlus,
   IconRuler2,
-  IconTrash,
+  IconUpload,
   IconVideo,
 } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { DocumentoMaquina } from '../../api/tipos';
+import type { ConfiguracionPublica, DocumentoMaquina } from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import { mensajeError } from '../../lib/errores';
 import { agruparDocumentos, type IconoDocumento } from '../../lib/documentos';
+import { FilaDocumento } from './FilaDocumento';
 import { ModalDocumento } from './ModalDocumento';
+import { ModalSubirArchivo } from './ModalSubirArchivo';
 
 const ICONOS: Record<IconoDocumento, typeof IconBook> = {
   book: IconBook,
@@ -36,20 +36,28 @@ interface Props {
 }
 
 /**
- * MQ1, 4.1: los documentos de la máquina, agrupados por tipo. Cada uno es un enlace que abre en
- * una pestaña nueva; nunca se incrusta. Con DOCUMENTOS_GESTIONAR, alta, edición y borrado.
+ * MQ1, 4.1: los documentos de la máquina, agrupados por tipo. Con DOCUMENTOS_GESTIONAR, alta,
+ * edición y borrado.
+ * MQ2, 4: también archivos subidos (PDF y fotos), si la subida está habilitada. Los enlaces siguen,
+ * para videos o manuales en la web del fabricante.
  */
 export function BloqueDocumentosMaquina({ maquinaId, maquinaActiva }: Props) {
   const { tienePermiso } = useAuth();
   const gestiona = tienePermiso('DOCUMENTOS_GESTIONAR');
   const queryClient = useQueryClient();
   const [enEdicion, setEnEdicion] = useState<null | 'nuevo' | DocumentoMaquina>(null);
+  const [subiendo, setSubiendo] = useState(false);
   const [borrando, setBorrando] = useState<DocumentoMaquina | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   const { data, isPending } = useQuery<DocumentoMaquina[]>({
     queryKey: ['maquina', maquinaId, 'documentos'],
     queryFn: () => clienteApi.get<DocumentoMaquina[]>(`/api/maquinas/${maquinaId}/documentos`),
+  });
+  const { data: publica } = useQuery<ConfiguracionPublica>({
+    queryKey: ['configuracion-publica'],
+    queryFn: () => clienteApi.get<ConfiguracionPublica>('/api/configuracion/publica'),
+    staleTime: 1000 * 60 * 10,
   });
   const refrescar = () => queryClient.invalidateQueries({ queryKey: ['maquina', maquinaId, 'documentos'] });
 
@@ -69,16 +77,24 @@ export function BloqueDocumentosMaquina({ maquinaId, maquinaActiva }: Props) {
   };
 
   const grupos = agruparDocumentos(data ?? []);
+  const puedeAgregar = gestiona && maquinaActiva;
 
   return (
     <Paper withBorder p="md" radius="md">
       <Stack gap="sm">
-        <Group justify="space-between" wrap="wrap">
+        <Group justify="space-between" wrap="wrap" gap="xs">
           <Title order={4}>Documentos</Title>
-          {gestiona && maquinaActiva && (
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setEnEdicion('nuevo')}>
-              Agregar documento
-            </Button>
+          {puedeAgregar && (
+            <Group gap="xs" wrap="wrap">
+              {publica?.archivos_habilitados && (
+                <Button size="xs" variant="light" leftSection={<IconUpload size={14} />} onClick={() => setSubiendo(true)}>
+                  Subir archivo
+                </Button>
+              )}
+              <Button size="xs" variant="light" leftSection={<IconLink size={14} />} onClick={() => setEnEdicion('nuevo')}>
+                Agregar enlace
+              </Button>
+            </Group>
           )}
         </Group>
 
@@ -100,54 +116,13 @@ export function BloqueDocumentosMaquina({ maquinaId, maquinaActiva }: Props) {
                   </Text>
                 </Group>
                 {documentos.map((d) => (
-                  <Group
+                  <FilaDocumento
                     key={d.id}
-                    justify="space-between"
-                    align="flex-start"
-                    gap="xs"
-                    wrap="nowrap"
-                    py={4}
-                    style={{ borderTop: '1px solid var(--sm-separador)' }}
-                  >
-                    <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
-                      <Anchor
-                        href={d.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        size="sm"
-                        fw={500}
-                        style={{ overflowWrap: 'anywhere' }}
-                      >
-                        {d.titulo} <IconExternalLink size={12} style={{ verticalAlign: 'middle' }} aria-hidden />
-                      </Anchor>
-                      {d.notas && (
-                        <Text size="xs" c="var(--sm-tenue)" style={{ overflowWrap: 'anywhere' }}>
-                          {d.notas}
-                        </Text>
-                      )}
-                    </Stack>
-                    {gestiona && (
-                      <Group gap={0} wrap="nowrap">
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          aria-label={`Editar ${d.titulo}`}
-                          onClick={() => setEnEdicion(d)}
-                        >
-                          <IconEdit size={14} />
-                        </Button>
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          color="red"
-                          aria-label={`Borrar ${d.titulo}`}
-                          onClick={() => setBorrando(d)}
-                        >
-                          <IconTrash size={14} />
-                        </Button>
-                      </Group>
-                    )}
-                  </Group>
+                    documento={d}
+                    gestiona={gestiona}
+                    onEditar={() => setEnEdicion(d)}
+                    onBorrar={() => setBorrando(d)}
+                  />
                 ))}
               </Stack>
             );
@@ -165,10 +140,22 @@ export function BloqueDocumentosMaquina({ maquinaId, maquinaActiva }: Props) {
         }}
       />
 
+      <ModalSubirArchivo
+        maquinaId={maquinaId}
+        abierto={subiendo}
+        onCerrar={() => setSubiendo(false)}
+        onSubido={() => {
+          setSubiendo(false);
+          void refrescar();
+        }}
+      />
+
       <Modal opened={borrando !== null} onClose={() => setBorrando(null)} title="Borrar el documento" centered>
         <Stack gap="md">
           <Text size="sm" c="var(--sm-texto)">
-            Se borra el enlace a "{borrando?.titulo}". El archivo, donde esté guardado, no se toca.
+            {borrando?.origen === 'ARCHIVO'
+              ? `Se borra el archivo "${borrando.titulo}" del sistema. No se puede deshacer.`
+              : `Se borra el enlace a "${borrando?.titulo}". El archivo, donde esté guardado, no se toca.`}
           </Text>
           <Group justify="flex-end" gap="sm">
             <Button variant="default" onClick={() => setBorrando(null)}>

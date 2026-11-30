@@ -28,6 +28,10 @@ function doc(id: number, tipo: DocumentoMaquina['tipo'], titulo: string): Docume
     tipo,
     url: `https://ejemplo.com/${id}`,
     notas: null,
+    origen: 'ENLACE',
+    nombre_archivo: null,
+    tipo_mime: null,
+    tamano_bytes: null,
     creado_por: { id: 1, nombre: 'Ana', apellido: 'Pérez' },
     creado_en: '2026-11-20T10:00:00Z',
     actualizado_en: '2026-11-20T10:00:00Z',
@@ -69,7 +73,7 @@ describe('FE-181: la etiqueta y el ícono de cada tipo de documento (MQ1, 4.1)',
       assert.equal(validarEnlaceDocumento(malo), 'El enlace tiene que empezar con http:// o https://', malo);
     }
     assert.equal(validarEnlaceDocumento(`https://e.com/${'a'.repeat(990)}`), 'El enlace no puede superar los 1000 caracteres');
-    assert.equal(AYUDA_ENLACE_DOCUMENTO, 'Pegá el enlace al archivo (en SAE, una carpeta compartida o la web del fabricante)');
+    assert.equal(AYUDA_ENLACE_DOCUMENTO, 'Para videos o manuales en la web del fabricante');
   });
 });
 

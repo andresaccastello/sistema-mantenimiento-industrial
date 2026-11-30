@@ -9,6 +9,7 @@ import { TarjetaCanales } from '../componentes/configuracion/TarjetaCanales';
 import { TablaReglas } from '../componentes/configuracion/TablaReglas';
 import { TablaUltimosEnvios } from '../componentes/configuracion/TablaUltimosEnvios';
 import { TarjetaIdentidad } from '../componentes/configuracion/TarjetaIdentidad';
+import { TarjetaArchivos } from '../componentes/configuracion/TarjetaArchivos';
 import { TarjetaParadasCriticas } from '../componentes/configuracion/TarjetaParadasCriticas';
 import { mensajeError } from '../lib/errores';
 
@@ -55,6 +56,8 @@ export function Configuracion() {
         <EncabezadoPagina titulo="Configuración" />
         {/* D1, 6: arriba, la identidad del sistema */}
         <TarjetaIdentidad />
+        {/* MQ2, 4: el espacio de los archivos */}
+        <TarjetaArchivos />
         <Skeleton height={200} />
         <Skeleton height={300} />
       </Stack>
@@ -67,6 +70,8 @@ export function Configuracion() {
         <EncabezadoPagina titulo="Configuración" />
         {/* D1, 6: arriba, la identidad del sistema */}
         <TarjetaIdentidad />
+        {/* MQ2, 4: el espacio de los archivos */}
+        <TarjetaArchivos />
         <Alert color="red" icon={<IconAlertCircle size={16} />}>
           {avisosQuery.error
             ? mensajeError(avisosQuery.error)
@@ -84,6 +89,8 @@ export function Configuracion() {
       <EncabezadoPagina titulo="Configuración" />
       {/* D1, 6: arriba, la identidad del sistema */}
       <TarjetaIdentidad />
+      {/* MQ2, 4: el espacio de los archivos */}
+      <TarjetaArchivos />
 
       {/* Bloque: Avisos por email */}
       <Stack gap="lg">
