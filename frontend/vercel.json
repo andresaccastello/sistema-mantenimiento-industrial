@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://URL-DE-LA-FUNCION/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://br-little-lab-b5x1ak77-api.compute.c-7.us-east-2.aws.neon.tech/api/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
