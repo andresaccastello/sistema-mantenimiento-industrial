@@ -151,6 +151,52 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
       assert.ok(true, 'Segunda ejecución de migración 009 exitosa');
     });
 
+    // 7. Reaplicar la 009 no copia permisos: un permiso nuevo de RESPONSABLE_MANTENIMIENTO y de CONSULTA
+    // (como los que dan migraciones posteriores) no pasa a I_D ni a DIRECCION
+    await t.test('7. Idempotencia: reaplicar la 009 no copia a I_D ni a DIRECCION los permisos nuevos de sus perfiles base', async () => {
+      const permisosDe = async () =>
+        (await client.query(
+          `SELECT pf.nombre, pp.permiso_id::text AS permiso_id, pp.alcance
+           FROM perfil_permiso pp JOIN perfiles pf ON pf.id = pp.perfil_id
+           WHERE pf.nombre IN ('I_D', 'DIRECCION')
+           ORDER BY pf.nombre, pp.permiso_id`
+        )).rows;
+
+      const antes = await permisosDe();
+      assert.ok(antes.some((r) => r.nombre === 'I_D'), 'I_D tiene sus permisos de la primera aplicación');
+      assert.ok(antes.some((r) => r.nombre === 'DIRECCION'), 'DIRECCION tiene sus permisos de la primera aplicación');
+
+      let permisoId: number | null = null;
+      try {
+        const resPermiso = await client.query(
+          `INSERT INTO permisos (codigo, nombre, descripcion) VALUES ($1, 'Permiso de prueba M09', 'Lo crea y lo borra la prueba 7 de la 009') RETURNING id`,
+          [`PRUEBA_M09_${Date.now()}`]
+        );
+        permisoId = Number(resPermiso.rows[0].id);
+        await client.query(
+          `INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
+           SELECT id, $1, 'TODAS' FROM perfiles WHERE nombre IN ('RESPONSABLE_MANTENIMIENTO', 'CONSULTA')`,
+          [permisoId]
+        );
+
+        await client.query(sqlContent);
+
+        assert.deepStrictEqual(await permisosDe(), antes, 'Los permisos de I_D y DIRECCION no cambian al reaplicar');
+        const copiados = await client.query(
+          `SELECT pf.nombre FROM perfil_permiso pp JOIN perfiles pf ON pf.id = pp.perfil_id
+           WHERE pp.permiso_id = $1 AND pf.nombre IN ('I_D', 'DIRECCION')`,
+          [permisoId]
+        );
+        assert.deepStrictEqual(copiados.rows, [], 'El permiso nuevo no se copió');
+      } finally {
+        client = await clienteSano(client);
+        if (permisoId !== null) {
+          await client.query('DELETE FROM perfil_permiso WHERE permiso_id = $1', [permisoId]);
+          await client.query('DELETE FROM permisos WHERE id = $1', [permisoId]);
+        }
+      }
+    });
+
   } finally {
     client = await clienteSano(client);
     client.release();

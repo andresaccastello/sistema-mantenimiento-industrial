@@ -10,41 +10,51 @@ ALTER TABLE usuarios
 ALTER TABLE usuarios
     ADD COLUMN IF NOT EXISTS password_actualizado_en TIMESTAMPTZ;
 
--- 3. Perfiles nuevos
-INSERT INTO perfiles (nombre, descripcion, activo)
-VALUES
-    ('I_D', 'I+D: coordina y gestiona intervenciones', TRUE),
-    ('DIRECCION', 'Dirección: consulta, reportes y avisos de fallas', TRUE)
-ON CONFLICT (nombre) DO NOTHING;
+-- 3. Perfiles nuevos y 4. sus permisos por defecto (D-40)
+-- Los permisos se copian solo cuando esta misma migración crea el perfil. Si I_D o DIRECCION
+-- ya existían (al reaplicarla), no se copia nada, aunque no tengan permisos: si no, se llevarían
+-- lo que migraciones posteriores les dieron a RESPONSABLE_MANTENIMIENTO o a CONSULTA.
+DO $$
+DECLARE
+    id_i_d BIGINT;
+    id_direccion BIGINT;
+BEGIN
+    INSERT INTO perfiles (nombre, descripcion, activo)
+    VALUES ('I_D', 'I+D: coordina y gestiona intervenciones', TRUE)
+    ON CONFLICT (nombre) DO NOTHING
+    RETURNING id INTO id_i_d;
 
--- 4. Permisos por defecto (D-40)
--- 4.1 I_D: copiar todas las filas de perfil_permiso de RESPONSABLE_MANTENIMIENTO con su alcance
-INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
-SELECT p_id.id, pp.permiso_id, pp.alcance
-FROM perfiles p_id
-CROSS JOIN perfiles p_resp
-JOIN perfil_permiso pp ON pp.perfil_id = p_resp.id
-WHERE p_id.nombre = 'I_D'
-  AND p_resp.nombre = 'RESPONSABLE_MANTENIMIENTO'
-ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+    INSERT INTO perfiles (nombre, descripcion, activo)
+    VALUES ('DIRECCION', 'Dirección: consulta, reportes y avisos de fallas', TRUE)
+    ON CONFLICT (nombre) DO NOTHING
+    RETURNING id INTO id_direccion;
 
--- 4.2 DIRECCION: copiar las de CONSULTA y agregar NOTIFICACIONES_FALLAS_RECIBIR con alcance TODAS
-INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
-SELECT p_dir.id, pp.permiso_id, pp.alcance
-FROM perfiles p_dir
-CROSS JOIN perfiles p_cons
-JOIN perfil_permiso pp ON pp.perfil_id = p_cons.id
-WHERE p_dir.nombre = 'DIRECCION'
-  AND p_cons.nombre = 'CONSULTA'
-ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+    -- 4.1 I_D: copiar todas las filas de perfil_permiso de RESPONSABLE_MANTENIMIENTO con su alcance
+    IF id_i_d IS NOT NULL THEN
+        INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
+        SELECT id_i_d, pp.permiso_id, pp.alcance
+        FROM perfiles p_resp
+        JOIN perfil_permiso pp ON pp.perfil_id = p_resp.id
+        WHERE p_resp.nombre = 'RESPONSABLE_MANTENIMIENTO'
+        ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+    END IF;
 
-INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
-SELECT p.id, pe.id, 'TODAS'
-FROM perfiles p
-CROSS JOIN permisos pe
-WHERE p.nombre = 'DIRECCION'
-  AND pe.codigo = 'NOTIFICACIONES_FALLAS_RECIBIR'
-ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+    -- 4.2 DIRECCION: copiar las de CONSULTA y agregar NOTIFICACIONES_FALLAS_RECIBIR con alcance TODAS
+    IF id_direccion IS NOT NULL THEN
+        INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
+        SELECT id_direccion, pp.permiso_id, pp.alcance
+        FROM perfiles p_cons
+        JOIN perfil_permiso pp ON pp.perfil_id = p_cons.id
+        WHERE p_cons.nombre = 'CONSULTA'
+        ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+
+        INSERT INTO perfil_permiso (perfil_id, permiso_id, alcance)
+        SELECT id_direccion, pe.id, 'TODAS'
+        FROM permisos pe
+        WHERE pe.codigo = 'NOTIFICACIONES_FALLAS_RECIBIR'
+        ON CONFLICT (perfil_id, permiso_id) DO NOTHING;
+    END IF;
+END $$;
 
 -- 5. CHECK en auditoria_permisos.accion
 -- Se crea solo si no existe. Si ya existe (por ejemplo, la que amplió la 014), no se toca:
