@@ -12,7 +12,7 @@ Los pasos para dejar el sistema en internet (parte B de la Etapa PUB1). Se sigue
 - el front, en **Vercel**;
 - Vercel manda `/api/*` a la función, así el navegador ve un solo origen.
 
-**Ningún secreto va en un archivo del repositorio ni en un chat.** Los archivos de este instructivo con secretos (`.env.produccion`, `.env.preprod` y `.env.funcion`) ya están ignorados por git: no los subas ni los copies a ningún lado.
+**Ningún secreto va en un archivo del repositorio ni en un chat.** Los archivos de este instructivo con secretos (`.env.ensayo`, `.env.produccion`, `.env.preprod` y `.env.funcion`) ya están ignorados por git: no los subas ni los copies a ningún lado.
 
 > **Todo `neon deploy` de este instructivo lleva `--no-env-pull`. Sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`: el `.env` de desarrollo pasaría a apuntar a la base principal, y las pruebas correrían contra ella.**
 
@@ -49,7 +49,30 @@ En la consola de Neon, creá una rama desde `main` con el nombre `respaldo-AAAA-
    DATABASE_URL=<la cadena de conexión de main>
    ```
 
-## 4. La migración
+## 4. El ensayo de la migración
+
+Antes de tocar `main`, la migración se ensaya en una copia. **Recién si el ensayo termina sin errores se sigue con el paso 5.**
+
+1. **La rama.** En la consola de Neon, creá una rama `ensayo` **desde `main`**.
+2. **La conexión.** Copiá la cadena de conexión de la rama **`ensayo`** y creá el archivo `.env.ensayo` en la raíz del proyecto, **solo con** esa línea:
+   ```
+   DATABASE_URL=<la cadena de conexión de ensayo>
+   ```
+3. **La migración completa,** contra `ensayo`:
+   ```
+   node --env-file=.env.ensayo scripts/migrar.mjs --desde 005
+   ```
+4. **El Endpoint.** Compará el `ep-…` que muestra el script con el de la rama **`ensayo`**: en la consola de Neon, **Branches → `ensayo`**, sección **Computes**, o el botón **Connect** de `ensayo`. Tiene que ser el de `ensayo`, **no el de `main`**.
+
+   **Si no coincide, no escribas nada:** cortá con Ctrl+C y revisá `.env.ensayo`.
+5. Escribí `MIGRAR` y Enter.
+6. **El resultado.** Tiene que salir una línea `✔` por archivo, sin ningún `✖`, y al final **Usuarios**, **ADMIN001** y **Usuario del sistema: `existe`**.
+
+   **Si sale `✖`, frená:** `main` no se tocó. Anotá el archivo y el error de Postgres, y no sigas con el paso 5 hasta que esté resuelto.
+
+La rama `ensayo` queda hasta el final: se borra en el paso 13, junto con `preprod`.
+
+## 5. La migración
 
 1. Corré:
    ```
@@ -68,9 +91,9 @@ En la consola de Neon, creá una rama desde `main` con el nombre `respaldo-AAAA-
 
    **Si sale `✖`, frená:** el script muestra el archivo y el error de Postgres. Los archivos siguientes no se aplicaron.
 
-## 5. El administrador
+## 6. El administrador
 
-**Solo si el paso 4 dijo `ADMIN001: NO existe`.** En PowerShell, corré estas tres líneas. La primera te pide la contraseña inicial: escribí una fuerte. Queda solo en esa terminal, no en un archivo ni en el historial.
+**Solo si el paso 5 dijo `ADMIN001: NO existe`.** En PowerShell, corré estas tres líneas. La primera te pide la contraseña inicial: escribí una fuerte. Queda solo en esa terminal, no en un archivo ni en el historial.
 
 ```
 $env:ADMIN_INITIAL_PASSWORD = Read-Host 'Contraseña inicial de ADMIN001'
@@ -80,11 +103,11 @@ Remove-Item Env:ADMIN_INITIAL_PASSWORD
 
 Tiene que decir "Usuario administrador procesado con éxito."
 
-## 6. La prueba en preprod
+## 7. La prueba en preprod
 
-Antes de desplegar en `main`, se despliega en una rama de prueba con el correo simulado. **Recién si todo esto anda se sigue con el paso 7.**
+Antes de desplegar en `main`, se despliega en una rama de prueba con el correo simulado. **Recién si todo esto anda se sigue con el paso 8.**
 
-1. **La rama.** En la consola de Neon, creá una rama `preprod` **desde `main`** (ya migrada, con el paso 4 hecho).
+1. **La rama.** En la consola de Neon, creá una rama `preprod` **desde `main`** (ya migrada, con el paso 5 hecho).
 2. **Un `JWT_SECRET` para preprod:**
    ```
    node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
@@ -122,7 +145,7 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
 
    **Si algo de esto falla, frená:** no se despliega en `main`. Anotá el error de los logs.
 
-## 7. La API en main
+## 8. La API en main
 
 1. **Un `JWT_SECRET` nuevo**, distinto del de desarrollo y del de preprod:
    ```
@@ -143,7 +166,7 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    ```
    - `JWT_SECRET`, `EMAIL_TRANSPORTE` y `APP_URL_PUBLICA` son **obligatorias**: sin alguna, el despliegue frena antes de cambiar nada.
    - Las otras son opcionales: si una falta, la función se queda con el valor que ya tenía.
-   - `APP_URL_PUBLICA` y `CORS_ORIGIN` van provisorias: se corrigen en el paso 9.
+   - `APP_URL_PUBLICA` y `CORS_ORIGIN` van provisorias: se corrigen en el paso 10.
    - `DATABASE_URL` **no va**: Neon le pasa a la función la de la rama donde se despliega.
 3. **Desplegar en la rama `main`:**
    ```
@@ -163,7 +186,7 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    ```
 6. **Una primera prueba:** abrí en el navegador `<URL de la función>/health`. Tiene que responder `{"status":"ok", …}`. Si no, frená y anotá el error de los logs de Neon.
 
-## 8. El front
+## 9. El front
 
 1. En `frontend/vercel.json`, reemplazá `URL-DE-LA-FUNCION` por la URL de la función, **sin** `https://` adelante ni `/` al final. Por ejemplo:
    ```
@@ -189,7 +212,7 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    - **sin** la variable `VITE_API_URL`.
 3. Desplegá de nuevo y anotá la URL de Vercel.
 
-## 9. Las URL definitivas
+## 10. Las URL definitivas
 
 1. En `.env.funcion`, cambiá `APP_URL_PUBLICA` y `CORS_ORIGIN` por la URL de Vercel, sin `/` al final.
 2. Desplegá la API de nuevo:
@@ -197,9 +220,9 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    neon deploy --branch main --env .env.funcion --no-env-pull
    ```
    > **Con `--no-env-pull`, como siempre: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`.**
-3. Repetí el control del paso 7.4.
+3. Repetí el control del paso 8.4.
 
-## 10. Primer ingreso
+## 11. Primer ingreso
 
 1. Entrá a la URL de Vercel con `ADMIN001` y **cambiá la contraseña** por una fuerte.
 2. En **Configuración**:
@@ -208,23 +231,24 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    - "Enviar prueba".
 3. Creá los usuarios de Laura y Ángel, como **administradores** y con su email.
 
-## 11. La prueba de humo
+## 12. La prueba de humo
 
 Anotá el resultado de cada punto (bien o mal, y qué se vio):
 
 1. `<URL de la función>/health` y `<URL de la función>/health/db` responden `ok`. Van contra la URL de la función: Vercel solo pasa `/api/*`.
 2. El ingreso funciona, y al recargar una ruta interna (por ejemplo `/maquinas`) la página sigue ahí.
 3. Cargar una máquina, reportar una falla y ver el tablero.
-4. El mail de prueba del paso 10 llega.
+4. El mail de prueba del paso 11 llega.
 5. Pasado un minuto, el disparador `avisos-envios` figura en los logs de Neon de la rama `main`.
 
-## 12. Borrar preprod
+## 13. Borrar preprod y ensayo
 
 Con la prueba de humo bien:
 1. En la consola de Neon, borrá la rama `preprod`. Se lleva con ella su función y su disparador.
-2. Borrá el archivo `.env.preprod`.
+2. En la consola de Neon, borrá la rama `ensayo` del paso 4.
+3. Borrá los archivos `.env.preprod` y `.env.ensayo`.
 
-## 13. Si algo falla
+## 14. Si algo falla
 
 - **El front:** en Vercel, volvé a una versión anterior desde la lista de despliegues.
 - **La base:** volvé a la rama `respaldo-AAAA-MM-DD` del paso 2.

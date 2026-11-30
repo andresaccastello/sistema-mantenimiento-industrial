@@ -57,6 +57,7 @@ Tesis de Analista en Sistemas: un sistema de mantenimiento industrial **general*
 - Migraciones en `database/migrations/NNN_*.sql`:
   - se pueden aplicar varias veces;
   - no deshacen cambios posteriores: se reaplican en cada corrida de pruebas.
+  - si una migración amplía una restricción o un `CHECK` que una migración anterior borra y recrea, la lista nueva también se suma en esa anterior. Hoy, el caso es `ck_intervencion_auditoria_evento` en la 007.
 - Los errores van con `ErrorNegocio(status, codigo, mensaje, detalles)` y `responderError`. Un error de la base nunca debería salir como 500 si se puede prever: por ejemplo, un único repetido da 409.
 - **Concurrencia:** nunca leer, decidir y escribir sin bloquear.
   - `SELECT … FOR UPDATE` en la fila que se cambia; `FOR SHARE` en la que se usa como referencia;
