@@ -43,18 +43,26 @@ test('Migración 026 — Documentos de la máquina y código SAE del proveedor (
         `SELECT column_name, data_type, character_maximum_length AS largo, is_nullable, column_default
          FROM information_schema.columns WHERE table_name = 'maquina_documentos' ORDER BY ordinal_position`
       );
+      // Las 9 columnas de la 026 tienen que estar; las que suma la 028 (MQ2) no molestan. La url es
+      // NOT NULL hasta que corre la 028, que la deja opcional: se aceptan las dos.
       const resumen = cols.rows.map((c) => [c.column_name, c.data_type, c.largo, c.is_nullable]);
-      assert.deepStrictEqual(resumen, [
+      const nulaUrl = resumen.find((c) => c[0] === 'url')?.[3];
+      assert.ok(nulaUrl === 'NO' || nulaUrl === 'YES', 'La columna url');
+      const de026 = [
         ['id', 'bigint', null, 'NO'],
         ['maquina_id', 'bigint', null, 'NO'],
         ['titulo', 'character varying', 150, 'NO'],
         ['tipo', 'character varying', 12, 'NO'],
-        ['url', 'character varying', 1000, 'NO'],
+        ['url', 'character varying', 1000, nulaUrl],
         ['notas', 'character varying', 500, 'YES'],
         ['creado_por_usuario_id', 'bigint', null, 'NO'],
         ['creado_en', 'timestamp with time zone', null, 'NO'],
         ['actualizado_en', 'timestamp with time zone', null, 'NO'],
-      ]);
+      ];
+      assert.deepStrictEqual(
+        resumen.filter((c) => de026.some((e) => e[0] === c[0])),
+        de026
+      );
       for (const c of cols.rows.filter((x) => x.column_name.endsWith('_en'))) {
         assert.strictEqual(c.column_default, 'now()', c.column_name);
       }

@@ -178,6 +178,7 @@ function runFile(testFile) {
       env: {
         ...process.env,
         EMAIL_TRANSPORTE: 'simulado',
+        ALMACENAMIENTO: 'simulado',
       },
     });
 

@@ -495,3 +495,14 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 3. **Cada intento se registra en `intentos_ingreso`,** y en cada ingreso exitoso se borran los de más de 7 días.
 
 **Motivo:** el sistema queda expuesto en internet.
+
+## D-038 — Archivos en almacenamiento de objetos
+
+**Estado:** Aceptada
+
+1. **Los archivos de las máquinas se guardan en un almacenamiento de objetos compatible con S3** (Cloudflare R2), no en la base. La base guarda solo los datos del archivo: la clave, el nombre, el tipo y el tamaño.
+2. **El navegador sube y descarga directo,** con permisos temporales firmados por la API: 10 minutos para subir y 5 para descargar. El bucket es privado.
+3. **Las fotos se achican antes de subirse.**
+4. **Los videos van como enlace.**
+
+**Motivo:** GI-RE no tiene carpetas compartidas en la nube. Además, la base no es lugar para archivos pesados, y R2 tiene 10 GB gratis, sin costo de descarga. Al ser compatible con S3, se puede mover al almacenamiento que use SAE.

@@ -44,6 +44,8 @@
     "test:reportes-preventivos": "tsx --env-file=.env --test backend/tests/reportes_preventivos.test.ts",
     "test:migration-027": "tsx --env-file=.env --test backend/tests/migration_027.test.ts",
     "test:ingreso": "tsx --env-file=.env --test backend/tests/ingreso.test.ts",
+    "test:migration-028": "tsx --env-file=.env --test backend/tests/migration_028.test.ts",
+    "test:archivos": "tsx --env-file=.env --test backend/tests/archivos.test.ts",
     "test:reportes-evolucion": "tsx --env-file=.env --test backend/tests/reportes_evolucion.test.ts",
     "test:motor": "tsx --env-file=.env --test backend/tests/motor_estados.test.ts",
     "test:cierres": "tsx --env-file=.env --test backend/tests/motor_cierres.test.ts",
@@ -82,6 +84,7 @@
   },
   "dependencies": {
     "@neon/config": "1.14.8",
+    "aws4fetch": "1.0.20",
     "bcryptjs": "3.0.3",
     "hono": "4.13.13",
     "nodemailer": "10.3.1",

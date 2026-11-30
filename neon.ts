@@ -25,6 +25,12 @@ export default defineConfig({
         SMTP_SEGURO: opcional(process.env.SMTP_SEGURO),
         EMAIL_REMITENTE: opcional(process.env.EMAIL_REMITENTE),
         CORS_ORIGIN: opcional(process.env.CORS_ORIGIN),
+        // MQ2: los archivos. Sin ALMACENAMIENTO=r2 y las cuatro R2_*, la subida queda deshabilitada
+        ALMACENAMIENTO: opcional(process.env.ALMACENAMIENTO),
+        R2_ACCOUNT_ID: opcional(process.env.R2_ACCOUNT_ID),
+        R2_ACCESS_KEY_ID: opcional(process.env.R2_ACCESS_KEY_ID),
+        R2_SECRET_ACCESS_KEY: opcional(process.env.R2_SECRET_ACCESS_KEY),
+        R2_BUCKET: opcional(process.env.R2_BUCKET),
       },
     },
   },

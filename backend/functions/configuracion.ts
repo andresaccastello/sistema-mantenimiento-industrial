@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { pool } from './db.ts';
 import { jwtVerify, dbVerify, requirePermission } from './middleware.ts';
+import { estadoAlmacenamiento } from './archivos/almacenamiento.ts';
 
 const configuracionApp = new Hono();
 
@@ -19,6 +20,7 @@ async function identidadPublica() {
     nombre_empresa: row.nombre_empresa || null,
     tiene_logo: Boolean(row.tiene_logo),
     actualizado_en: row.actualizado_en instanceof Date ? row.actualizado_en.toISOString() : String(row.actualizado_en),
+    archivos_habilitados: estadoAlmacenamiento().habilitado,
   };
 }
 
@@ -63,6 +65,7 @@ configuracionApp.get('/publica', async (c) => {
         nombre_empresa: null,
         tiene_logo: false,
         actualizado_en: new Date().toISOString(),
+        archivos_habilitados: estadoAlmacenamiento().habilitado,
       });
     }
 
@@ -72,6 +75,7 @@ configuracionApp.get('/publica', async (c) => {
       nombre_empresa: row.nombre_empresa || null,
       tiene_logo: Boolean(row.tiene_logo),
       actualizado_en: row.actualizado_en instanceof Date ? row.actualizado_en.toISOString() : String(row.actualizado_en),
+      archivos_habilitados: estadoAlmacenamiento().habilitado,
     });
   } catch (error) {
     console.error('Error obteniendo configuración pública:', error);
@@ -192,6 +196,33 @@ configuracionApp.delete('/logo', ...gestiona, async (c) => {
     return c.json(await identidadPublica());
   } catch (error) {
     console.error('Error quitando el logo:', error);
+    return c.json({ error: 'Error interno del servidor', codigo: 'ERROR_INTERNO' }, 500);
+  }
+});
+
+/** El tope del plan gratis de R2: 10 GB. */
+export const LIMITE_GRATIS_BYTES = 10 * 1024 * 1024 * 1024;
+
+/**
+ * GET /api/configuracion/almacenamiento (MQ2, sección 3)
+ * Si la subida está habilitada, con qué transporte, y cuánto ocupan los archivos confirmados.
+ */
+configuracionApp.get('/almacenamiento', ...gestiona, async (c) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS archivos, COALESCE(sum(tamano_bytes), 0)::bigint AS bytes
+       FROM maquina_documentos WHERE origen = 'ARCHIVO' AND estado = 'LISTO'`
+    );
+    const estado = estadoAlmacenamiento();
+    return c.json({
+      habilitado: estado.habilitado,
+      transporte: estado.transporte,
+      archivos: Number(rows[0].archivos),
+      bytes: Number(rows[0].bytes),
+      limite_gratis_bytes: LIMITE_GRATIS_BYTES,
+    });
+  } catch (error) {
+    console.error('Error obteniendo el uso del almacenamiento:', error);
     return c.json({ error: 'Error interno del servidor', codigo: 'ERROR_INTERNO' }, 500);
   }
 });
