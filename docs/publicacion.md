@@ -163,10 +163,18 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    EMAIL_REMITENTE=<dirección que figura como remitente>
    APP_URL_PUBLICA=https://provisorio.invalid
    CORS_ORIGIN=https://provisorio.invalid
+   ALMACENAMIENTO=r2
+   R2_ACCOUNT_ID=<el Account ID de Cloudflare>
+   R2_ACCESS_KEY_ID=<el del token de producción>
+   R2_SECRET_ACCESS_KEY=<el del token de producción>
+   R2_BUCKET=mantenimiento-archivos
    ```
    - `JWT_SECRET`, `EMAIL_TRANSPORTE` y `APP_URL_PUBLICA` son **obligatorias**: sin alguna, el despliegue frena antes de cambiar nada.
    - Las otras son opcionales: si una falta, la función se queda con el valor que ya tenía.
    - `APP_URL_PUBLICA` y `CORS_ORIGIN` van provisorias: se corrigen en el paso 10.
+   - **Las cuatro `R2_*`** son las de `docs/archivos-r2.md`:
+     - `R2_BUCKET` es `mantenimiento-archivos`, el bucket de producción;
+     - el token es **propio de producción**, **distinto del de pruebas**: crealo como en el paso 3 de `docs/archivos-r2.md`, con **Object Read & Write** solo sobre `mantenimiento-archivos`.
    - `DATABASE_URL` **no va**: Neon le pasa a la función la de la rama donde se despliega.
 3. **Desplegar en la rama `main`:**
    ```
@@ -179,7 +187,7 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    ```
    neon functions get api --branch main -E
    ```
-   Tienen que figurar los 10 nombres del punto 2. **Si falta alguno, frená:** revisá que la línea esté en `.env.funcion` y desplegá de nuevo.
+   Tienen que figurar los 15 nombres del punto 2. **Si falta alguno, frená:** revisá que la línea esté en `.env.funcion` y desplegá de nuevo.
 5. **Anotar la URL de la función.** Sale al desplegar y también con `neon functions get api --branch main`. Tiene una forma parecida a esta:
    ```
    https://br-xxxx-api.compute.c-1.us-east-2.aws.neon.tech/
@@ -221,6 +229,10 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    ```
    > **Con `--no-env-pull`, como siempre: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`.**
 3. Repetí el control del paso 8.4.
+4. **El CORS del bucket `mantenimiento-archivos`.** Cargalo con el JSON del paso 4 de `docs/archivos-r2.md`, pero en `AllowedOrigins` va **solo la URL de Vercel**, sin `/` al final y **sin `http://localhost:5173`**:
+   ```json
+   "AllowedOrigins": ["https://TU-APP.vercel.app"],
+   ```
 
 ## 11. Primer ingreso
 
