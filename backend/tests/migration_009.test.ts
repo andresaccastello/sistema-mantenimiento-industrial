@@ -58,6 +58,10 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
       assert.strictEqual(colActualizado.is_nullable, 'YES');
     });
 
+    // Permisos que migraciones posteriores a la 009 les dan a otros perfiles y no a I_D ni a DIRECCION
+    // (la 024 y la 025): no entran en la comparación con sus perfiles base
+    const POSTERIORES_A_LA_009 = ['RUTINAS_REALIZAR', 'NOTIFICACIONES_CRITICAS_RECIBIR', 'NOTIFICACIONES_STOCK_RECIBIR'];
+
     // 3. Perfiles nuevos y permisos de I_D comparados contra RESPONSABLE_MANTENIMIENTO
     await t.test('3. Perfil I_D tiene exactamente los mismos permisos y alcance que RESPONSABLE_MANTENIMIENTO', async () => {
       const resResp = await client.query(`
@@ -66,8 +70,9 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
         JOIN perfiles p ON pp.perfil_id = p.id
         JOIN permisos pe ON pp.permiso_id = pe.id
         WHERE p.nombre = 'RESPONSABLE_MANTENIMIENTO'
+          AND pe.codigo <> ALL($1)
         ORDER BY pe.codigo ASC
-      `);
+      `, [POSTERIORES_A_LA_009]);
 
       const resID = await client.query(`
         SELECT pe.codigo, pp.alcance
@@ -75,8 +80,9 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
         JOIN perfiles p ON pp.perfil_id = p.id
         JOIN permisos pe ON pp.permiso_id = pe.id
         WHERE p.nombre = 'I_D'
+          AND pe.codigo <> ALL($1)
         ORDER BY pe.codigo ASC
-      `);
+      `, [POSTERIORES_A_LA_009]);
 
       assert.ok(resResp.rows.length > 0);
       assert.strictEqual(resID.rows.length, resResp.rows.length);
@@ -91,8 +97,9 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
         JOIN perfiles p ON pp.perfil_id = p.id
         JOIN permisos pe ON pp.permiso_id = pe.id
         WHERE p.nombre = 'CONSULTA'
+          AND pe.codigo <> ALL($1)
         ORDER BY pe.codigo ASC
-      `);
+      `, [POSTERIORES_A_LA_009]);
 
       const resDir = await client.query(`
         SELECT pe.codigo, pp.alcance
@@ -100,8 +107,9 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
         JOIN perfiles p ON pp.perfil_id = p.id
         JOIN permisos pe ON pp.permiso_id = pe.id
         WHERE p.nombre = 'DIRECCION'
+          AND pe.codigo <> ALL($1)
         ORDER BY pe.codigo ASC
-      `);
+      `, [POSTERIORES_A_LA_009]);
 
       assert.ok(resCons.rows.length > 0);
       assert.strictEqual(resDir.rows.length, resCons.rows.length + 1);
