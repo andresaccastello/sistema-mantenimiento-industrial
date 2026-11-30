@@ -9,7 +9,7 @@ import { registrarCambioEstado } from './cambioEstado.ts';
 import { registrarAuditoria, registrarNotificaciones } from './auditoria.ts';
 import { avisaDetencionPosterior } from './notificaciones.ts';
 import { AccionTransicion, buscarTransicion, transicionesDeAccion, TransicionDef } from './transiciones.ts';
-import { validarFechaISO } from './fechas.ts';
+import { ahoraNoAntesDe, validarFechaISO } from './fechas.ts';
 import { validarDecisionRecuperacion, aplicarDecisionRecuperacion } from './recuperacion.ts';
 import { verificarRegistrarDetencion } from './detenciones.ts';
 export { verificarRegistrarDetencion };
@@ -835,11 +835,12 @@ export async function finalizarIntervencionServicio(
   }
 
   let fechaFinalizacion: string;
-  if (body.fecha_finalizacion !== undefined && body.fecha_finalizacion !== null && String(body.fecha_finalizacion).trim() !== '') {
+  const finalizacionDelServidor = !(body.fecha_finalizacion !== undefined && body.fecha_finalizacion !== null && String(body.fecha_finalizacion).trim() !== '');
+  if (!finalizacionDelServidor) {
     fechaFinalizacion = await validarFechaISO(client, body.fecha_finalizacion, 'fecha_finalizacion');
   } else {
-    const resNow = await client.query('SELECT NOW() AS ahora');
-    fechaFinalizacion = new Date(resNow.rows[0].ahora).toISOString();
+    // La hora del servidor, sin quedar antes de una fecha_inicio del cliente apenas adelantada
+    fechaFinalizacion = await ahoraNoAntesDe(client, intervencion.fecha_inicio);
   }
 
   // Coherencia: fecha_inicio <= fecha_finalizacion <= NOW()
@@ -866,6 +867,7 @@ export async function finalizarIntervencionServicio(
     maquinaRecuperada: body.maquina_recuperada,
     fechaRecuperacion: body.fecha_recuperacion,
     fechaPorDefecto: fechaFinalizacion,
+    porDefectoEsAhora: finalizacionDelServidor,
     observacionRecuperacion: body.observacion_recuperacion,
   });
 
@@ -1044,11 +1046,12 @@ export async function resolverAhoraIntervencionServicio(
   const fechaInicio = await validarFechaISO(client, body.fecha_inicio, 'fecha_inicio');
 
   let fechaFinalizacion: string;
-  if (body.fecha_finalizacion !== undefined && body.fecha_finalizacion !== null && String(body.fecha_finalizacion).trim() !== '') {
+  const finalizacionDelServidor = !(body.fecha_finalizacion !== undefined && body.fecha_finalizacion !== null && String(body.fecha_finalizacion).trim() !== '');
+  if (!finalizacionDelServidor) {
     fechaFinalizacion = await validarFechaISO(client, body.fecha_finalizacion, 'fecha_finalizacion');
   } else {
-    const resNow = await client.query('SELECT NOW() AS ahora');
-    fechaFinalizacion = new Date(resNow.rows[0].ahora).toISOString();
+    // El mayor entre NOW() y la fecha_inicio del cliente, si no pasa de NOW() + 10 segundos
+    fechaFinalizacion = await ahoraNoAntesDe(client, fechaInicio);
   }
 
   // Coherencia: fecha_creacion <= fecha_inicio <= fecha_finalizacion <= NOW()
@@ -1095,6 +1098,7 @@ export async function resolverAhoraIntervencionServicio(
     maquinaRecuperada: body.maquina_recuperada,
     fechaRecuperacion: body.fecha_recuperacion,
     fechaPorDefecto: fechaFinalizacion,
+    porDefectoEsAhora: finalizacionDelServidor,
     observacionRecuperacion: body.observacion_recuperacion,
   });
 
@@ -1256,6 +1260,7 @@ export async function cancelarIntervencionServicio(
     maquinaRecuperada: body.maquina_recuperada,
     fechaRecuperacion: body.fecha_recuperacion,
     fechaPorDefecto: nowISO,
+    porDefectoEsAhora: true,
     observacionRecuperacion: body.observacion_recuperacion,
   });
 
@@ -1397,8 +1402,12 @@ export async function reabrirIntervencionServicio(
       if (body.desde !== undefined && body.desde !== null && String(body.desde).trim() !== '') {
         desdeISO = await validarFechaISO(client, body.desde, 'desde');
       } else {
-        const resNow = await client.query('SELECT NOW() AS ahora');
-        desdeISO = new Date(resNow.rows[0].ahora).toISOString();
+        // La hora del servidor, sin quedar antes del cierre del último período (que pudo venir del cliente)
+        const resUltimoHasta = await client.query(
+          'SELECT MAX(hasta) AS hasta FROM intervencion_periodos_detencion WHERE intervencion_id = $1',
+          [intervencionId]
+        );
+        desdeISO = await ahoraNoAntesDe(client, resUltimoHasta.rows[0].hasta);
       }
 
       // Validar: desde >= fecha_creacion y desde <= NOW()
@@ -1695,7 +1704,7 @@ export async function eliminarIntervencionServicio(
 
     await client.query(
       `UPDATE intervencion_periodos_detencion
-       SET hasta = NOW(),
+       SET hasta = GREATEST(NOW(), desde), -- un desde del cliente apenas adelantado no rompe hasta >= desde
            confirmado_por_usuario_id = $1,
            observacion_confirmacion = $2
        WHERE id = $3`,

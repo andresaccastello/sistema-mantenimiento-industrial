@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { ErrorNegocio } from './errores.ts';
 import { UsuarioVisibilidad } from './visibilidad.ts';
-import { validarFechaISO } from './fechas.ts';
+import { ahoraNoAntesDe, validarFechaISO } from './fechas.ts';
 
 export interface ValidacionRecuperacion {
   tienePeriodoAbierto: boolean;
@@ -32,10 +32,12 @@ export async function validarDecisionRecuperacion(
     maquinaRecuperada?: unknown;
     fechaRecuperacion?: unknown;
     fechaPorDefecto: string;
+    /** true si fechaPorDefecto la puso el servidor (NOW()), no el cliente. */
+    porDefectoEsAhora?: boolean;
     observacionRecuperacion?: unknown;
   }
 ): Promise<ValidacionRecuperacion> {
-  const { intervencionId, usuario, maquinaRecuperada, fechaRecuperacion, fechaPorDefecto, observacionRecuperacion } = opts;
+  const { intervencionId, usuario, maquinaRecuperada, fechaRecuperacion, fechaPorDefecto, porDefectoEsAhora, observacionRecuperacion } = opts;
 
   // 1. Buscar período abierto de la intervención con FOR UPDATE
   const resP = await client.query(
@@ -79,6 +81,9 @@ export async function validarDecisionRecuperacion(
     let hasta: string;
     if (fechaRecuperacion !== undefined && fechaRecuperacion !== null && String(fechaRecuperacion).trim() !== '') {
       hasta = await validarFechaISO(client, fechaRecuperacion, 'fecha_recuperacion');
+    } else if (porDefectoEsAhora) {
+      // La hora del servidor, sin quedar antes de un `desde` del cliente apenas adelantado
+      hasta = await ahoraNoAntesDe(client, fechaPorDefecto, periodo.desde);
     } else {
       hasta = fechaPorDefecto;
     }

@@ -2010,6 +2010,44 @@ test('Etapa 4B — Motor de estados: cierres, recuperación de la máquina y est
       assert.strictEqual(checkDb.rows[0].estado, 'PENDIENTE');
     });
 
+    await t.test('B-41: resolver-ahora con el reloj del cliente adelantado: +2 s da 200 y fin >= inicio; +30 s da 422', async () => {
+      const resolver = async (id: number, segundos: number) => {
+        const resHora = await client.query(
+          `SELECT NOW() + make_interval(secs => $1) AS fecha`,
+          [segundos]
+        );
+        return app.request(`/api/intervenciones/${id}/resolver-ahora`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({
+            estado_esperado: 'PENDIENTE',
+            fecha_inicio: new Date(resHora.rows[0].fecha).toISOString(),
+            trabajo_realizado: 'Reloj del cliente adelantado',
+            ejecucion: 'INTERNA',
+          }),
+        });
+      };
+
+      // + 2 segundos: dentro de la tolerancia, la finalización la pone el servidor sin quedar antes del inicio
+      const { body: invA } = await crearIntervencion({ detiene_maquina: false });
+      const resA = await resolver(invA.id, 2);
+      assert.strictEqual(resA.status, 200, JSON.stringify(await resA.clone().json()));
+      const filaA = await client.query(
+        `SELECT estado, fecha_finalizacion >= fecha_inicio AS coherente FROM intervenciones WHERE id = $1`,
+        [invA.id]
+      );
+      assert.strictEqual(filaA.rows[0].estado, 'FINALIZADA');
+      assert.strictEqual(filaA.rows[0].coherente, true);
+
+      // + 30 segundos: fuera de la tolerancia, sigue siendo 422 y no cambia nada
+      const { body: invB } = await crearIntervencion({ detiene_maquina: false });
+      const resB = await resolver(invB.id, 30);
+      assert.strictEqual(resB.status, 422);
+      assert.strictEqual((await resB.json()).codigo, 'FECHA_INCOHERENTE');
+      const filaB = await client.query('SELECT estado FROM intervenciones WHERE id = $1', [invB.id]);
+      assert.strictEqual(filaB.rows[0].estado, 'PENDIENTE');
+    });
+
   } finally {
     client = await clienteSano(client);
     await ingresos.borrar(client);

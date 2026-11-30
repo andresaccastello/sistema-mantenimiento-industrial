@@ -1,7 +1,31 @@
 import pg from 'pg';
 import { ErrorNegocio } from './errores.js';
 
-const ISO_TZ_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+/**
+ * La hora del servidor para completar una fecha que el cliente no mandó, sin quedar antes de
+ * `pisos`: fechas del cliente (o guardadas desde el cliente) que pueden venir apenas adelantadas
+ * por el reloj de su equipo. Es el mayor entre NOW() y cada piso que no pase de NOW() + 10 segundos,
+ * la misma tolerancia que usan los topes "<= NOW() + INTERVAL '10 seconds'". Un piso más adelantado
+ * se ignora, y la validación que sigue lo rechaza como siempre.
+ */
+export async function ahoraNoAntesDe(
+  client: pg.PoolClient,
+  ...pisos: Array<string | Date | null | undefined>
+): Promise<string> {
+  const valores = pisos
+    .filter((p): p is string | Date => p !== null && p !== undefined)
+    .map((p) => (p instanceof Date ? p.toISOString() : p));
+  const res = await client.query(
+    `SELECT GREATEST(
+       NOW(),
+       (SELECT MAX(p) FROM unnest($1::timestamptz[]) AS p WHERE p <= NOW() + INTERVAL '10 seconds')
+     ) AS ahora`,
+    [valores]
+  );
+  return new Date(res.rows[0].ahora).toISOString();
+}
+
+const ISO_TZ_REGEX =/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /**
  * Validador de fechas ISO 8601 con zona horaria explícita.

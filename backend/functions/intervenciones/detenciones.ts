@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { ErrorNegocio } from './errores.ts';
 import { UsuarioVisibilidad, puedeVerIntervencion } from './visibilidad.ts';
-import { validarFechaISO } from './fechas.ts';
+import { ahoraNoAntesDe, validarFechaISO } from './fechas.ts';
 import { recalcularEstadoMaquina } from './recalculoMaquina.ts';
 import { registrarNotificaciones } from './auditoria.ts';
 import { avisaDetencionPosterior } from './notificaciones.ts';
@@ -197,8 +197,11 @@ export async function confirmarRecuperacionMaquina(
   if (body.fecha_recuperacion !== undefined && body.fecha_recuperacion !== null && String(body.fecha_recuperacion).trim() !== '') {
     fechaRecuperacion = await validarFechaISO(client, body.fecha_recuperacion, 'fecha_recuperacion');
   } else {
-    const resNow = await client.query('SELECT NOW() AS ahora');
-    fechaRecuperacion = new Date(resNow.rows[0].ahora).toISOString();
+    // La hora del servidor, sin quedar antes de un `desde` del cliente apenas adelantado
+    fechaRecuperacion = await ahoraNoAntesDe(
+      client,
+      ...periodoIds.map((pid) => periodosEncontrados.get(pid)!.desde)
+    );
   }
 
   // Validar coherencia temporal para cada período: desde <= hasta <= NOW()
