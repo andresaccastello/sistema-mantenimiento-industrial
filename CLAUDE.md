@@ -20,7 +20,7 @@ Tesis de Analista en Sistemas: un sistema de mantenimiento industrial **general*
 - **Datos reales, fuera del repo:** ni el logo de GI-RE ni nombres, clientes, proveedores o montos de la empresa. En las pruebas, nombres genéricos.
 - **No subir código de SolGest:** es de un tercero.
 - **Dependencias:** no se agregan, salvo que la etapa lo diga.
-- **Migraciones:** solo las que pide la etapa. La base principal está en la 004: de la 005 en adelante se pueden editar.
+- **Migraciones:** solo las que pide la etapa. Todas las migraciones están aplicadas en la base principal, así que ninguna se edita para cambiar lo que hace: lo nuevo va en una migración nueva. Solo se tocan para que sigan siendo reaplicables (la regla de la 007).
 
 ---
 
@@ -58,6 +58,7 @@ Tesis de Analista en Sistemas: un sistema de mantenimiento industrial **general*
   - se pueden aplicar varias veces;
   - no deshacen cambios posteriores: se reaplican en cada corrida de pruebas.
   - si una migración amplía una restricción o un `CHECK` que una migración anterior borra y recrea, la lista nueva también se suma en esa anterior. Hoy, el caso es `ck_intervencion_auditoria_evento` en la 007.
+  - un permiso nuevo dice, en la etapa y en la migración, qué pasa con los seis perfiles (ADMINISTRADOR, RESPONSABLE_MANTENIMIENTO, I_D, OPERARIO, CONSULTA y DIRECCION). I_D tiene lo mismo que RESPONSABLE_MANTENIMIENTO, y DIRECCION lo de CONSULTA más `NOTIFICACIONES_FALLAS_RECIBIR`, salvo las excepciones de M29-03 (D-039). Los permisos se dan con una lista explícita y `ON CONFLICT DO NOTHING`, nunca copiando los de otro perfil.
 - Los errores van con `ErrorNegocio(status, codigo, mensaje, detalles)` y `responderError`. Un error de la base nunca debería salir como 500 si se puede prever: por ejemplo, un único repetido da 409.
 - **Concurrencia:** nunca leer, decidir y escribir sin bloquear.
   - `SELECT … FOR UPDATE` en la fila que se cambia; `FOR SHARE` en la que se usa como referencia;

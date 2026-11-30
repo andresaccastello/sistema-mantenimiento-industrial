@@ -219,17 +219,19 @@ test('Migración 024 — Tareas de rutina (M24-01 a M24-07)', async (t) => {
            JOIN permisos pe ON pe.id = pp.permiso_id
            WHERE pe.codigo = 'RUTINAS_REALIZAR' ORDER BY pf.nombre`
         );
+        // PF1: I_D lo tiene por la 029 (D-039)
         assert.deepStrictEqual(pp.rows.map((x) => [x.nombre, x.alcance]), [
           ['ADMINISTRADOR', 'TODAS'],
+          ['I_D', 'TODAS'],
           ['OPERARIO', 'SECTORES'],
           ['RESPONSABLE_MANTENIMIENTO', 'TODAS'],
         ], cuando);
       };
-      await revisar('Después de la 024');
+      await revisar('Después de la 024 y la 029');
       await client.query(sql014);
-      await revisar('Después de reaplicar la 014');
+      await revisar('Después de la 024 y la 029, y de reaplicar la 014');
       await client.query(sql024);
-      await revisar('Después de reaplicar la 024');
+      await revisar('Después de la 024 y la 029, y de reaplicar la 024');
     });
   } finally {
     client = await clienteSano(client);

@@ -45,6 +45,7 @@
     "test:migration-027": "tsx --env-file=.env --test backend/tests/migration_027.test.ts",
     "test:ingreso": "tsx --env-file=.env --test backend/tests/ingreso.test.ts",
     "test:migration-028": "tsx --env-file=.env --test backend/tests/migration_028.test.ts",
+    "test:migration-029": "tsx --env-file=.env --test backend/tests/migration_029.test.ts",
     "test:archivos": "tsx --env-file=.env --test backend/tests/archivos.test.ts",
     "test:reportes-evolucion": "tsx --env-file=.env --test backend/tests/reportes_evolucion.test.ts",
     "test:motor": "tsx --env-file=.env --test backend/tests/motor_estados.test.ts",

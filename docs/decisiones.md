@@ -506,3 +506,13 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 4. **Los videos van como enlace.**
 
 **Motivo:** GI-RE no tiene carpetas compartidas en la nube. Además, la base no es lugar para archivos pesados, y R2 tiene 10 GB gratis, sin costo de descarga. Al ser compatible con S3, se puede mover al almacenamiento que use SAE.
+
+## D-039 — Permisos de I+D y Dirección
+
+**Estado:** Aceptada
+
+1. **I_D tiene los mismos permisos y alcances que RESPONSABLE_MANTENIMIENTO, y DIRECCION los de CONSULTA más `NOTIFICACIONES_FALLAS_RECIBIR` (`TODAS`).** Es una definición que cada migración tiene que cumplir, no una copia que se hace una vez.
+2. **Ninguna migración copia permisos de un perfil a otro.**
+3. **La 029 completa lo que les faltaba desde RT1 y AV1,** y M29-03 controla la definición con todos los permisos que existan.
+
+**Motivo:** al reaplicarse, la 009 copiaba permisos de los perfiles base. Al arreglarla quedó a la vista que RT1 y AV1 no habían dicho qué pasaba con I_D y DIRECCION.

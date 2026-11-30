@@ -109,11 +109,15 @@ test('Migración 025 — Avisos de parada crítica y de stock bajo (M25-01 a M25
            WHERE pe.codigo IN ('NOTIFICACIONES_CRITICAS_RECIBIR', 'NOTIFICACIONES_STOCK_RECIBIR')
            ORDER BY pe.codigo, pf.nombre`
         );
+        // PF1: DIRECCION e I_D los tienen por la 029 (D-039)
         assert.deepStrictEqual(pp.rows.map((x) => [x.codigo, x.nombre, x.alcance]), [
           ['NOTIFICACIONES_CRITICAS_RECIBIR', 'ADMINISTRADOR', 'TODAS'],
           ['NOTIFICACIONES_CRITICAS_RECIBIR', 'CONSULTA', 'TODAS'],
+          ['NOTIFICACIONES_CRITICAS_RECIBIR', 'DIRECCION', 'TODAS'],
+          ['NOTIFICACIONES_CRITICAS_RECIBIR', 'I_D', 'TODAS'],
           ['NOTIFICACIONES_CRITICAS_RECIBIR', 'RESPONSABLE_MANTENIMIENTO', 'TODAS'],
           ['NOTIFICACIONES_STOCK_RECIBIR', 'ADMINISTRADOR', 'TODAS'],
+          ['NOTIFICACIONES_STOCK_RECIBIR', 'I_D', 'TODAS'],
           ['NOTIFICACIONES_STOCK_RECIBIR', 'RESPONSABLE_MANTENIMIENTO', 'TODAS'],
         ], cuando);
       };

@@ -58,8 +58,8 @@ test('Migración 009 — Usuarios, perfiles y contraseñas', async (t) => {
       assert.strictEqual(colActualizado.is_nullable, 'YES');
     });
 
-    // Permisos que migraciones posteriores a la 009 les dan a otros perfiles y no a I_D ni a DIRECCION
-    // (la 024 y la 025): no entran en la comparación con sus perfiles base
+    // Permisos posteriores a la 009 (los crean la 024 y la 025). A I_D y DIRECCION se los da la 029
+    // (D-039), así que no entran en esta comparación, que es solo de la época de la 009.
     const POSTERIORES_A_LA_009 = ['RUTINAS_REALIZAR', 'NOTIFICACIONES_CRITICAS_RECIBIR', 'NOTIFICACIONES_STOCK_RECIBIR'];
 
     // 3. Perfiles nuevos y permisos de I_D comparados contra RESPONSABLE_MANTENIMIENTO
