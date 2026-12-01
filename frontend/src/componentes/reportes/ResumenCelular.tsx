@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Paper, SegmentedControl, Skeleton, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { clienteApi } from '../../api/cliente';
@@ -11,6 +12,7 @@ import type {
 } from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import {
+  leerFiltrosReportes,
   PeriodoResumenCelular,
   rangoResumenCelular,
   tarjetasResumenCelular,
@@ -29,6 +31,10 @@ export function ResumenCelular() {
   const { usuario, tienePermiso } = useAuth();
   const veCostos = tienePermiso('COSTOS_VER');
   const [periodo, setPeriodo] = useState<PeriodoResumenCelular>('30d');
+  // RP1: si la dirección trae una máquina (el enlace de la ficha), el resumen es de esa máquina
+  const [searchParams] = useSearchParams();
+  const maquinaId = leerFiltrosReportes(searchParams).maquina ?? null;
+  const deLaMaquina = useMemo(() => (maquinaId ? { maquina_id: maquinaId } : {}), [maquinaId]);
 
   const rango = useMemo(() => rangoResumenCelular(periodo), [periodo]);
 
@@ -36,8 +42,9 @@ export function ResumenCelular() {
     () => ({
       desde: rango.desde,
       hasta: rango.hasta,
+      ...deLaMaquina,
     }),
-    [rango.desde, rango.hasta]
+    [rango.desde, rango.hasta, deLaMaquina]
   );
 
   const paramsPreventivos = useMemo(
@@ -45,8 +52,9 @@ export function ResumenCelular() {
       desde: rango.desde,
       hasta: rango.hasta,
       agrupar: 'sector',
+      ...deLaMaquina,
     }),
-    [rango.desde, rango.hasta]
+    [rango.desde, rango.hasta, deLaMaquina]
   );
 
   const queryIndicadores = useQuery<IndicadoresReporte>({
@@ -75,8 +83,8 @@ export function ResumenCelular() {
 
   // GR1, 4: la evolución de las fallas por semana; con 7 días hay una sola semana y no se pide
   const paramsEvolucion = useMemo(
-    () => ({ desde: rango.desde, hasta: rango.hasta, agrupar: 'semana' }),
-    [rango.desde, rango.hasta]
+    () => ({ desde: rango.desde, hasta: rango.hasta, agrupar: 'semana', ...deLaMaquina }),
+    [rango.desde, rango.hasta, deLaMaquina]
   );
   const queryEvolucion = useQuery<EvolucionReporte>({
     queryKey: ['reportes', 'evolucion', 'celular', paramsEvolucion],

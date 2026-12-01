@@ -35,6 +35,8 @@ export interface TabReporteComprasProps {
   /** El período de la barra de filtros, en ISO. */
   desde: string;
   hasta: string;
+  /** RP1: la máquina elegida en el filtro; solo las compras de sus intervenciones. */
+  maquinaId?: number | null;
 }
 
 const sinCorte = { whiteSpace: 'nowrap' as const };
@@ -60,19 +62,23 @@ function Tarjeta({ titulo, valor, detalle }: { titulo: string; valor: string; de
 }
 
 /** PC1, 7: lo que se compró en el período (D-029). Sin planta ni sector: una compra para stock no es de ningún sector. */
-export function TabReporteCompras({ desde, hasta }: TabReporteComprasProps) {
+export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporteComprasProps) {
   const [proveedorId, setProveedorId] = useState<string | null>(null);
 
-  // El período entero: da los totales sin filtro y la lista de proveedores para elegir
+  // El período entero (y la máquina, si hay una): da los totales sin filtro y la lista de proveedores para elegir
+  const periodo = useMemo(
+    () => (maquinaId ? { desde, hasta, maquina_id: maquinaId } : { desde, hasta }),
+    [desde, hasta, maquinaId]
+  );
   const base = useQuery<ReporteComprasRespuesta>({
-    queryKey: ['reportes', 'compras', { desde, hasta }],
-    queryFn: () => clienteApi.get<ReporteComprasRespuesta>('/api/reportes/compras', { params: { desde, hasta } }),
+    queryKey: ['reportes', 'compras', periodo],
+    queryFn: () => clienteApi.get<ReporteComprasRespuesta>('/api/reportes/compras', { params: periodo }),
   });
   const filtrada = useQuery<ReporteComprasRespuesta>({
-    queryKey: ['reportes', 'compras', { desde, hasta, proveedor_id: proveedorId }],
+    queryKey: ['reportes', 'compras', { ...periodo, proveedor_id: proveedorId }],
     queryFn: () =>
       clienteApi.get<ReporteComprasRespuesta>('/api/reportes/compras', {
-        params: { desde, hasta, proveedor_id: proveedorId },
+        params: { ...periodo, proveedor_id: proveedorId },
       }),
     enabled: proveedorId !== null,
   });

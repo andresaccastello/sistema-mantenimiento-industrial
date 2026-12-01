@@ -29,9 +29,11 @@ import {
 interface Props {
   data: InactividadMaquinaFila[];
   rango: { desde: string; hasta: string };
+  /** RP1: la máquina elegida en el filtro, para el nombre del CSV. */
+  maquina?: { codigo: string | null; nombre: string } | null;
 }
 
-export function TabInactividad({ data, rango }: Props) {
+export function TabInactividad({ data, rango, maquina = null }: Props) {
   const [incluirSinDetenciones, setIncluirSinDetenciones] = useState(false);
   const [mostrarTodas, setMostrarTodas] = useState(false);
   // GR1, 4: las 10 máquinas con más horas paradas (5 en el celular)
@@ -73,7 +75,7 @@ export function TabInactividad({ data, rango }: Props) {
       f.por_tipo.PREVENTIVO,
     ]);
     const csv = aCsv(columnas, filasCsv);
-    descargarCsv(nombreArchivoReporte('inactividad', rango.desde, rango.hasta), csv);
+    descargarCsv(nombreArchivoReporte('inactividad', rango.desde, rango.hasta, maquina), csv);
   };
 
   return (

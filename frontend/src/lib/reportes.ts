@@ -31,6 +31,8 @@ export interface FiltrosReportes {
   hasta: string | null;
   planta: number | null;
   sector: number | null;
+  /** RP1: la máquina elegida. Sin `maquina=` en la dirección no está, y los filtros se leen como antes. */
+  maquina?: number | null;
   vista: VistaReporte;
   agrupar: AgrupacionReporte;
 }
@@ -116,6 +118,10 @@ export function leerFiltrosReportes(
   const rawSector = getParam('sector') ?? getParam('sector_id') ?? getParam('sectorId');
   const sector = parsearId(rawSector);
 
+  // 3b. Máquina (RP1)
+  const rawMaquina = getParam('maquina') ?? getParam('maquina_id') ?? getParam('maquinaId');
+  const maquina = parsearId(rawMaquina);
+
   // 4. Vista
   const rawVista = getParam('vista');
   let vista: VistaReporte = 'indicadores';
@@ -136,6 +142,7 @@ export function leerFiltrosReportes(
     hasta,
     planta,
     sector,
+    ...(maquina !== null ? { maquina } : {}),
     vista,
     agrupar,
   };
@@ -165,6 +172,10 @@ export function escribirFiltrosReportes(f: FiltrosReportes): URLSearchParams {
     params.set('sector', String(f.sector));
   }
 
+  if (f.maquina !== null && f.maquina !== undefined && f.maquina > 0) {
+    params.set('maquina', String(f.maquina));
+  }
+
   if (f.vista !== 'indicadores') {
     params.set('vista', f.vista);
   }
@@ -174,6 +185,60 @@ export function escribirFiltrosReportes(f: FiltrosReportes): URLSearchParams {
   }
 
   return params;
+}
+
+/** RP1: lo que el filtro Máquina usa de cada máquina (como viene de GET /api/maquinas). */
+export interface MaquinaFiltroReportes {
+  id: number;
+  codigo: string | null;
+  nombre: string;
+  sector: { id: number; planta: { id: number } | null };
+}
+
+/** Las máquinas de la planta y el sector elegidos; sin ninguno, todas. */
+export function maquinasDeLaSeleccion<T extends MaquinaFiltroReportes>(
+  maquinas: T[],
+  planta: number | null,
+  sector: number | null
+): T[] {
+  return maquinas.filter(
+    (m) => (sector === null || m.sector.id === sector) && (planta === null || m.sector.planta?.id === planta)
+  );
+}
+
+/** Las opciones del filtro Máquina, con el formato "CÓDIGO · Nombre". */
+export function opcionesMaquinaReportes(
+  maquinas: MaquinaFiltroReportes[],
+  planta: number | null,
+  sector: number | null
+): { value: string; label: string }[] {
+  return maquinasDeLaSeleccion(maquinas, planta, sector).map((m) => ({ value: String(m.id), label: etiquetaMaquina(m) }));
+}
+
+/**
+ * RP1: al cambiar la planta o el sector, la máquina sigue elegida solo si pertenece a la nueva
+ * selección. Sin la lista de máquinas todavía no se puede saber, y se deja como está.
+ */
+export function maquinaTrasCambiar(
+  maquina: number | null | undefined,
+  maquinas: MaquinaFiltroReportes[] | undefined,
+  planta: number | null,
+  sector: number | null
+): number | null {
+  if (maquina === null || maquina === undefined) return null;
+  if (!maquinas) return maquina;
+  return maquinasDeLaSeleccion(maquinas, planta, sector).some((m) => m.id === maquina) ? maquina : null;
+}
+
+/** RP1: el enlace "Ver reportes" de la ficha, con la máquina, su planta y su sector ya elegidos. */
+export function enlaceReportesMaquina(maquina: MaquinaFiltroReportes): string {
+  const params = escribirFiltrosReportes({
+    ...FILTROS_REPORTES_POR_DEFECTO,
+    planta: maquina.sector.planta?.id ?? null,
+    sector: maquina.sector.id,
+    maquina: maquina.id,
+  });
+  return `/reportes?${params.toString()}`;
 }
 
 /**
@@ -366,8 +431,15 @@ function fechaLocalYMD(d: Date): string {
  * Genera el nombre del archivo de descarga:
  * Ejemplo: reporte-inactividad-2026-10-06-a-2026-11-05.csv
  * Usa fechas locales con el último día incluido (restando 1 segundo si cae a medianoche).
+ * RP1: con una máquina, su código (o su nombre, si no tiene) va después de la vista:
+ * reporte-inactividad-TOR-01-2026-10-06-a-2026-11-05.csv
  */
-export function nombreArchivoReporte(vista: string, desde: string, hasta: string): string {
+export function nombreArchivoReporte(
+  vista: string,
+  desde: string,
+  hasta: string,
+  maquina?: { codigo: string | null; nombre: string } | null
+): string {
   const dDate = new Date(desde);
   const hDate = new Date(hasta);
   const hDateInclusive = (() => {
@@ -378,7 +450,17 @@ export function nombreArchivoReporte(vista: string, desde: string, hasta: string
   })();
   const d = fechaLocalYMD(dDate);
   const h = fechaLocalYMD(hDateInclusive);
-  return `reporte-${vista}-${d}-a-${h}.csv`;
+  const parteMaquina = maquina ? parteNombreArchivo(maquina.codigo?.trim() || maquina.nombre) : '';
+  return parteMaquina ? `reporte-${vista}-${parteMaquina}-${d}-a-${h}.csv` : `reporte-${vista}-${d}-a-${h}.csv`;
+}
+
+/** Un texto apto para el nombre de un archivo: sin tildes, y lo que no es letra o número, guiones. */
+function parteNombreArchivo(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 export interface FilaTiemposVisual {

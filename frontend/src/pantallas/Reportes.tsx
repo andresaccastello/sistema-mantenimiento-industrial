@@ -8,6 +8,7 @@ import { ResumenCelular } from '../componentes/reportes/ResumenCelular';
 import {
   Planta,
   SectorLista,
+  MaquinaLista,
   IndicadoresReporte,
   EvolucionReporte,
   InactividadMaquinaFila,
@@ -90,6 +91,14 @@ function ReportesEscritorio() {
     staleTime: 300000,
   });
 
+  // RP1: las máquinas activas e inactivas, para el filtro Máquina
+  const { data: maquinas } = useQuery<MaquinaLista[]>({
+    queryKey: ['maquinas', { all: true }],
+    queryFn: () => clienteApi.get<MaquinaLista[]>('/api/maquinas', { params: { all: 'true' } }),
+    staleTime: 300000,
+  });
+  const maquinaElegida = maquinas?.find((m) => m.id === filtros.maquina) ?? null;
+
   // 4. Parámetros de consulta para la API
   const queryParams = useMemo(() => {
     const p: Record<string, string | number> = {
@@ -98,8 +107,9 @@ function ReportesEscritorio() {
     };
     if (filtros.planta) p.planta_id = filtros.planta;
     if (filtros.sector) p.sector_id = filtros.sector;
+    if (filtros.maquina) p.maquina_id = filtros.maquina;
     return p;
-  }, [rango, filtros.planta, filtros.sector]);
+  }, [rango, filtros.planta, filtros.sector, filtros.maquina]);
 
   // 5. Consultas según la pestaña activa
   const queryIndicadores = useQuery<IndicadoresReporte>({
@@ -193,12 +203,13 @@ function ReportesEscritorio() {
         Reportes
       </Title>
 
-      {/* Barra de filtros (Período, Planta, Sector y rango visible) */}
+      {/* Barra de filtros (Período, Planta, Sector, Máquina y rango visible) */}
       <FiltrosReportesBarra
         filtros={filtros}
         onFiltrosChange={handleFiltrosChange}
         plantas={plantas}
         sectores={sectores}
+        maquinas={maquinas}
         rango={rango}
         conPlantaYSector={vista !== 'compras'}
       />
@@ -242,7 +253,7 @@ function ReportesEscritorio() {
             </Alert>
           )}
           {queryInactividad.data && (
-            <TabInactividad data={queryInactividad.data} rango={rango} />
+            <TabInactividad data={queryInactividad.data} rango={rango} maquina={maquinaElegida} />
           )}
         </Tabs.Panel>
 
@@ -310,7 +321,9 @@ function ReportesEscritorio() {
 
         {veCompras && (
           <Tabs.Panel value="compras">
-            {vista === 'compras' && <TabReporteCompras desde={rango.desde} hasta={rango.hasta} />}
+            {vista === 'compras' && (
+              <TabReporteCompras desde={rango.desde} hasta={rango.hasta} maquinaId={filtros.maquina ?? null} />
+            )}
           </Tabs.Panel>
         )}
       </Tabs>

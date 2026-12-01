@@ -17,6 +17,7 @@ import {
   CodigoAccionMaquina,
 } from '../lib/maquinas';
 import { rangoDiasAIso } from '../lib/fechas';
+import { enlaceReportesMaquina } from '../lib/reportes';
 import { parsearId } from '../lib/formato';
 import { ApiError, mensajeError } from '../lib/errores';
 import { useEsCelular } from '../lib/useEsCelular';
@@ -219,6 +220,7 @@ export function DetalleMaquina() {
           cargando={inactividadQuery.isPending}
           error={inactividadQuery.isError ? inactividadQuery.error : null}
           datos={inactividadQuery.data}
+          enlaceReportes={enlaceReportesMaquina(maquina)}
         />
       )}
     </Stack>

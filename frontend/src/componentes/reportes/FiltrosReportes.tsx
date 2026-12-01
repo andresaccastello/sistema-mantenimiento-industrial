@@ -1,15 +1,23 @@
 import { SimpleGrid, Select, Stack, Text } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
-import { Planta, SectorLista } from '../../api/tipos';
-import { FiltrosReportes, formatFechaCorta, PeriodoOpcion } from '../../lib/reportes';
+import { MaquinaLista, Planta, SectorLista } from '../../api/tipos';
+import {
+  FiltrosReportes,
+  formatFechaCorta,
+  maquinaTrasCambiar,
+  opcionesMaquinaReportes,
+  PeriodoOpcion,
+} from '../../lib/reportes';
 
 interface Props {
   filtros: FiltrosReportes;
   onFiltrosChange: (cambios: Partial<FiltrosReportes>) => void;
   plantas?: Planta[];
   sectores?: SectorLista[];
+  /** RP1: las máquinas activas e inactivas; undefined mientras se cargan. */
+  maquinas?: MaquinaLista[];
   rango: { desde: string; hasta: string };
-  /** PC1, 7: Compras no filtra por planta ni sector. */
+  /** PC1, 7: Compras no filtra por planta ni sector (la máquina sí, RP1). */
   conPlantaYSector?: boolean;
 }
 
@@ -28,6 +36,7 @@ export function FiltrosReportesBarra({
   onFiltrosChange,
   plantas = [],
   sectores = [],
+  maquinas,
   rango,
   conPlantaYSector = true,
 }: Props) {
@@ -35,6 +44,11 @@ export function FiltrosReportesBarra({
   const sectoresFiltrados = filtros.planta
     ? sectores.filter((s) => s.planta?.id === filtros.planta)
     : sectores;
+
+  // RP1: las máquinas de la planta y el sector elegidos, o todas
+  const opcionesMaquina = opcionesMaquinaReportes(maquinas ?? [], filtros.planta, filtros.sector);
+  // Período, Máquina, y según el caso el rango, Planta y Sector
+  const columnas = 2 + (filtros.periodo === 'personalizado' ? 1 : 0) + (conPlantaYSector ? 2 : 0);
 
   const fechaDesde = formatFechaCorta(rango.desde);
   const fechaHastaInclusive = (() => {
@@ -91,7 +105,7 @@ export function FiltrosReportesBarra({
 
   return (
     <Stack gap="xs">
-      <SimpleGrid cols={{ base: 1, sm: conPlantaYSector ? (esPersonalizado ? 4 : 3) : 3 }} spacing="sm">
+      <SimpleGrid cols={{ base: 1, sm: Math.min(columnas, 3), lg: columnas }} spacing="sm">
         <Select
           label="Período"
           data={OPCIONES_PERIODO}
@@ -119,12 +133,14 @@ export function FiltrosReportesBarra({
               placeholder="Todas las plantas"
               data={plantas.map((p) => ({ value: String(p.id), label: p.nombre }))}
               value={filtros.planta ? String(filtros.planta) : null}
-              onChange={(val) =>
+              onChange={(val) => {
+                const planta = val ? Number(val) : null;
                 onFiltrosChange({
-                  planta: val ? Number(val) : null,
+                  planta,
                   sector: null,
-                })
-              }
+                  maquina: maquinaTrasCambiar(filtros.maquina, maquinas, planta, null),
+                });
+              }}
               clearable
             />
 
@@ -133,11 +149,28 @@ export function FiltrosReportesBarra({
               placeholder="Todos los sectores"
               data={sectoresFiltrados.map((s) => ({ value: String(s.id), label: s.nombre }))}
               value={filtros.sector ? String(filtros.sector) : null}
-              onChange={(val) => onFiltrosChange({ sector: val ? Number(val) : null })}
+              onChange={(val) => {
+                const sector = val ? Number(val) : null;
+                onFiltrosChange({
+                  sector,
+                  maquina: maquinaTrasCambiar(filtros.maquina, maquinas, filtros.planta, sector),
+                });
+              }}
               clearable
             />
           </>
         )}
+
+        <Select
+          label="Máquina"
+          placeholder="Todas las máquinas"
+          data={opcionesMaquina}
+          value={filtros.maquina ? String(filtros.maquina) : null}
+          onChange={(val) => onFiltrosChange({ maquina: val ? Number(val) : null })}
+          searchable
+          clearable
+          nothingFoundMessage="Ninguna máquina coincide"
+        />
       </SimpleGrid>
 
       <Text c="dimmed" size="sm">

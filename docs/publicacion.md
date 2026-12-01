@@ -302,15 +302,30 @@ Con la prueba de humo bien:
 
 Con el sistema ya publicado, una migración nueva (por ejemplo, la 029) se aplica sola, sin vaciar nada. **Antes, `npm run test:todo` tiene que estar en verde.**
 
-1. Corré, con el número de la migración en `--desde` y en `--hasta`. Para la 029:
+El camino es el **SQL Editor** de la consola de Neon, sobre la rama **`production`**:
+
+1. **La rama.** En la consola de Neon, **SQL Editor**, elegí la rama **`production`** en el selector de ramas del editor. **Fijate dos veces que diga `production`.**
+2. **El archivo.** Abrí el archivo de la migración en `database/migrations/` (para la 029, `029_permisos_perfiles.sql`) y copiá **todo** su contenido, **con su `BEGIN` del principio y su `COMMIT` del final**.
+3. Pegalo en el editor y corrélo con **Run**.
+4. **El resultado.** Tiene que terminar sin errores. **Si sale un error, frená:** anotá el mensaje de Postgres. Como el archivo va entre `BEGIN` y `COMMIT`, la migración no se aplicó, ni siquiera una parte.
+
+**La alternativa, con `migrar.mjs`.** Hace lo mismo desde tu PC:
+
+1. Creá en la raíz del proyecto un archivo para el `--env`, con un nombre que no se suba al repositorio (por ejemplo, `.env.produccion`), **solo con** esta línea:
+   ```
+   DATABASE_URL=<la cadena de conexión de production>
+   ```
+   La cadena se copia en la consola de Neon, con el botón **Connect** de la rama `production`.
+2. Corré el script con ese archivo, y con el número de la migración en `--desde` y en `--hasta`. Para la 029:
    ```
    node --env-file=.env.produccion scripts/migrar.mjs --desde 029 --hasta 029
    ```
-2. **El Endpoint.** El script muestra **Base**, **Usuario** y **Endpoint**. El `ep-…` tiene que ser el de **`production`**: en la consola de Neon, **Branches → `production`**, sección **Computes**, o el principio del host que muestra el botón **Connect** de `production`.
+3. **El Endpoint.** El script muestra **Base**, **Usuario** y **Endpoint**. El `ep-…` tiene que ser el de **`production`**: en la consola de Neon, **Branches → `production`**, sección **Computes**, o el principio del host que muestra el botón **Connect** de `production`.
 
-   **Si no coincide, no escribas nada:** cortá con Ctrl+C y revisá `.env.produccion`.
-3. Escribí `MIGRAR` y Enter.
-4. Tiene que salir **una sola línea `✔`**, la de la migración. **Si sale `✖`, frená:** anotá el error de Postgres; la migración no se aplicó.
+   **Si no coincide, no escribas nada:** cortá con Ctrl+C y revisá el archivo del paso 1.
+4. Escribí `MIGRAR` y Enter.
+5. Tiene que salir **una sola línea `✔`**, la de la migración. **Si sale `✖`, frená:** anotá el error de Postgres; la migración no se aplicó.
+6. Al terminar, borrá el archivo del paso 1: tiene la cadena de conexión de `production`.
 
 ## 15. Si algo falla
 

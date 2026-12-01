@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Badge, Divider, Group, Paper, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Divider, Group, Paper, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
 import type { InactividadMaquina } from '../../api/tipos';
 import { formatDuracion, formatFechaHora } from '../../lib/formato';
@@ -38,15 +38,24 @@ interface Props {
   cargando: boolean;
   error: unknown;
   datos: InactividadMaquina | undefined;
+  /** RP1: Reportes con esta máquina elegida. El bloque ya se muestra solo con REPORTES_CONSULTAR. */
+  enlaceReportes?: string;
 }
 
 /** 6.10: la inactividad de la máquina en un período, con sus detenciones. */
-export function BloqueInactividadMaquina({ rango, onCambiarRango, cargando, error, datos }: Props) {
+export function BloqueInactividadMaquina({ rango, onCambiarRango, cargando, error, datos, enlaceReportes }: Props) {
   return (
     <Paper withBorder p="md" radius="md">
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start" wrap="wrap">
-          <Title order={4}>Inactividad</Title>
+          <Group gap="sm" align="baseline">
+            <Title order={4}>Inactividad</Title>
+            {enlaceReportes && (
+              <Anchor component={Link} to={enlaceReportes} size="sm">
+                Ver reportes
+              </Anchor>
+            )}
+          </Group>
           <DatePickerInput
             type="range"
             aria-label="Período de inactividad"
