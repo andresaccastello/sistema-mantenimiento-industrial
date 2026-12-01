@@ -125,9 +125,10 @@ maquinasApp.get('/', async (c) => {
   try {
     const showAll = c.req.query('all') === 'true';
 
+    // RP1: las inactivas también con REPORTES_CONSULTAR, para elegirlas en el filtro de Reportes
     if (showAll) {
       const permisos = (c.get as any)('userPermissions') as string[] | undefined;
-      if (!permisos || !permisos.includes('MAQUINAS_GESTIONAR')) {
+      if (!permisos || !(permisos.includes('MAQUINAS_GESTIONAR') || permisos.includes('REPORTES_CONSULTAR'))) {
         return c.json({ error: 'No tienes permiso para ver máquinas desactivadas', codigo: 'PERMISO_INSUFICIENTE' }, 403);
       }
     }

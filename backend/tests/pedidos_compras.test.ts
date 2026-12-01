@@ -807,6 +807,97 @@ test('Etapa PC1 — Pedidos que se usan al recibir y compras (PC-01 a PC-16)', a
       assert.strictEqual(r4.status, 200, JSON.stringify(r4.cuerpo));
       assert.strictEqual((await fotoFin(intB)).estado, 'FINALIZADA');
     });
+
+    // =========================================================================
+    // PC-17: Compras con maquina_id (RP1)
+    // =========================================================================
+    await t.test('PC-17: Compras con maquina_id', async () => {
+      // Una segunda máquina en el mismo sector, con su intervención
+      const m2Res = await client.query(
+        'INSERT INTO maquinas (codigo, nombre, sector_id, activo) VALUES ($1, $2, $3, TRUE) RETURNING id',
+        [`PC_M2_${suf}`, `Maquina PC 2 ${suf}`, sId]
+      );
+      const m2 = Number(m2Res.rows[0].id);
+      createdMaquinaIds.push(m2);
+      const alta2 = await pedir('POST', '/api/intervenciones', O.token, { maquina_id: m2, descripcion: 'Falla prueba PC-17' });
+      assert.strictEqual(alta2.status, 201, JSON.stringify(alta2.cuerpo));
+      const int2 = Number(alta2.cuerpo.id);
+      createdIntervencionIds.push(int2);
+      const ini2 = await pedir('POST', `/api/intervenciones/${int2}/iniciar`, R.token, { estado_esperado: 'PENDIENTE' });
+      assert.strictEqual(ini2.status, 200, JSON.stringify(ini2.cuerpo));
+      const int1 = await crearIntervencion();
+
+      // Un pedido recibido en cada máquina, un ingreso manual con proveedor y otro sin proveedor
+      const repSin = await crearRepuesto(false, 300);
+      const repManual = await crearRepuesto(true, 10, 0);
+      const ped1 = await crearPedido(int1, { repuesto_id: repSin, cantidad: 1, proveedor_id: provA });
+      const ped2 = await crearPedido(int2, { repuesto_id: repSin, cantidad: 2, proveedor_id: provB });
+      const r1 = await recibir(int1, ped1, { costo_unitario: 300, comprobante: `M1-${suf}` });
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.cuerpo));
+      const r2 = await recibir(int2, ped2, { costo_unitario: 400, comprobante: `M2-${suf}` });
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.cuerpo));
+      const manual = await pedir('POST', `/api/repuestos/${repManual}/movimientos`, R.token, {
+        tipo: 'INGRESO', cantidad: 4, costo_unitario: 25, proveedor_id: provA, comprobante: `MAN-${suf}`,
+      });
+      assert.strictEqual(manual.status, 201, JSON.stringify(manual.cuerpo));
+      const sinProv = await pedir('POST', `/api/repuestos/${repManual}/movimientos`, R.token, {
+        tipo: 'INGRESO', cantidad: 1, costo_unitario: 25,
+      });
+      assert.strictEqual(sinProv.status, 201, JSON.stringify(sinProv.cuerpo));
+
+      // La ventana, de la primera a la última de estas compras, como en PC-13
+      const ventana = (await client.query(
+        `WITH m AS (
+           SELECT realizado_en AS t FROM movimientos_stock WHERE id = ANY($1)
+           UNION ALL
+           SELECT recibido_en FROM pedidos_repuesto WHERE id = ANY($2)
+         )
+         SELECT to_char(min(t) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS desde,
+                to_char(max(t) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS hasta
+         FROM m`,
+        [[manual.cuerpo.movimiento.id, sinProv.cuerpo.movimiento.id], [ped1, ped2]]
+      )).rows[0];
+      const q = `desde=${encodeURIComponent(ventana.desde)}&hasta=${encodeURIComponent(ventana.hasta)}`;
+
+      // Con una máquina: solo el pedido de su intervención; el ingreso manual no es de ninguna
+      const una = await pedir('GET', `/api/reportes/compras?${q}&maquina_id=${mId}`, A.token);
+      assert.strictEqual(una.status, 200, JSON.stringify(una.cuerpo));
+      assert.deepStrictEqual(
+        una.cuerpo.filas.map((f: any) => [f.comprobante, f.origen.intervencion?.maquina.id]),
+        [[`M1-${suf}`, mId]]
+      );
+      assert.deepStrictEqual(
+        [una.cuerpo.compras, una.cuerpo.total, una.cuerpo.ingresos_sin_proveedor],
+        [1, 300, 0]
+      );
+      assert.deepStrictEqual(una.cuerpo.por_proveedor.map((g: any) => g.proveedor.id), [provA]);
+
+      // Sin maquina_id: las dos máquinas y el ingreso manual, como hoy
+      const todas = await pedir('GET', `/api/reportes/compras?${q}`, A.token);
+      assert.deepStrictEqual(
+        todas.cuerpo.filas.map((f: any) => f.comprobante).sort(),
+        [`M1-${suf}`, `M2-${suf}`, `MAN-${suf}`].sort()
+      );
+      assert.deepStrictEqual([todas.cuerpo.compras, todas.cuerpo.total, todas.cuerpo.ingresos_sin_proveedor], [3, 1200, 1]);
+
+      // maquina_id=abc: 422; una que no existe: vacío
+      const mal = await pedir('GET', `/api/reportes/compras?${q}&maquina_id=abc`, A.token);
+      assert.deepStrictEqual(
+        [mal.status, mal.cuerpo.codigo, mal.cuerpo.error],
+        [422, 'DATOS_INVALIDOS', 'El maquina_id debe ser un entero válido']
+      );
+      const inexistente = Number((await client.query('SELECT COALESCE(MAX(id), 0) + 1000000 AS id FROM maquinas')).rows[0].id);
+      const nada = await pedir('GET', `/api/reportes/compras?${q}&maquina_id=${inexistente}`, A.token);
+      assert.strictEqual(nada.status, 200);
+      assert.deepStrictEqual(
+        [nada.cuerpo.compras, nada.cuerpo.total, nada.cuerpo.ingresos_sin_proveedor, nada.cuerpo.filas, nada.cuerpo.por_proveedor],
+        [0, 0, 0, [], []]
+      );
+
+      // Con alcance por sectores, Compras sigue respondiendo 403 (D6), también con una máquina de su sector
+      const sector = await pedir('GET', `/api/reportes/compras?${q}&maquina_id=${mId}`, C2.token);
+      assert.deepStrictEqual([sector.status, sector.cuerpo.codigo], [403, 'PERMISO_INSUFICIENTE']);
+    });
   } finally {
     client = await clienteSano(client);
     // Limpieza: los pedidos primero (apuntan a los usos), después los usos, el stock y lo demás

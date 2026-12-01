@@ -16,7 +16,8 @@ import {
   disponibilidadDe,
   fueraDeAlcance,
   inactividadDeMaquinas,
-  leerSectorYPlanta,
+  leerMaquinaId,
+  leerSeleccion,
   maquinasDeIndicadores,
   minutosEntre,
   totalesCostos,
@@ -34,7 +35,7 @@ function getUsuarioContext(c: any): UsuarioVisibilidad {
 }
 
 /**
- * 5.1 GET /api/reportes/indicadores?desde=&hasta=&planta_id=&sector_id=
+ * 5.1 GET /api/reportes/indicadores?desde=&hasta=&planta_id=&sector_id=&maquina_id=
  * Indicadores clave de mantenimiento (Etapa F5).
  */
 reportesApp.get('/indicadores', requirePermission('REPORTES_CONSULTAR'), async (c) => {
@@ -47,7 +48,7 @@ reportesApp.get('/indicadores', requirePermission('REPORTES_CONSULTAR'), async (
       c.req.query('desde'),
       c.req.query('hasta')
     );
-    const { sectorId, plantaId } = leerSectorYPlanta(c);
+    const seleccion = leerSeleccion(c);
 
     const respuestaVacia = () =>
       c.json({
@@ -69,11 +70,11 @@ reportesApp.get('/indicadores', requirePermission('REPORTES_CONSULTAR'), async (
 
     // GR1, 1: las cuentas están en reportes/cuentas.ts, compartidas con /reportes/evolucion
     const alcance = { scope, sectores: usuario.sectores };
-    if (fueraDeAlcance(alcance, sectorId)) {
+    if (fueraDeAlcance(alcance, seleccion.sectorId)) {
       return respuestaVacia();
     }
 
-    const maquinaIds = await maquinasDeIndicadores(pool, alcance, sectorId, plantaId);
+    const maquinaIds = await maquinasDeIndicadores(pool, alcance, seleccion);
     const cantMaquinas = maquinaIds.length;
 
     if (cantMaquinas === 0) {
@@ -117,7 +118,7 @@ reportesApp.get('/indicadores', requirePermission('REPORTES_CONSULTAR'), async (
 });
 
 /**
- * 5.2 GET /api/reportes/inactividad?desde=&hasta=&sector_id=&planta_id=
+ * 5.2 GET /api/reportes/inactividad?desde=&hasta=&sector_id=&planta_id=&maquina_id=
  * Ranking de inactividad por máquina.
  * - Una fila por máquina activa (respetando el alcance).
  * - Orden: mayor inactividad primero, empates por nombre.
@@ -133,6 +134,7 @@ reportesApp.get('/inactividad', requirePermission('REPORTES_CONSULTAR'), async (
       c.req.query('desde'),
       c.req.query('hasta')
     );
+    const maquinaId = leerMaquinaId(c);
 
     // Filtros de sector y alcance
     const conditions: string[] = ['m.activo = TRUE'];
@@ -174,6 +176,12 @@ reportesApp.get('/inactividad', requirePermission('REPORTES_CONSULTAR'), async (
 
       conditions.push(`s.planta_id = $${paramIndex}`);
       params.push(plantaId);
+      paramIndex++;
+    }
+
+    if (maquinaId !== null) {
+      conditions.push(`m.id = $${paramIndex}`);
+      params.push(maquinaId);
       paramIndex++;
     }
 
@@ -232,7 +240,7 @@ reportesApp.get('/inactividad', requirePermission('REPORTES_CONSULTAR'), async (
 });
 
 /**
- * 5.3 GET /api/reportes/tiempos?desde=&hasta=&agrupar=ejecucion|tipo|sector
+ * 5.3 GET /api/reportes/tiempos?desde=&hasta=&planta_id=&sector_id=&maquina_id=&agrupar=ejecucion|tipo|sector
  * Tiempos de intervenciones finalizadas agrupados por ejecución, tipo o sector.
  * - agrupar es obligatorio ('ejecucion' | 'tipo' | 'sector'); otro valor -> 422 DATOS_INVALIDOS.
  */
@@ -256,6 +264,7 @@ reportesApp.get('/tiempos', requirePermission('REPORTES_CONSULTAR'), async (c) =
       c.req.query('desde'),
       c.req.query('hasta')
     );
+    const maquinaId = leerMaquinaId(c);
 
     const conditions: string[] = [
       "i.estado = 'FINALIZADA'",
@@ -300,6 +309,12 @@ reportesApp.get('/tiempos', requirePermission('REPORTES_CONSULTAR'), async (c) =
 
       conditions.push(`s.planta_id = $${paramIndex}`);
       params.push(plantaId);
+      paramIndex++;
+    }
+
+    if (maquinaId !== null) {
+      conditions.push(`m.id = $${paramIndex}`);
+      params.push(maquinaId);
       paramIndex++;
     }
 
@@ -395,7 +410,7 @@ reportesApp.get('/tiempos', requirePermission('REPORTES_CONSULTAR'), async (c) =
 });
 
 /**
- * 5.4 GET /api/reportes/repuestos?desde=&hasta=&planta_id=&sector_id=
+ * 5.4 GET /api/reportes/repuestos?desde=&hasta=&planta_id=&sector_id=&maquina_id=
  * Reporte de consumos de repuestos.
  */
 reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c) => {
@@ -427,6 +442,8 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
         throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El planta_id debe ser un entero válido');
       }
     }
+
+    const maquinaId = leerMaquinaId(c);
 
     const respuestaVacia = () =>
       c.json({
@@ -473,6 +490,12 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
     if (plantaId !== null) {
       conditions.push(`s.planta_id = $${pIdx}`);
       params.push(plantaId);
+      pIdx++;
+    }
+
+    if (maquinaId !== null) {
+      conditions.push(`m.id = $${pIdx}`);
+      params.push(maquinaId);
       pIdx++;
     }
 
@@ -590,7 +613,7 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
 });
 
 /**
- * Etapa C1, sección 5: GET /api/reportes/costos?desde=&hasta=&planta_id=&sector_id=
+ * Etapa C1, sección 5: GET /api/reportes/costos?desde=&hasta=&planta_id=&sector_id=&maquina_id=
  * Gasto registrado en el período (D-019, punto 8): consumos no anulados por
  * creado_en y renglones no anulados por registrado_en, de intervenciones no
  * eliminadas y de las máquinas visibles de la selección, activas o no.
@@ -609,7 +632,7 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
       c.req.query('hasta')
     );
 
-    const { sectorId, plantaId } = leerSectorYPlanta(c);
+    const seleccion = leerSeleccion(c);
 
     const respuestaVacia = () =>
       c.json({
@@ -624,14 +647,14 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
 
     // GR1, 1: los gastos y los totales están en reportes/cuentas.ts, compartidos con /reportes/evolucion
     const alcance = { scope, sectores: usuario.sectores };
-    if (fueraDeAlcance(alcance, sectorId)) {
+    if (fueraDeAlcance(alcance, seleccion.sectorId)) {
       return respuestaVacia();
     }
 
-    const { sqlGastos, params } = consultaGastos(alcance, sectorId, plantaId, desde, hasta);
+    const { sqlGastos, params } = consultaGastos(alcance, seleccion, desde, hasta);
 
     // 1. Totales y por tipo
-    const totales = await totalesCostos(pool, alcance, sectorId, plantaId, desde, hasta);
+    const totales = await totalesCostos(pool, alcance, seleccion, desde, hasta);
 
     // 2. Por máquina
     const resMaq = await pool.query(

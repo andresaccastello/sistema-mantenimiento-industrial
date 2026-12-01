@@ -9,7 +9,7 @@ import {
   disponibilidadDe,
   fueraDeAlcance,
   inactividadAcumulada,
-  leerSectorYPlanta,
+  leerSeleccion,
   maquinasDeIndicadores,
   minutosEntre,
   totalesCostos,
@@ -60,7 +60,7 @@ function leerAgrupar(c: Context): AgrupacionEvolucion | null {
 }
 
 /**
- * GR1, 1: GET /api/reportes/evolucion?desde=&hasta=&planta_id=&sector_id=&agrupar=mes|semana
+ * GR1, 1: GET /api/reportes/evolucion?desde=&hasta=&planta_id=&sector_id=&maquina_id=&agrupar=mes|semana
  * Las cuentas de /indicadores y /costos, partidas en semanas (de lunes a domingo) o meses
  * calendario, según la fecha local de la instalación. Usa las mismas funciones que esos dos
  * reportes (reportes/cuentas.ts); los períodos del medio son [inicio, fin) y el último es
@@ -74,7 +74,7 @@ export async function reporteEvolucion(c: Context) {
     const veCostos = 'COSTOS_VER' in permisos;
 
     const { desde, hasta } = await validarIntervaloReporte(pool, c.req.query('desde'), c.req.query('hasta'));
-    const { sectorId, plantaId } = leerSectorYPlanta(c);
+    const seleccion = leerSeleccion(c);
     const agruparPedido = leerAgrupar(c);
 
     // Las fechas locales de desde y hasta. Un hasta justo a la medianoche cierra el día anterior.
@@ -113,11 +113,11 @@ export async function reporteEvolucion(c: Context) {
         costo: veCostos ? { ...COSTO_CERO } : null,
       }));
 
-    if (fueraDeAlcance(alcance, sectorId)) {
+    if (fueraDeAlcance(alcance, seleccion.sectorId)) {
       return c.json({ desde, hasta, agrupar, periodos: vacio() });
     }
 
-    const maquinaIds = await maquinasDeIndicadores(pool, alcance, sectorId, plantaId);
+    const maquinaIds = await maquinasDeIndicadores(pool, alcance, seleccion);
     const hayMaquinas = maquinaIds.length > 0;
 
     const [cuentas, minutos, acumulada, costos] = await Promise.all([
@@ -129,7 +129,7 @@ export async function reporteEvolucion(c: Context) {
       // El costo no depende de las máquinas activas: /costos cuenta también las inactivas
       veCostos
         ? Promise.all(
-            fechas.map((_, i) => totalesCostos(pool, alcance, sectorId, plantaId, inicios[i], fines[i], esUltimo(i)))
+            fechas.map((_, i) => totalesCostos(pool, alcance, seleccion, inicios[i], fines[i], esUltimo(i)))
           )
         : null,
     ]);

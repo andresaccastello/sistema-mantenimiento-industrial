@@ -5,6 +5,7 @@ import { parseId } from '../validations.ts';
 import { responderError, ErrorNegocio } from '../intervenciones/errores.ts';
 import { UsuarioVisibilidad } from '../intervenciones/visibilidad.ts';
 import { validarIntervaloReporte } from '../intervalos.ts';
+import { leerMaquinaId } from './cuentas.ts';
 
 export type AgruparPreventivos = 'sector' | 'maquina' | 'plan';
 
@@ -21,7 +22,7 @@ function numeroONull(v: unknown): number | null {
 }
 
 /**
- * Etapa R1, sección 2: GET /api/reportes/preventivos?desde=&hasta=&planta_id=&sector_id=&agrupar=sector|maquina|plan
+ * Etapa R1, sección 2: GET /api/reportes/preventivos?desde=&hasta=&planta_id=&sector_id=&maquina_id=&agrupar=sector|maquina|plan
  * Cumplimiento de las tareas preventivas en el período (D-026).
  */
 export async function reportePreventivos(c: Context) {
@@ -63,6 +64,8 @@ export async function reportePreventivos(c: Context) {
       }
     }
 
+    const maquinaId = leerMaquinaId(c);
+
     const respuestaVacia = () =>
       c.json({
         resumen: {
@@ -102,6 +105,11 @@ export async function reportePreventivos(c: Context) {
     if (plantaId !== null) {
       filtros.push(`s.planta_id = $${pIdx}`);
       params.push(plantaId);
+      pIdx++;
+    }
+    if (maquinaId !== null) {
+      filtros.push(`m.id = $${pIdx}`);
+      params.push(maquinaId);
       pIdx++;
     }
 

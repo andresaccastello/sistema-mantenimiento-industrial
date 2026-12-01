@@ -956,6 +956,70 @@ test('Etapa R1 — Cumplimiento de los preventivos en los reportes (RPV-01 a RPV
       const realPlan = await resPlan.json();
       assert.deepStrictEqual(mismaForma(realPlan, reportePreventivosPlanEjemplo), []);
     });
+
+    // =========================================================================
+    // RPV-10: Con maquina_id (RP1)
+    // =========================================================================
+    await t.test('RPV-10: Con maquina_id, solo las tareas de esa máquina (RP1)', async () => {
+      const plantaId = await crearPlanta('P-RPV10');
+      const sector = await crearSector(plantaId, 'Sector RPV10 ' + suf);
+      const otroSector = await crearSector(plantaId, 'Sector RPV10 otro ' + suf);
+      const m1 = await crearMaquina(sector, `M10A-${suf}`, 'Maq RPV10 A');
+      const m2 = await crearMaquina(sector, `M10B-${suf}`, 'Maq RPV10 B');
+      await crearMaquina(otroSector, `M10C-${suf}`, 'Maq RPV10 C');
+
+      // M1: una a tiempo. M2: una tarde, con 2 días de atraso.
+      const p1 = await crearPlan(m1, 'Plan RPV10 A');
+      const p2 = await crearPlan(m2, 'Plan RPV10 B');
+      const t1 = await crearTareaPlan({ planId: p1, orden: 1, primeraFecha: '2030-01-01' });
+      const t2 = await crearTareaPlan({ planId: p2, orden: 1, primeraFecha: '2030-01-01' });
+      const i1 = await crearIntervencion({ maquinaId: m1, planId: p1 });
+      await crearIntervencionTarea({ intervencionId: i1, planTareaId: t1, orden: 1, fechaProgramada: '2025-06-05' });
+      const i2 = await crearIntervencion({ maquinaId: m2, planId: p2 });
+      await crearIntervencionTarea({ intervencionId: i2, planTareaId: t2, orden: 1, fechaProgramada: '2025-06-03' });
+
+      const pedir = async (params: string, token = adminToken) => {
+        const r = await app.request(`/api/reportes/preventivos?desde=${DESDE}&hasta=${HASTA}&agrupar=maquina&${params}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return { status: r.status, body: (await r.json()) as any };
+      };
+
+      const una = await pedir(`maquina_id=${m1}`);
+      assert.strictEqual(una.status, 200);
+      assert.deepStrictEqual(
+        [una.body.resumen.hechas, una.body.resumen.a_tiempo, una.body.resumen.tarde, una.body.resumen.cumplimiento],
+        [1, 1, 0, 100]
+      );
+      assert.deepStrictEqual(una.body.grupos.map((g: any) => g.maquina.id), [m1]);
+
+      const otra = await pedir(`maquina_id=${m2}`);
+      assert.deepStrictEqual([otra.body.resumen.hechas, otra.body.resumen.tarde, otra.body.resumen.atraso_promedio_dias], [1, 1, 2]);
+      assert.deepStrictEqual(otra.body.grupos.map((g: any) => g.maquina.id), [m2]);
+
+      const dos = await pedir(`sector_id=${sector}`);
+      assert.strictEqual(dos.body.resumen.hechas, 2);
+      assert.deepStrictEqual(dos.body.grupos.map((g: any) => g.maquina.id), [m2, m1]);
+
+      const mal = await pedir('maquina_id=abc');
+      assert.strictEqual(mal.status, 422);
+      assert.deepStrictEqual(mal.body, { error: 'El maquina_id debe ser un entero válido', codigo: 'DATOS_INVALIDOS' });
+
+      // Una que no existe, una de otro sector y una fuera del alcance (el usuario de RPV-08)
+      assert.ok(respSectoresToken, 'RPV-08 deja el usuario con alcance SECTORES');
+      const inexistente = Number((await client.query('SELECT COALESCE(MAX(id), 0) + 1000000 AS id FROM maquinas')).rows[0].id);
+      for (const [params, token, nombre] of [
+        [`maquina_id=${inexistente}`, adminToken, 'inexistente'],
+        [`sector_id=${otroSector}&maquina_id=${m1}`, adminToken, 'de otro sector'],
+        [`maquina_id=${m1}`, respSectoresToken, 'fuera del alcance'],
+      ] as const) {
+        const r = await pedir(params, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.strictEqual(r.body.resumen.hechas, 0, nombre);
+        assert.strictEqual(r.body.resumen.cumplimiento, null, nombre);
+        assert.deepStrictEqual(r.body.grupos, [], nombre);
+      }
+    });
   } finally {
     client = await clienteSano(client);
     try {

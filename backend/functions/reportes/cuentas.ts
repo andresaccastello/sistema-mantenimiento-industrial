@@ -19,26 +19,35 @@ export interface AlcanceReporte {
   sectores: number[];
 }
 
-/** sector_id y planta_id opcionales, con los mismos mensajes que ya tenían los reportes. */
-export function leerSectorYPlanta(c: any): { sectorId: number | null; plantaId: number | null } {
-  let sectorId: number | null = null;
-  const sectorIdQuery = c.req.query('sector_id');
-  if (sectorIdQuery !== undefined && sectorIdQuery !== null && sectorIdQuery.trim() !== '') {
-    sectorId = parseId(sectorIdQuery);
-    if (!sectorId) {
-      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El sector_id debe ser un entero válido');
-    }
+/** Un id opcional de los filtros: vacío es null; si no es un entero válido, 422 con el nombre del parámetro. */
+function idOpcional(c: any, nombre: string): number | null {
+  const raw = c.req.query(nombre);
+  if (raw === undefined || raw === null || raw.trim() === '') return null;
+  const id = parseId(raw);
+  if (!id) {
+    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', `El ${nombre} debe ser un entero válido`);
   }
+  return id;
+}
 
-  let plantaId: number | null = null;
-  const plantaIdQuery = c.req.query('planta_id');
-  if (plantaIdQuery !== undefined && plantaIdQuery !== null && plantaIdQuery.trim() !== '') {
-    plantaId = parseId(plantaIdQuery);
-    if (!plantaId) {
-      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El planta_id debe ser un entero válido');
-    }
-  }
-  return { sectorId, plantaId };
+/** RP1, 1: maquina_id opcional, validado igual que sector_id. */
+export function leerMaquinaId(c: any): number | null {
+  return idOpcional(c, 'maquina_id');
+}
+
+/** La selección de máquinas de un reporte: sector, planta y máquina, cada uno opcional. */
+export interface Seleccion {
+  sectorId: number | null;
+  plantaId: number | null;
+  maquinaId: number | null;
+}
+
+/** sector_id, planta_id y maquina_id opcionales, con los mismos mensajes que ya tenían los reportes. */
+export function leerSeleccion(c: any): Seleccion {
+  const sectorId = idOpcional(c, 'sector_id');
+  const plantaId = idOpcional(c, 'planta_id');
+  const maquinaId = leerMaquinaId(c);
+  return { sectorId, plantaId, maquinaId };
 }
 
 /** Sin sectores, o con un sector pedido fuera del alcance: la respuesta va vacía. */
@@ -48,11 +57,10 @@ export function fueraDeAlcance(alcance: AlcanceReporte, sectorId: number | null)
   return sectorId !== null && !alcance.sectores.includes(sectorId);
 }
 
-/** Los filtros de alcance, sector y planta sobre `m` y `s`, con los parámetros desde `primerIndice`. */
+/** Los filtros de alcance, sector, planta y máquina sobre `m` y `s`, con los parámetros desde `primerIndice`. */
 function filtrosMaquina(
   alcance: AlcanceReporte,
-  sectorId: number | null,
-  plantaId: number | null,
+  { sectorId, plantaId, maquinaId }: Seleccion,
   primerIndice: number
 ): { condiciones: string[]; params: unknown[] } {
   const condiciones: string[] = [];
@@ -73,6 +81,11 @@ function filtrosMaquina(
     params.push(plantaId);
     pIdx++;
   }
+  if (maquinaId !== null) {
+    condiciones.push(`m.id = $${pIdx}`);
+    params.push(maquinaId);
+    pIdx++;
+  }
   return { condiciones, params };
 }
 
@@ -84,10 +97,9 @@ function filtrosMaquina(
 export async function maquinasDeIndicadores(
   db: Db,
   alcance: AlcanceReporte,
-  sectorId: number | null,
-  plantaId: number | null
+  seleccion: Seleccion
 ): Promise<number[]> {
-  const { condiciones, params } = filtrosMaquina(alcance, sectorId, plantaId, 1);
+  const { condiciones, params } = filtrosMaquina(alcance, seleccion, 1);
   const res = await db.query(
     `SELECT m.id
      FROM maquinas m
@@ -249,13 +261,12 @@ export interface CostoPorTipo {
  */
 export function consultaGastos(
   alcance: AlcanceReporte,
-  sectorId: number | null,
-  plantaId: number | null,
+  seleccion: Seleccion,
   desde: string,
   hasta: string,
   hastaIncluido = true
 ): { sqlGastos: string; params: unknown[] } {
-  const { condiciones, params } = filtrosMaquina(alcance, sectorId, plantaId, 3);
+  const { condiciones, params } = filtrosMaquina(alcance, seleccion, 3);
   const filtrosSql = ['i.eliminado_en IS NULL', ...condiciones].join(' AND ');
   const hastaOp = hastaIncluido ? '<=' : '<';
 
@@ -289,13 +300,12 @@ export function consultaGastos(
 export async function totalesCostos(
   db: Db,
   alcance: AlcanceReporte,
-  sectorId: number | null,
-  plantaId: number | null,
+  seleccion: Seleccion,
   desde: string,
   hasta: string,
   hastaIncluido = true
 ): Promise<{ total: number; intervenciones: number; por_tipo: CostoPorTipo }> {
-  const { sqlGastos, params } = consultaGastos(alcance, sectorId, plantaId, desde, hasta, hastaIncluido);
+  const { sqlGastos, params } = consultaGastos(alcance, seleccion, desde, hasta, hastaIncluido);
   const t = (
     await db.query(
       `${sqlGastos}

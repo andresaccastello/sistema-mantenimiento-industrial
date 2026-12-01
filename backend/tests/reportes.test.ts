@@ -590,3 +590,324 @@ test('Etapa F5 — Indicadores y reportes (RP-01 a RP-07)', async (t) => {
     client.release();
   }
 });
+
+test('Etapa RP1 — Reportes de una máquina (RP-08 a RP-12)', async (t) => {
+  let client = await pool.connect();
+
+  const createdPlantaIds: number[] = [];
+  const createdSectorIds: number[] = [];
+  const createdMaquinaIds: number[] = [];
+  const createdIntervencionIds: number[] = [];
+  const createdUsuarioIds: number[] = [];
+  const createdRepuestoIds: number[] = [];
+
+  const suf = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const T0 = '2025-06-01T00:00:00Z';
+  const T10 = '2025-06-11T00:00:00Z';
+
+  try {
+    const tipos = await client.query('SELECT id, codigo FROM tipos_intervencion');
+    const tipo = (codigo: string) => Number(tipos.rows.find((r: any) => r.codigo === codigo).id);
+    const perfiles = await client.query('SELECT id, nombre FROM perfiles');
+    const perfil = (nombre: string) => Number(perfiles.rows.find((r: any) => r.nombre === nombre).id);
+    const permRep = Number((await client.query("SELECT id FROM permisos WHERE codigo = 'REPORTES_CONSULTAR'")).rows[0].id);
+
+    // Una planta, el sector de las dos máquinas propias y otro sector con una tercera
+    const plantaId = Number(
+      (await client.query('INSERT INTO plantas (nombre, activo) VALUES ($1, TRUE) RETURNING id', ['Planta RPM ' + suf])).rows[0].id
+    );
+    createdPlantaIds.push(plantaId);
+    const sector = async (nombre: string) => {
+      const id = Number(
+        (await client.query('INSERT INTO sectores (nombre, planta_id, activo) VALUES ($1, $2, TRUE) RETURNING id', [nombre + suf, plantaId]))
+          .rows[0].id
+      );
+      createdSectorIds.push(id);
+      return id;
+    };
+    const sectorId = await sector('Sector RPM ');
+    const otroSectorId = await sector('Sector RPM otro ');
+    const maquina = async (nombre: string, codigo: string, sId: number) => {
+      const id = Number(
+        (
+          await client.query(
+            "INSERT INTO maquinas (nombre, codigo, sector_id, estado, activo) VALUES ($1, $2, $3, 'OPERATIVA', TRUE) RETURNING id",
+            [nombre + ' ' + suf, codigo + '-' + suf, sId]
+          )
+        ).rows[0].id
+      );
+      createdMaquinaIds.push(id);
+      return id;
+    };
+    const m1 = await maquina('Torno RPM', 'TOR', sectorId);
+    const m2 = await maquina('Fresa RPM', 'FRE', sectorId);
+    await maquina('Prensa RPM', 'PRE', otroSectorId);
+    const inexistente = Number((await client.query('SELECT COALESCE(MAX(id), 0) + 1000000 AS id FROM maquinas')).rows[0].id);
+
+    // Usuarios: administrador y uno con alcance SECTORES solo en el otro sector
+    const usuario = async (nombre: string, perfilNombre: string) => {
+      const r = (
+        await client.query(
+          `INSERT INTO usuarios (nombre, apellido, legajo, email, password_hash, perfil_id, activo, sesion_version, debe_cambiar_password)
+           VALUES ($1, 'RPM', $2, $3, 'hash', $4, TRUE, 1, FALSE) RETURNING id, legajo, sesion_version`,
+          [nombre, `${nombre}-RPM-${suf}`, `${nombre.toLowerCase()}_rpm_${suf}@prueba.com`, perfil(perfilNombre)]
+        )
+      ).rows[0];
+      const id = Number(r.id);
+      createdUsuarioIds.push(id);
+      return { id, token: await getTokenForUser({ id, legajo: r.legajo, sesion_version: r.sesion_version }) };
+    };
+    const admin = await usuario('Admin', 'ADMINISTRADOR');
+    const deOtroSector = await usuario('OtroSector', 'RESPONSABLE_MANTENIMIENTO');
+    await client.query('INSERT INTO usuario_sector (usuario_id, sector_id) VALUES ($1, $2)', [deOtroSector.id, otroSectorId]);
+    await client.query(
+      `INSERT INTO usuario_permiso (usuario_id, permiso_id, efecto, alcance, motivo, otorgado_por_usuario_id)
+       VALUES ($1, $2, 'CONCEDER', 'SECTORES', 'Alcance a su sector', $3)`,
+      [deOtroSector.id, permRep, admin.id]
+    );
+
+    // M1: una correctiva finalizada con 120 minutos de detención. M2: una preventiva finalizada con 60.
+    const intervencion = async (maquinaId: number, codigoTipo: string, creada: string, inicio: string, fin: string) => {
+      const id = Number(
+        (
+          await client.query(
+            `INSERT INTO intervenciones (maquina_id, tipo_intervencion_id, creado_por_usuario_id, descripcion, estado, ejecucion,
+               trabajo_realizado, fecha_creacion, fecha_inicio, fecha_finalizacion)
+             VALUES ($1, $2, $3, 'Intervención de prueba RPM', 'FINALIZADA', 'INTERNA', 'Hecho', $4, $5, $6) RETURNING id`,
+            [maquinaId, tipo(codigoTipo), admin.id, creada, inicio, fin]
+          )
+        ).rows[0].id
+      );
+      createdIntervencionIds.push(id);
+      await client.query(
+        `INSERT INTO historial_estados_intervencion (intervencion_id, estado_anterior, estado_nuevo, cambiado_por_usuario_id, cambiado_en, fecha_efectiva)
+         VALUES ($1, NULL, 'PENDIENTE', $2, $3, NULL),
+                ($1, 'PENDIENTE', 'EN_PROCESO', $2, $4, $4),
+                ($1, 'EN_PROCESO', 'FINALIZADA', $2, $5, $5)`,
+        [id, admin.id, creada, inicio, fin]
+      );
+      return id;
+    };
+    const i1 = await intervencion(m1, 'CORRECTIVO', '2025-06-02 08:00:00Z', '2025-06-02 09:00:00Z', '2025-06-02 12:00:00Z');
+    const i2 = await intervencion(m2, 'PREVENTIVO', '2025-06-05 08:00:00Z', '2025-06-05 08:30:00Z', '2025-06-05 10:30:00Z');
+    await client.query(
+      `INSERT INTO intervencion_periodos_detencion (intervencion_id, maquina_id, desde, hasta, abierto_por_usuario_id, confirmado_por_usuario_id)
+       VALUES ($1, $2, '2025-06-02 09:30:00Z', '2025-06-02 11:30:00Z', $5, $5),
+              ($3, $4, '2025-06-05 08:30:00Z', '2025-06-05 09:30:00Z', $5, $5)`,
+      [i1, m1, i2, m2, admin.id]
+    );
+
+    // Un consumo y un renglón de costo en cada una
+    const repuestoId = Number(
+      (await client.query('INSERT INTO repuestos (nombre, lleva_stock) VALUES ($1, FALSE) RETURNING id', ['Correa RPM ' + suf])).rows[0].id
+    );
+    createdRepuestoIds.push(repuestoId);
+    await client.query(
+      `INSERT INTO intervencion_repuestos (intervencion_id, repuesto_id, cantidad, costo_unitario_aplicado, registrado_por_usuario_id, creado_en)
+       VALUES ($1, $3, 2, 1000, $4, '2025-06-02 11:00:00Z'),
+              ($2, $3, 1, 500, $4, '2025-06-05 10:00:00Z')`,
+      [i1, i2, repuestoId, admin.id]
+    );
+    await client.query(
+      `INSERT INTO intervencion_costos (intervencion_id, tipo, descripcion, importe, registrado_por_usuario_id, registrado_en)
+       VALUES ($1, 'OTRO', 'Renglón RPM', 300, $3, '2025-06-02 12:00:00Z'),
+              ($2, 'OTRO', 'Renglón RPM', 70, $3, '2025-06-05 10:30:00Z')`,
+      [i1, i2, admin.id]
+    );
+
+    const getJson = async (ruta: string, params: Record<string, string | number>, token: string) => {
+      const q = new URLSearchParams(Object.entries({ desde: T0, hasta: T10, ...params }).map(([k, v]) => [k, String(v)]));
+      const res = await app.request(`/api/reportes/${ruta}?${q}`, { headers: { Authorization: `Bearer ${token}` } });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    /** maquina_id=abc: 422 con el mensaje de la etapa. */
+    const invalido = async (ruta: string, extra: Record<string, string> = {}) => {
+      const r = await getJson(ruta, { ...extra, maquina_id: 'abc' }, admin.token);
+      assert.strictEqual(r.status, 422, `${ruta}: ${JSON.stringify(r.body)}`);
+      assert.strictEqual(r.body.codigo, 'DATOS_INVALIDOS');
+      assert.strictEqual(r.body.error, 'El maquina_id debe ser un entero válido');
+    };
+
+    await t.test('RP-08: /indicadores con maquina_id', async () => {
+      const una = await getJson('indicadores', { sector_id: sectorId, maquina_id: m1 }, admin.token);
+      assert.strictEqual(una.status, 200);
+      assert.strictEqual(una.body.maquinas, 1);
+      assert.strictEqual(una.body.minutos_periodo, 14400);
+      assert.strictEqual(una.body.inactividad_minutos, 120);
+      assert.strictEqual(una.body.inactividad_preventiva_minutos, 0);
+      assert.strictEqual(una.body.fallas, 1);
+      assert.strictEqual(una.body.correctivas_finalizadas, 1);
+      assert.strictEqual(una.body.preventivas_finalizadas, 0);
+      assert.strictEqual(una.body.mttr_minutos, 180);
+
+      const otra = await getJson('indicadores', { maquina_id: m2 }, admin.token);
+      assert.strictEqual(otra.body.maquinas, 1);
+      assert.strictEqual(otra.body.inactividad_minutos, 60);
+      assert.strictEqual(otra.body.fallas, 0);
+      assert.strictEqual(otra.body.preventivas_finalizadas, 1);
+
+      const dos = await getJson('indicadores', { sector_id: sectorId }, admin.token);
+      assert.strictEqual(dos.body.maquinas, 2);
+      assert.strictEqual(dos.body.inactividad_minutos, 180);
+      assert.strictEqual(dos.body.fallas, 1);
+      assert.strictEqual(dos.body.preventivas_finalizadas, 1);
+
+      await invalido('indicadores');
+      for (const [params, token, nombre] of [
+        [{ maquina_id: inexistente }, admin.token, 'inexistente'],
+        [{ sector_id: otroSectorId, maquina_id: m1 }, admin.token, 'de otro sector'],
+        [{ maquina_id: m1 }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson('indicadores', params, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.strictEqual(r.body.maquinas, 0, nombre);
+        assert.strictEqual(r.body.fallas, 0, nombre);
+        assert.strictEqual(r.body.disponibilidad, null, nombre);
+      }
+    });
+
+    await t.test('RP-09: /inactividad con maquina_id', async () => {
+      const una = await getJson('inactividad', { maquina_id: m1 }, admin.token);
+      assert.strictEqual(una.status, 200);
+      assert.deepStrictEqual(
+        una.body.map((f: any) => [f.maquina.id, f.inactividad_minutos]),
+        [[m1, 120]]
+      );
+      const dos = await getJson('inactividad', { sector_id: sectorId }, admin.token);
+      assert.deepStrictEqual(
+        dos.body.map((f: any) => [f.maquina.id, f.inactividad_minutos]),
+        [[m1, 120], [m2, 60]]
+      );
+
+      await invalido('inactividad');
+      for (const [params, token, nombre] of [
+        [{ maquina_id: inexistente }, admin.token, 'inexistente'],
+        [{ sector_id: otroSectorId, maquina_id: m1 }, admin.token, 'de otro sector'],
+        [{ maquina_id: m1 }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson('inactividad', params, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.deepStrictEqual(r.body, [], nombre);
+      }
+    });
+
+    await t.test('RP-10: /tiempos con maquina_id', async () => {
+      const grupos = (body: any[]) => body.map((g) => [g.grupo, g.cantidad]);
+      const una = await getJson('tiempos', { agrupar: 'tipo', maquina_id: m1 }, admin.token);
+      assert.strictEqual(una.status, 200);
+      assert.deepStrictEqual(grupos(una.body), [['CORRECTIVO', 1]]);
+      const otra = await getJson('tiempos', { agrupar: 'tipo', maquina_id: m2 }, admin.token);
+      assert.deepStrictEqual(grupos(otra.body), [['PREVENTIVO', 1]]);
+      const dos = await getJson('tiempos', { agrupar: 'tipo', sector_id: sectorId }, admin.token);
+      assert.deepStrictEqual(grupos(dos.body), [['CORRECTIVO', 1], ['PREVENTIVO', 1]]);
+
+      await invalido('tiempos', { agrupar: 'tipo' });
+      for (const [params, token, nombre] of [
+        [{ agrupar: 'tipo', maquina_id: inexistente }, admin.token, 'inexistente'],
+        [{ agrupar: 'tipo', sector_id: otroSectorId, maquina_id: m1 }, admin.token, 'de otro sector'],
+        [{ agrupar: 'tipo', maquina_id: m1 }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson('tiempos', params, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.deepStrictEqual(r.body, [], nombre);
+      }
+    });
+
+    await t.test('RP-11: /repuestos con maquina_id', async () => {
+      const una = await getJson('repuestos', { maquina_id: m1 }, admin.token);
+      assert.strictEqual(una.status, 200);
+      assert.strictEqual(una.body.consumos, 1);
+      assert.strictEqual(una.body.intervenciones, 1);
+      assert.strictEqual(una.body.importe_total, 2000);
+      assert.deepStrictEqual(una.body.por_maquina.map((f: any) => f.maquina.id), [m1]);
+      assert.deepStrictEqual(una.body.por_repuesto.map((f: any) => [f.repuesto.id, f.cantidad]), [[repuestoId, 2]]);
+
+      const dos = await getJson('repuestos', { sector_id: sectorId }, admin.token);
+      assert.strictEqual(dos.body.consumos, 2);
+      assert.strictEqual(dos.body.importe_total, 2500);
+      assert.deepStrictEqual(dos.body.por_maquina.map((f: any) => f.maquina.id), [m1, m2]);
+
+      await invalido('repuestos');
+      for (const [params, token, nombre] of [
+        [{ maquina_id: inexistente }, admin.token, 'inexistente'],
+        [{ sector_id: otroSectorId, maquina_id: m1 }, admin.token, 'de otro sector'],
+        [{ maquina_id: m1 }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson('repuestos', params, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.strictEqual(r.body.consumos, 0, nombre);
+        assert.deepStrictEqual(r.body.por_maquina, [], nombre);
+        assert.deepStrictEqual(r.body.por_repuesto, [], nombre);
+      }
+    });
+
+    await t.test('RP-12: /costos con maquina_id', async () => {
+      const una = await getJson('costos', { maquina_id: m1 }, admin.token);
+      assert.strictEqual(una.status, 200);
+      assert.strictEqual(una.body.total, 2300);
+      assert.strictEqual(una.body.intervenciones, 1);
+      assert.strictEqual(una.body.por_tipo.repuestos, 2000);
+      assert.strictEqual(una.body.por_tipo.otro, 300);
+      assert.deepStrictEqual(una.body.por_maquina.map((f: any) => [f.maquina.id, f.total]), [[m1, 2300]]);
+
+      const dos = await getJson('costos', { sector_id: sectorId }, admin.token);
+      assert.strictEqual(dos.body.total, 2870);
+      assert.strictEqual(dos.body.intervenciones, 2);
+      assert.deepStrictEqual(dos.body.por_maquina.map((f: any) => [f.maquina.id, f.total]), [[m1, 2300], [m2, 570]]);
+
+      await invalido('costos');
+      for (const [params, token, nombre] of [
+        [{ maquina_id: inexistente }, admin.token, 'inexistente'],
+        [{ sector_id: otroSectorId, maquina_id: m1 }, admin.token, 'de otro sector'],
+        [{ maquina_id: m1 }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson('costos', params, token);
+        assert.strictEqual(r.status, 200, `${nombre}: ${JSON.stringify(r.body)}`);
+        assert.strictEqual(r.body.total, 0, nombre);
+        assert.strictEqual(r.body.intervenciones, 0, nombre);
+        assert.deepStrictEqual(r.body.por_maquina, [], nombre);
+      }
+    });
+  } finally {
+    client = await clienteSano(client);
+    if (createdIntervencionIds.length > 0) {
+      await client.query('DELETE FROM intervencion_costos WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query('DELETE FROM intervencion_repuestos WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query('DELETE FROM intervencion_periodos_detencion WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query('DELETE FROM historial_estados_intervencion WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query('DELETE FROM intervencion_auditoria WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query(
+        'DELETE FROM notificacion_envios WHERE notificacion_id IN (SELECT id FROM notificaciones WHERE intervencion_id = ANY($1))',
+        [createdIntervencionIds]
+      );
+      await client.query('DELETE FROM notificaciones WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
+      await client.query('DELETE FROM intervenciones WHERE id = ANY($1)', [createdIntervencionIds]);
+    }
+    if (createdRepuestoIds.length > 0) {
+      await client.query('DELETE FROM intervencion_repuestos WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
+      await client.query('DELETE FROM movimientos_stock WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
+      await client.query('DELETE FROM repuestos WHERE id = ANY($1)', [createdRepuestoIds]);
+    }
+    if (createdMaquinaIds.length > 0) {
+      await client.query('DELETE FROM intervencion_periodos_detencion WHERE maquina_id = ANY($1)', [createdMaquinaIds]);
+      await client.query('DELETE FROM historial_estados_maquina WHERE maquina_id = ANY($1)', [createdMaquinaIds]);
+      await client.query('DELETE FROM maquinas WHERE id = ANY($1)', [createdMaquinaIds]);
+    }
+    if (createdUsuarioIds.length > 0) {
+      await client.query(
+        'DELETE FROM auditoria_permisos WHERE sobre_usuario_id = ANY($1) OR realizado_por_usuario_id = ANY($1)',
+        [createdUsuarioIds]
+      );
+      await client.query('DELETE FROM usuario_permiso WHERE usuario_id = ANY($1)', [createdUsuarioIds]);
+      await client.query('DELETE FROM usuario_sector WHERE usuario_id = ANY($1)', [createdUsuarioIds]);
+      await client.query('DELETE FROM usuarios WHERE id = ANY($1)', [createdUsuarioIds]);
+    }
+    if (createdSectorIds.length > 0) {
+      await client.query('DELETE FROM sectores WHERE id = ANY($1)', [createdSectorIds]);
+    }
+    if (createdPlantaIds.length > 0) {
+      await client.query('DELETE FROM plantas WHERE id = ANY($1)', [createdPlantaIds]);
+    }
+    client.release();
+  }
+});

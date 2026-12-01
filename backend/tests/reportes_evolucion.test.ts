@@ -463,6 +463,60 @@ test('Etapa GR1 — Evolución por período en reportes (EV-01 a EV-08)', async 
         'La del domingo 23:30 queda en su semana; la del lunes 0:30, en la siguiente'
       );
     });
+
+    await t.test('EV-09: Con maquina_id, solo lo de esa máquina (RP1)', async () => {
+      const mes = { ...base, agrupar: 'mes' };
+      const columna = (p: Periodo[], campo: keyof Periodo) => p.map((x) => x[campo]);
+      const sinCosto = { repuestos: 0, mano_obra: 0, servicio_externo: 0, transporte: 0, otro: 0, ajuste: 0, total: 0 };
+
+      // M1: las fallas, el minuto de octubre y todos los costos
+      const r1 = await getJson(`/api/reportes/evolucion?${consulta({ ...mes, maquina_id: String(m1) })}`, admin.token);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      const p1: Periodo[] = r1.body.periodos;
+      assert.deepStrictEqual(columna(p1, 'fallas'), [1, 2, 0]);
+      assert.deepStrictEqual(columna(p1, 'preventivas_finalizadas'), [0, 0, 0]);
+      assert.deepStrictEqual(columna(p1, 'inactividad_minutos'), [0, 0, 1]);
+      assert.deepStrictEqual(columna(p1, 'costo').map((c: any) => c.total), [3001, 35000.25, 3700]);
+      assert.strictEqual(p1[0].disponibilidad, 1, 'Una sola máquina, sin detenciones en agosto');
+
+      // M2: la preventiva y la detención que cruza, sin costos
+      const r2 = await getJson(`/api/reportes/evolucion?${consulta({ ...mes, maquina_id: String(m2) })}`, admin.token);
+      const p2: Periodo[] = r2.body.periodos;
+      assert.deepStrictEqual(columna(p2, 'fallas'), [0, 0, 0]);
+      assert.deepStrictEqual(columna(p2, 'preventivas_finalizadas'), [0, 0, 1]);
+      assert.deepStrictEqual(columna(p2, 'inactividad_minutos'), [120, 180, 0]);
+      for (const x of p2) assert.deepStrictEqual(x.costo, sinCosto);
+      assert.strictEqual(p2[0].disponibilidad, Number((1 - 120 / (31 * 24 * 60)).toFixed(4)));
+
+      // Sin maquina_id: las dos, como en EV-05
+      const dos = await getJson(`/api/reportes/evolucion?${consulta(mes)}`, admin.token);
+      assert.deepStrictEqual(columna(dos.body.periodos, 'inactividad_minutos'), [120, 180, 1]);
+      assert.deepStrictEqual(columna(dos.body.periodos, 'fallas'), [1, 2, 0]);
+
+      // maquina_id=abc: 422, igual que /indicadores
+      const e = await getJson(`/api/reportes/evolucion?${consulta({ ...mes, maquina_id: 'abc' })}`, admin.token);
+      const i = await getJson(`/api/reportes/indicadores?${consulta({ ...base, maquina_id: 'abc' })}`, admin.token);
+      assert.strictEqual(e.status, 422);
+      assert.deepStrictEqual(e.body, { error: 'El maquina_id debe ser un entero válido', codigo: 'DATOS_INVALIDOS' });
+      assert.deepStrictEqual(e.body, i.body);
+
+      // Una que no existe, una de otro sector y una fuera del alcance: todo en cero
+      const inexistente = Number((await client.query('SELECT COALESCE(MAX(id), 0) + 1000000 AS id FROM maquinas')).rows[0].id);
+      for (const [params, token, nombre] of [
+        [{ ...mes, maquina_id: String(inexistente) }, admin.token, 'inexistente'],
+        [{ ...mes, sector_id: String(otroSectorId), maquina_id: String(m1) }, admin.token, 'de otro sector'],
+        [{ desde, hasta, agrupar: 'mes', planta_id: String(plantaId), maquina_id: String(m1) }, deOtroSector.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await getJson(`/api/reportes/evolucion?${consulta(params)}`, token);
+        assert.strictEqual(r.status, 200, nombre);
+        for (const x of r.body.periodos as Periodo[]) {
+          assert.strictEqual(x.fallas, 0, nombre);
+          assert.strictEqual(x.inactividad_minutos, 0, nombre);
+          assert.strictEqual(x.disponibilidad, null, nombre);
+          assert.deepStrictEqual(x.costo, sinCosto, nombre);
+        }
+      }
+    });
   } finally {
     client = await clienteSano(client);
     if (createdIntervencionIds.length > 0) {

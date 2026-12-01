@@ -1202,6 +1202,44 @@ test('Etapa F3a — Datos de la máquina y API para el tablero y las máquinas',
       const errC = await resC.json();
       assert.strictEqual(errC.codigo, 'DATOS_INVALIDOS');
     });
+
+    // =========================================================================
+    // MQ-12: ?all=true también con REPORTES_CONSULTAR (RP1)
+    // =========================================================================
+    await t.test('MQ-12: GET /api/maquinas?all=true con REPORTES_CONSULTAR trae las inactivas; sin ese permiso ni MAQUINAS_GESTIONAR, 403', async () => {
+      const resCons = await client.query(
+        `INSERT INTO usuarios (legajo, nombre, apellido, password_hash, perfil_id, activo, sesion_version, debe_cambiar_password)
+         VALUES ($1, 'Cons', 'MQ', $2, $3, TRUE, 1, FALSE) RETURNING id`,
+        [`CON_MQ_${suf}`, passHash, perfilMap['CONSULTA']]
+      );
+      createdUsuarioIds.push(Number(resCons.rows[0].id));
+      const consultaToken = await login(`CON_MQ_${suf}`);
+
+      const rInactiva = await client.query(
+        "INSERT INTO maquinas (nombre, codigo, sector_id, estado, activo) VALUES ($1, $2, $3, 'OPERATIVA', FALSE) RETURNING id",
+        [`Maq MQ12 inactiva ${suf}`, `MQ12-${suf}`, sectorConPlantaId]
+      );
+      const inactivaId = Number(rInactiva.rows[0].id);
+      createdMaquinaIds.push(inactivaId);
+
+      // CONSULTA: 200 con las inactivas
+      const resAll = await app.request('/api/maquinas?all=true', { headers: { Authorization: `Bearer ${consultaToken}` } });
+      assert.strictEqual(resAll.status, 200);
+      const todas = (await resAll.json()) as any[];
+      const inactiva = todas.find((m) => m.id === inactivaId);
+      assert.ok(inactiva, 'La inactiva figura con all=true');
+      assert.strictEqual(inactiva.activo, false);
+
+      // Sin all=true sigue sin aparecer
+      const resActivas = await app.request('/api/maquinas', { headers: { Authorization: `Bearer ${consultaToken}` } });
+      assert.strictEqual(resActivas.status, 200);
+      assert.ok(!((await resActivas.json()) as any[]).some((m) => m.id === inactivaId));
+
+      // Operario, sin REPORTES_CONSULTAR ni MAQUINAS_GESTIONAR: 403
+      const resOp = await app.request('/api/maquinas?all=true', { headers: { Authorization: `Bearer ${opToken}` } });
+      assert.strictEqual(resOp.status, 403);
+      assert.strictEqual(((await resOp.json()) as any).codigo, 'PERMISO_INSUFICIENTE');
+    });
   } finally {
     client = await clienteSano(client);
     await ingresos.borrar(client);

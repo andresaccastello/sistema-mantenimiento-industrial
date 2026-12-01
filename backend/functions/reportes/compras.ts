@@ -4,13 +4,14 @@ import { getUserScope } from '../middleware.ts';
 import { parseId } from '../validations.ts';
 import { responderError, ErrorNegocio } from '../intervenciones/errores.ts';
 import { validarIntervaloReporte } from '../intervalos.ts';
+import { leerMaquinaId } from './cuentas.ts';
 
 function numeroONull(v: unknown): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
 
 /**
- * Etapa PC1, sección 5: GET /api/reportes/compras?desde=&hasta=&proveedor_id=
+ * Etapa PC1, sección 5: GET /api/reportes/compras?desde=&hasta=&proveedor_id=&maquina_id=
  * Lo que se compró en el período (D-029). Una compra es:
  * 1. un movimiento INGRESO con proveedor, o que viene de un pedido (un pedido recibido es
  *    compra siempre, aunque no tenga proveedor: va en "Sin proveedor");
@@ -40,11 +41,19 @@ export async function reporteCompras(c: Context) {
       }
     }
 
+    // RP1, 1: con una máquina, solo las compras de sus intervenciones; lo que no es de ninguna queda afuera
+    const maquinaId = leerMaquinaId(c);
+
     const params: unknown[] = [desde, hasta];
     let filtroProveedor = '';
     if (proveedorId !== null) {
       params.push(proveedorId);
       filtroProveedor = `AND x.proveedor_id = $${params.length}`;
+    }
+    let filtroMaquina = '';
+    if (maquinaId !== null) {
+      params.push(maquinaId);
+      filtroMaquina = `AND m.id = $${params.length}`;
     }
 
     const res = await pool.query(
@@ -84,13 +93,15 @@ export async function reporteCompras(c: Context) {
        LEFT JOIN maquinas m ON m.id = i.maquina_id
        WHERE x.momento >= $1::timestamptz AND x.momento <= $2::timestamptz
          ${filtroProveedor}
+         ${filtroMaquina}
        ORDER BY (x.momento AT TIME ZONE z.zona)::date DESC, x.id DESC, x.clase ASC`,
       params
     );
 
-    // Los ingresos manuales sin proveedor: no son compra. Con un proveedor elegido, no hay ninguno
+    // Los ingresos manuales sin proveedor: no son compra. Con un proveedor elegido, no hay ninguno;
+    // con una máquina, tampoco (RP1, 1: un ingreso manual no es de ninguna máquina)
     let ingresosSinProveedor = 0;
-    if (proveedorId === null) {
+    if (proveedorId === null && maquinaId === null) {
       const resSin = await pool.query(
         `SELECT count(*)::int AS n
          FROM movimientos_stock ms

@@ -584,6 +584,50 @@ test('Etapa RT1 — Tareas de rutina (RT-01 a RT-13)', async (t) => {
       const sinInactivas = await pedir('GET', `/api/maquinas/${m}/rutinas`, A.token);
       assert.deepStrictEqual(sinInactivas.cuerpo.map((y: any) => y.id), [r.id]);
     });
+
+    // =========================================================================
+    await t.test('RT-14: Reporte con maquina_id (RP1)', async () => {
+      const ma = await crearMaquina(s1);
+      const mb = await crearMaquina(s1);
+      const ra = await rutina(ma, 'SEMANAL');
+      const rb = await rutina(mb, 'SEMANAL');
+      for (const r of [ra, rb]) {
+        await client.query(`UPDATE rutinas SET vigente_desde = hoy_instalacion() - 14 WHERE id = $1`, [r.id]);
+      }
+      await registrar(ra.id, await lunesDe(await diaHoy(-7)), O1.id);
+
+      const una = await reporte(`maquina_id=${ma}`);
+      assert.strictEqual(una.status, 200, JSON.stringify(una.cuerpo));
+      assert.deepStrictEqual(una.cuerpo.rutinas.map((x: any) => [x.id, x.maquina.id]), [[ra.id, ma]]);
+      assert.strictEqual(una.cuerpo.resumen.hechas, 1);
+
+      const otra = await reporte(`maquina_id=${mb}`);
+      assert.deepStrictEqual(otra.cuerpo.rutinas.map((x: any) => x.id), [rb.id]);
+      assert.strictEqual(otra.cuerpo.resumen.hechas, 0);
+
+      const sector = await reporte(`sector_id=${s1}`);
+      const ids = sector.cuerpo.rutinas.map((x: any) => x.id);
+      assert.ok(ids.includes(ra.id) && ids.includes(rb.id), 'Sin maquina_id, las dos');
+
+      const mal = await reporte('maquina_id=abc');
+      assert.deepStrictEqual(
+        [mal.status, mal.cuerpo.codigo, mal.cuerpo.error],
+        [422, 'DATOS_INVALIDOS', 'El maquina_id debe ser un entero válido']
+      );
+
+      // Una que no existe, una de otro sector y una fuera del alcance (Rep solo ve s2)
+      const inexistente = (await sql1('SELECT COALESCE(MAX(id), 0) + 1000000 AS id FROM maquinas')).id;
+      for (const [q, token, nombre] of [
+        [`maquina_id=${inexistente}`, A.token, 'inexistente'],
+        [`sector_id=${s2}&maquina_id=${ma}`, A.token, 'de otro sector'],
+        [`maquina_id=${ma}`, Rep.token, 'fuera del alcance'],
+      ] as const) {
+        const r = await reporte(q, token);
+        assert.strictEqual(r.status, 200, nombre);
+        assert.deepStrictEqual(r.cuerpo.rutinas, [], nombre);
+        assert.strictEqual(r.cuerpo.resumen.esperadas, 0, nombre);
+      }
+    });
   } finally {
     client = await clienteSano(client);
     try {
