@@ -26,6 +26,8 @@ Mientras R2 no esté configurado, el sistema anda igual: el botón "Subir archiv
    - **Specify bucket(s):** **solo** `mantenimiento-archivos`;
    - **TTL:** sin vencimiento, o la fecha que prefieras (si vence, la subida deja de andar).
 2. Al crearlo, Cloudflare muestra el **Access Key ID** y el **Secret Access Key** **una sola vez**. Guardalos en tu gestor de contraseñas: son `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY`.
+   - De lo que muestra Cloudflare se usan **solo esos dos**: el **Access Key ID** tiene 32 caracteres hexadecimales y el **Secret Access Key**, 64.
+   - El **"Token value"** que aparece en la misma pantalla **no se usa**.
 
 ## 4. El CORS del bucket
 
@@ -84,3 +86,5 @@ Anotá el resultado de cada punto (bien o mal, y qué se vio):
 5. **En Cloudflare,** en el bucket `mantenimiento-archivos`, los objetos de la carpeta `maquinas/<id de la máquina>/` **desaparecieron**.
 
 Si la subida falla con "No se pudo subir el archivo", lo más probable es el CORS del paso 4: revisá que la URL de Vercel esté bien escrita y sin `/` al final.
+
+Si R2 responde **400** y el navegador lo muestra como un **error de CORS**, lo más probable es que en `R2_ACCESS_KEY_ID` hayas puesto el **"Token value"** en lugar del **Access Key ID** (paso 3): el Access Key ID tiene 32 caracteres hexadecimales.

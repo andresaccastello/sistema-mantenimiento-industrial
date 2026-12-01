@@ -1,20 +1,31 @@
 # Publicación
 
-Los pasos para dejar el sistema en internet (parte B de la Etapa PUB1). Se siguen en orden y desde la raíz del proyecto. Si un paso no sale como dice, **frená ahí** y no sigas con el siguiente.
+Los pasos para dejar el sistema en internet (parte B de la Etapa PUB1), escritos según lo que pasó de verdad al publicarlo. Se siguen en orden y desde la raíz del proyecto. Si un paso no sale como dice, **frená ahí** y no sigas con el siguiente.
 
 **Todo se corre en PowerShell, no en cmd.**
 - Las variables de proceso se ponen con `$env:NOMBRE="valor"`, no con `set NOMBRE=valor`, y se sacan con `Remove-Item Env:NOMBRE`.
 - Los comandos de este instructivo están escritos para PowerShell: en cmd algunos no andan.
+- **`neon.cmd` y `npx.cmd`, no `neon` ni `npx`.** Con la ejecución de scripts bloqueada (PowerShell dice que "la ejecución de scripts está deshabilitada en este sistema"), `neon` y `npx` no arrancan; `neon.cmd` y `npx.cmd` sí. Los comandos de este instructivo ya vienen así.
 - Los archivos `.env.*` creálos con un editor (por ejemplo, VS Code), guardados en UTF-8. No los armes con `echo … > archivo`: en Windows PowerShell 5.1 eso los escribe en UTF-16 y node no los lee.
+- **Un archivo que se pasa con `--env` a la CLI de Neon va con saltos de línea LF, no CRLF.** La CLI de Neon 9.10.0 corta las líneas solo por LF: con CRLF (el salto de línea de Windows) lee una sola línea, la última, y las demás variables no llegan. Antes de cada `neon.cmd deploy`, convertilo con esta línea (hoy, el único es `.env.funcion`):
+  ```
+  $p = "$PWD\.env.funcion"; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($p) -replace "`r`n","`n"), (New-Object System.Text.UTF8Encoding $false))
+  ```
+  Lo deja con LF y en UTF-8 sin BOM. Hay que repetirlo cada vez que el editor lo guarde de nuevo.
 
 **Cómo queda:**
-- la API, en **Neon Functions**, sobre la rama `main`;
-- el front, en **Vercel**;
+- la base y la API, en Neon: la rama principal del proyecto se llama **`production`** (no `main`), y la API corre en **Neon Functions** sobre esa rama;
+- el front, en **Vercel**, que publica desde la rama **`main` de GitHub**;
 - Vercel manda `/api/*` a la función, así el navegador ve un solo origen.
+
+**Dos ramas con nombres parecidos, no confundirlas:** `production` es la rama de **Neon** (la base). `main` es la rama de **git** (el código que publica Vercel). El trabajo se hace en `feat/base-neon`, y `main` se adelanta con:
+```
+git push origin feat/base-neon:main
+```
 
 **Ningún secreto va en un archivo del repositorio ni en un chat.** Los archivos de este instructivo con secretos (`.env.ensayo`, `.env.produccion`, `.env.preprod` y `.env.funcion`) ya están ignorados por git: no los subas ni los copies a ningún lado.
 
-> **Todo `neon deploy` de este instructivo lleva `--no-env-pull`. Sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`: el `.env` de desarrollo pasaría a apuntar a la base principal, y las pruebas correrían contra ella.**
+> **Todo `neon.cmd deploy` de este instructivo lleva `--no-env-pull`. Sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `production`: el `.env` de desarrollo pasaría a apuntar a la base principal, y las pruebas correrían contra ella.**
 
 ---
 
@@ -29,62 +40,75 @@ Los pasos para dejar el sistema en internet (parte B de la Etapa PUB1). Se sigue
    **Si es otra, frená:** Neon Functions no está en esa región, hace falta otro lugar para la API y se decide aparte.
 2. **La CLI de Neon, versión 9.2.0 o mayor.** Revisala con:
    ```
-   neon --version
+   neon.cmd --version
    ```
-   Si es menor, actualizala antes de seguir. Después, iniciá la sesión:
+   Si es menor, actualizala antes de seguir. Con la 9.10.0, los archivos de `--env` van con LF (ver arriba). Después, iniciá la sesión:
    ```
-   neon auth
+   neon.cmd auth
    ```
 3. **Una cuenta en Vercel**, conectada al repositorio de GitHub.
 
 ## 2. El respaldo
 
-En la consola de Neon, creá una rama desde `main` con el nombre `respaldo-AAAA-MM-DD` (la fecha de hoy). Si algo sale mal, se vuelve a ella.
+En la consola de Neon, creá una rama desde `production` con el nombre `respaldo-AAAA-MM-DD` (la fecha de hoy). Si algo sale mal, se vuelve a ella.
 
 ## 3. La conexión
 
-1. En la consola de Neon, copiá la cadena de conexión de la rama **`main`**.
+1. En la consola de Neon, copiá la cadena de conexión de la rama **`production`**.
 2. Creá el archivo `.env.produccion` en la raíz del proyecto, **solo con** esa línea:
    ```
-   DATABASE_URL=<la cadena de conexión de main>
+   DATABASE_URL=<la cadena de conexión de production>
    ```
 
 ## 4. El ensayo de la migración
 
-Antes de tocar `main`, la migración se ensaya en una copia. **Recién si el ensayo termina sin errores se sigue con el paso 5.**
+La base principal tenía solo la migración 001, así que el camino es **vaciar el esquema y migrar todo, con `--desde 001`**. Antes de tocar `production`, eso se ensaya en una copia. **Recién si el ensayo termina sin errores se sigue con el paso 5.**
 
-1. **La rama.** En la consola de Neon, creá una rama `ensayo` **desde `main`**.
-2. **La conexión.** Copiá la cadena de conexión de la rama **`ensayo`** y creá el archivo `.env.ensayo` en la raíz del proyecto, **solo con** esa línea:
+1. **La rama.** En la consola de Neon, creá una rama `ensayo` **desde `production`**.
+2. **Vaciar el esquema de `ensayo`.** En la consola de Neon, **SQL Editor**:
+   1. Elegí la rama **`ensayo`** en el selector de ramas del editor. **Fijate dos veces que diga `ensayo`, no `production`.**
+   2. Corré:
+      ```
+      DROP SCHEMA public CASCADE; CREATE SCHEMA public;
+      ```
+3. **La conexión.** Copiá la cadena de conexión de la rama **`ensayo`** y creá el archivo `.env.ensayo` en la raíz del proyecto, **solo con** esa línea:
    ```
    DATABASE_URL=<la cadena de conexión de ensayo>
    ```
-3. **La migración completa,** contra `ensayo`:
+4. **La migración completa,** contra `ensayo`:
    ```
-   node --env-file=.env.ensayo scripts/migrar.mjs --desde 005
+   node --env-file=.env.ensayo scripts/migrar.mjs --desde 001
    ```
-4. **El Endpoint.** Compará el `ep-…` que muestra el script con el de la rama **`ensayo`**: en la consola de Neon, **Branches → `ensayo`**, sección **Computes**, o el botón **Connect** de `ensayo`. Tiene que ser el de `ensayo`, **no el de `main`**.
+5. **El Endpoint.** Compará el `ep-…` que muestra el script con el de la rama **`ensayo`**: en la consola de Neon, **Branches → `ensayo`**, sección **Computes**, o el botón **Connect** de `ensayo`. Tiene que ser el de `ensayo`, **no el de `production`**.
 
    **Si no coincide, no escribas nada:** cortá con Ctrl+C y revisá `.env.ensayo`.
-5. Escribí `MIGRAR` y Enter.
-6. **El resultado.** Tiene que salir una línea `✔` por archivo, sin ningún `✖`, y al final **Usuarios**, **ADMIN001** y **Usuario del sistema: `existe`**.
+6. Escribí `MIGRAR` y Enter.
+7. **El resultado.** Tiene que salir una línea `✔` por archivo, sin ningún `✖`, y al final **Usuarios**, **ADMIN001** y **Usuario del sistema: `existe`**.
 
-   **Si sale `✖`, frená:** `main` no se tocó. Anotá el archivo y el error de Postgres, y no sigas con el paso 5 hasta que esté resuelto.
+   **Si sale `✖`, frená:** `production` no se tocó. Anotá el archivo y el error de Postgres, y no sigas con el paso 5 hasta que esté resuelto.
 
 La rama `ensayo` queda hasta el final: se borra en el paso 13, junto con `preprod`.
 
 ## 5. La migración
 
-1. Corré:
+1. **El respaldo del paso 2 tiene que existir.** Revisá en **Branches** que esté `respaldo-AAAA-MM-DD`, creada desde `production`.
+2. **Vaciar el esquema de `production`.** En la consola de Neon, **SQL Editor**:
+   1. Elegí la rama **`production`** en el selector de ramas del editor. **Fijate dos veces que diga `production`.**
+   2. Corré:
+      ```
+      DROP SCHEMA public CASCADE; CREATE SCHEMA public;
+      ```
+3. Corré:
    ```
-   node --env-file=.env.produccion scripts/migrar.mjs --desde 005
+   node --env-file=.env.produccion scripts/migrar.mjs --desde 001
    ```
-2. El script lista los archivos que va a aplicar y muestra **Base**, **Usuario** y **Endpoint**.
+4. El script lista los archivos que va a aplicar y muestra **Base**, **Usuario** y **Endpoint**.
    - **Base** y **Usuario** pueden ser iguales en todas las ramas (por ejemplo, `neondb` y `neondb_owner`): no alcanzan para saber cuál es.
-   - **El Endpoint (`ep-…`) es el que dice la rama.** En la consola de Neon, entrá a **Branches → `main`** y mirá el id de su cómputo en la sección **Computes**. También es el principio del host que muestra el botón **Connect** de `main`. Tienen que ser iguales.
+   - **El Endpoint (`ep-…`) es el que dice la rama.** En la consola de Neon, entrá a **Branches → `production`** y mirá el id de su cómputo en la sección **Computes**. También es el principio del host que muestra el botón **Connect** de `production`. Tienen que ser iguales.
 
-   **Si el Endpoint no es el de `main`, no escribas nada:** cortá con Ctrl+C y revisá `.env.produccion`.
-3. Escribí `MIGRAR` y Enter.
-4. Tiene que salir una línea `✔` por archivo, y al final:
+   **Si el Endpoint no es el de `production`, no escribas nada:** cortá con Ctrl+C y revisá `.env.produccion`.
+5. Escribí `MIGRAR` y Enter.
+6. Tiene que salir una línea `✔` por archivo, y al final:
    - **Usuarios:** la cantidad;
    - **ADMIN001:** `existe` o `NO existe`;
    - **Usuario del sistema:** `existe`.
@@ -97,7 +121,7 @@ La rama `ensayo` queda hasta el final: se borra en el paso 13, junto con `prepro
 
 ```
 $env:ADMIN_INITIAL_PASSWORD = Read-Host 'Contraseña inicial de ADMIN001'
-npx tsx --env-file=.env.produccion backend/functions/seed_admin.ts
+npx.cmd tsx --env-file=.env.produccion backend/functions/seed_admin.ts
 Remove-Item Env:ADMIN_INITIAL_PASSWORD
 ```
 
@@ -105,9 +129,9 @@ Tiene que decir "Usuario administrador procesado con éxito."
 
 ## 7. La prueba en preprod
 
-Antes de desplegar en `main`, se despliega en una rama de prueba con el correo simulado. **Recién si todo esto anda se sigue con el paso 8.**
+Antes de desplegar en `production`, se despliega en una rama de prueba con el correo simulado. **Recién si todo esto anda se sigue con el paso 8.**
 
-1. **La rama.** En la consola de Neon, creá una rama `preprod` **desde `main`** (ya migrada, con el paso 5 hecho).
+1. **La rama.** En la consola de Neon, creá una rama `preprod` **desde `production`** (ya migrada, con el paso 5 hecho).
 2. **Un `JWT_SECRET` para preprod:**
    ```
    node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
@@ -121,14 +145,14 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
    Con `simulado` no se manda ningún mail, y no hacen falta las `SMTP_*`.
 4. **Desplegar en preprod:**
    ```
-   neon deploy --branch preprod --env .env.preprod --no-env-pull
+   neon.cmd deploy --branch preprod --env .env.preprod --no-env-pull
    ```
    > **`--no-env-pull` no se saca: sin eso, la CLI escribe en un `.env` local las variables de la rama.**
 
    Si falta `JWT_SECRET`, `EMAIL_TRANSPORTE` o `APP_URL_PUBLICA`, el despliegue frena antes de cambiar nada: completá `.env.preprod` y repetilo.
 5. **Anotar la URL de la función de preprod.** Sale al desplegar y también con:
    ```
-   neon functions get api --branch preprod
+   neon.cmd functions get api --branch preprod
    ```
 6. **Las pruebas,** con el resultado anotado:
    1. `<URL de preprod>/health` responde `{"status":"ok", …}`.
@@ -143,9 +167,9 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
       Tiene que imprimir `ADMIN001`.
    4. **El disparador.** Pasado un minuto, en la consola de Neon, en los logs de la función `api` de la rama `preprod`, figura la llamada de `avisos-envios` a `/api/avisos/procesar`.
 
-   **Si algo de esto falla, frená:** no se despliega en `main`. Anotá el error de los logs.
+   **Si algo de esto falla, frená:** no se despliega en `production`. Anotá el error de los logs.
 
-## 8. La API en main
+## 8. La API en production
 
 1. **Un `JWT_SECRET` nuevo**, distinto del de desarrollo y del de preprod:
    ```
@@ -176,31 +200,41 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
      - `R2_BUCKET` es `mantenimiento-archivos`, el bucket de producción;
      - el token es **propio de producción**, **distinto del de pruebas**: crealo como en el paso 3 de `docs/archivos-r2.md`, con **Object Read & Write** solo sobre `mantenimiento-archivos`.
    - `DATABASE_URL` **no va**: Neon le pasa a la función la de la rama donde se despliega.
-3. **Desplegar en la rama `main`:**
+3. **Pasarlo a LF**, con la línea del principio:
    ```
-   neon deploy --branch main --env .env.funcion --no-env-pull
+   $p = "$PWD\.env.funcion"; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($p) -replace "`r`n","`n"), (New-Object System.Text.UTF8Encoding $false))
    ```
-   > **`--no-env-pull` no se saca: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`.**
+4. **Desplegar en la rama `production`:**
+   ```
+   neon.cmd deploy --branch production --env .env.funcion --no-env-pull
+   ```
+   > **`--no-env-pull` no se saca: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `production`.**
 
    `neon.ts` toma esas variables por su nombre: el archivo no se sube.
-4. **Controlar las variables.** Corré:
+5. **Controlar las variables.** Corré:
    ```
-   neon functions get api --branch main -E
+   neon.cmd functions get api --branch production -E
    ```
-   Tienen que figurar los 15 nombres del punto 2. **Si falta alguno, frená:** revisá que la línea esté en `.env.funcion` y desplegá de nuevo.
-5. **Anotar la URL de la función.** Sale al desplegar y también con `neon functions get api --branch main`. Tiene una forma parecida a esta:
+   Tienen que figurar los 15 nombres del punto 2. **Si falta alguno, frená:** revisá que la línea esté en `.env.funcion`, que el archivo esté con LF (punto 3) y desplegá de nuevo. Si figura uno solo, el último del archivo, es que estaba con CRLF.
+6. **Anotar la URL de la función.** Sale al desplegar y también con `neon.cmd functions get api --branch production`. Tiene una forma parecida a esta:
    ```
    https://br-xxxx-api.compute.c-1.us-east-2.aws.neon.tech/
    ```
-6. **Una primera prueba:** abrí en el navegador `<URL de la función>/health`. Tiene que responder `{"status":"ok", …}`. Si no, frená y anotá el error de los logs de Neon.
+7. **Una primera prueba:** abrí en el navegador `<URL de la función>/health`. Tiene que responder `{"status":"ok", …}`. Si no, frená y anotá el error de los logs de Neon.
 
 ## 9. El front
+
+Vercel publica desde la rama **`main` de git**. El trabajo está en `feat/base-neon`: cada cambio se sube ahí y después se adelanta `main`.
 
 1. En `frontend/vercel.json`, reemplazá `URL-DE-LA-FUNCION` por la URL de la función, **sin** `https://` adelante ni `/` al final. Por ejemplo:
    ```
    "destination": "https://br-xxxx-api.compute.c-1.us-east-2.aws.neon.tech/api/:path*"
    ```
-   Hacé un commit con ese cambio y subilo.
+   Hacé un commit con ese cambio en `feat/base-neon`, subilo y adelantá `main`:
+   ```
+   git push origin feat/base-neon
+   git push origin feat/base-neon:main
+   ```
 2. En Vercel, importá el repositorio con:
    - **Root Directory:** `frontend`
    - **Build Command:** `npm run build`
@@ -209,9 +243,13 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
 3. Desplegá y **anotá la URL de Vercel**.
 
 **Si con `frontend` no instala** (por ejemplo, falla `npm install` porque el `package-lock.json` está en la raíz), usá esta alternativa:
-1. Mové el archivo a la raíz, hacé un commit y subilo:
+1. Mové el archivo a la raíz, hacé un commit, subilo y adelantá `main`:
    ```
    git mv frontend/vercel.json vercel.json
+   ```
+   ```
+   git push origin feat/base-neon
+   git push origin feat/base-neon:main
    ```
 2. En Vercel, en la configuración del proyecto:
    - **Root Directory:** la raíz del repositorio (vacío);
@@ -222,13 +260,13 @@ Antes de desplegar en `main`, se despliega en una rama de prueba con el correo s
 
 ## 10. Las URL definitivas
 
-1. En `.env.funcion`, cambiá `APP_URL_PUBLICA` y `CORS_ORIGIN` por la URL de Vercel, sin `/` al final.
+1. En `.env.funcion`, cambiá `APP_URL_PUBLICA` y `CORS_ORIGIN` por la URL de Vercel, sin `/` al final. Al guardar, el editor puede volver a dejarlo con CRLF: pasalo a LF otra vez (paso 8.3).
 2. Desplegá la API de nuevo:
    ```
-   neon deploy --branch main --env .env.funcion --no-env-pull
+   neon.cmd deploy --branch production --env .env.funcion --no-env-pull
    ```
-   > **Con `--no-env-pull`, como siempre: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `main`.**
-3. Repetí el control del paso 8.4.
+   > **Con `--no-env-pull`, como siempre: sin eso, la CLI escribe en un `.env` local las variables de la rama, incluida la `DATABASE_URL` de `production`.**
+3. Repetí el control del paso 8.5.
 4. **El CORS del bucket `mantenimiento-archivos`.** Cargalo con el JSON del paso 4 de `docs/archivos-r2.md`, pero en `AllowedOrigins` va **solo la URL de Vercel**, sin `/` al final y **sin `http://localhost:5173`**:
    ```json
    "AllowedOrigins": ["https://TU-APP.vercel.app"],
@@ -251,7 +289,7 @@ Anotá el resultado de cada punto (bien o mal, y qué se vio):
 2. El ingreso funciona, y al recargar una ruta interna (por ejemplo `/maquinas`) la página sigue ahí.
 3. Cargar una máquina, reportar una falla y ver el tablero.
 4. El mail de prueba del paso 11 llega.
-5. Pasado un minuto, el disparador `avisos-envios` figura en los logs de Neon de la rama `main`.
+5. Pasado un minuto, el disparador `avisos-envios` figura en los logs de Neon de la rama `production`.
 
 ## 13. Borrar preprod y ensayo
 
@@ -260,7 +298,21 @@ Con la prueba de humo bien:
 2. En la consola de Neon, borrá la rama `ensayo` del paso 4.
 3. Borrá los archivos `.env.preprod` y `.env.ensayo`.
 
-## 14. Si algo falla
+## 14. Aplicar una migración nueva
+
+Con el sistema ya publicado, una migración nueva (por ejemplo, la 029) se aplica sola, sin vaciar nada. **Antes, `npm run test:todo` tiene que estar en verde.**
+
+1. Corré, con el número de la migración en `--desde` y en `--hasta`. Para la 029:
+   ```
+   node --env-file=.env.produccion scripts/migrar.mjs --desde 029 --hasta 029
+   ```
+2. **El Endpoint.** El script muestra **Base**, **Usuario** y **Endpoint**. El `ep-…` tiene que ser el de **`production`**: en la consola de Neon, **Branches → `production`**, sección **Computes**, o el principio del host que muestra el botón **Connect** de `production`.
+
+   **Si no coincide, no escribas nada:** cortá con Ctrl+C y revisá `.env.produccion`.
+3. Escribí `MIGRAR` y Enter.
+4. Tiene que salir **una sola línea `✔`**, la de la migración. **Si sale `✖`, frená:** anotá el error de Postgres; la migración no se aplicó.
+
+## 15. Si algo falla
 
 - **El front:** en Vercel, volvé a una versión anterior desde la lista de despliegues.
 - **La base:** volvé a la rama `respaldo-AAAA-MM-DD` del paso 2.
