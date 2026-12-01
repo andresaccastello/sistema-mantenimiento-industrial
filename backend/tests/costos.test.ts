@@ -305,16 +305,17 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
     // =========================================================================
     let idMO = 0;
     let renglonInternoId = 0;
-    await t.test('CO-02: Mano de obra interna con valor hora', async () => {
+    // AJ1 (D-040): la interna ya no lleva valor hora; el cálculo con valor hora se prueba con un proveedor
+    await t.test('CO-02: Mano de obra externa con valor hora', async () => {
       idMO = await enProceso();
-      const d = await costoOk(idMO, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5, valor_hora: 1200 });
+      const d = await costoOk(idMO, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 2.5, valor_hora: 1200 });
       renglonInternoId = d.id;
       assert.strictEqual(d.importe, 3000);
       assert.strictEqual(d.valor_hora, 1200);
       assert.strictEqual(d.horas, 2.5);
       assert.strictEqual(d.descripcion, 'Mano de obra');
-      assert.deepStrictEqual(d.persona, { id: P.id, nombre: 'Persona', apellido: 'CO' });
-      assert.strictEqual(d.proveedor, null);
+      assert.strictEqual(d.persona, null);
+      assert.deepStrictEqual(d.proveedor, { id: provId, nombre: `CO Proveedor ${suf}` });
 
       const c = await costosDb(idMO);
       assert.strictEqual(c.manoObra, 3000);
@@ -352,7 +353,7 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
         ['valor_hora e importe', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 1, valor_hora: 100, importe: 100 }, 'DATOS_INVALIDOS'],
         ['horas 0', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 0, importe: 100 }, 'DATOS_INVALIDOS'],
         ['horas con 3 decimales', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 1.255, importe: 100 }, 'DATOS_INVALIDOS'],
-        ['usuario inactivo', { tipo: 'MANO_OBRA', usuario_id: Pi.id, horas: 1, importe: 100 }, 'PERSONA_INVALIDA'],
+        ['usuario inactivo', { tipo: 'MANO_OBRA', usuario_id: Pi.id, horas: 1 }, 'PERSONA_INVALIDA'],
         ['horas en TRANSPORTE', { tipo: 'TRANSPORTE', descripcion: 'Flete', horas: 1, importe: 100 }, 'DATOS_INVALIDOS'],
         ['usuario_id en OTRO', { tipo: 'OTRO', descripcion: 'Insumos', usuario_id: P.id, importe: 100 }, 'DATOS_INVALIDOS'],
         ['usuario_id: true', { tipo: 'MANO_OBRA', usuario_id: true, horas: 1, importe: 100 }, 'DATOS_INVALIDOS'],
@@ -475,11 +476,11 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       const id = await enProceso();
       await finalizar(id);
 
+      // AJ1 (D-040): la interna, solo con horas
       const body = {
         tipo: 'MANO_OBRA',
         usuario_id: P.id,
         horas: 2,
-        valor_hora: 1500,
         descripcion: 'Ajuste de guías',
       };
 
@@ -492,7 +493,7 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       assert.strictEqual((await rSin.json()).codigo, 'MOTIVO_REQUERIDO');
 
       const d = await costoOk(id, { ...body, motivo: 'Faltó cargar horas' }, tokenA);
-      assert.strictEqual(d.importe, 3000);
+      assert.strictEqual(d.importe, 0);
 
       const auditoria = async () =>
         (await client.query(
@@ -593,7 +594,8 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       const id = await enProceso();
       const rCons = await postJson(`/api/intervenciones/${id}/repuestos`, { repuesto_id: repId, cantidad: 2 }, tokenR);
       assert.strictEqual(rCons.status, 201);
-      await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5, valor_hora: 1200 });
+      // AJ1 (D-040): la mano de obra con valor hora, de un proveedor
+      await costoOk(id, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 2.5, valor_hora: 1200 });
       await costoOk(id, { tipo: 'TRANSPORTE', descripcion: 'Flete', importe: 500 });
       await costoOk(id, { tipo: 'AJUSTE', descripcion: 'Descuento', importe: -200, motivo: 'Descuento acordado' });
 
@@ -670,12 +672,12 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       getJson(`/api/reportes/costos?desde=${encodeURIComponent(desdeFijo)}&hasta=${encodeURIComponent(hastaFijo)}${extra}`, token);
 
     await t.test('CO-14: Reporte', async () => {
-      // M1: consumo de 200, mano de obra de P de 2 h por 3000 y transporte de 500
+      // M1: consumo de 200, mano de obra interna de P de 2 h (AJ1, D-040: sin costo) y transporte de 500
       const idM1 = await enProceso(m1Id);
       const rCons = await postJson(`/api/intervenciones/${idM1}/repuestos`, { repuesto_id: repId, cantidad: 2 }, tokenR);
       assert.strictEqual(rCons.status, 201);
       const consumo = await rCons.json();
-      const mo1 = await costoOk(idM1, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, importe: 3000 });
+      const mo1 = await costoOk(idM1, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2 });
       const tr1 = await costoOk(idM1, { tipo: 'TRANSPORTE', descripcion: 'Flete', importe: 500 });
       // Uno anulado, que no cuenta
       const anulado = await costoOk(idM1, otro(999));
@@ -697,11 +699,11 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       const rGen = await reporte(tokenR);
       assert.strictEqual(rGen.status, 200);
       const d = await rGen.json();
-      assert.strictEqual(d.total, 23700);
+      assert.strictEqual(d.total, 20700);
       assert.strictEqual(d.intervenciones, 2);
       assert.deepStrictEqual(d.por_tipo, {
         repuestos: 200,
-        mano_obra: 23000,
+        mano_obra: 20000,
         servicio_externo: 0,
         transporte: 500,
         otro: 0,
@@ -718,7 +720,7 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
           otros: d.por_maquina[1].otros,
           total: d.por_maquina[1].total,
         },
-        { id: m1Id, repuestos: 200, mano_obra: 3000, otros: 500, total: 3700 }
+        { id: m1Id, repuestos: 200, mano_obra: 0, otros: 500, total: 700 }
       );
       assert.strictEqual(d.horas_por_persona.length, 2);
       assert.strictEqual(d.horas_por_persona[0].proveedor.id, provId);
@@ -728,11 +730,11 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       assert.strictEqual(d.horas_por_persona[1].persona.id, P.id);
       assert.strictEqual(d.horas_por_persona[1].proveedor, null);
       assert.strictEqual(d.horas_por_persona[1].horas, 2);
-      assert.strictEqual(d.horas_por_persona[1].importe, 3000);
+      assert.strictEqual(d.horas_por_persona[1].importe, 0);
 
       // Con planta y con sector: solo lo de cada uno
       const dPl1 = await (await reporte(tokenR, `&planta_id=${pl1Id}`)).json();
-      assert.strictEqual(dPl1.total, 3700);
+      assert.strictEqual(dPl1.total, 700);
       assert.deepStrictEqual(dPl1.por_maquina.map((m: any) => m.maquina.id), [m1Id]);
       const dS2 = await (await reporte(tokenR, `&sector_id=${s2Id}`)).json();
       assert.strictEqual(dS2.total, 20000);
@@ -763,14 +765,15 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
     // =========================================================================
     await t.test('CO-15: Contrato de las cuatro respuestas', async () => {
       const id = await enProceso();
-      // El primer renglón, como el del ejemplo: mano de obra interna con valor hora, motivo y anulada
+      // El primer renglón, como el del ejemplo: mano de obra con valor hora, motivo y anulada
+      // (AJ1, D-040: con valor hora, de un proveedor; la interna, solo con horas)
       const primero = await costoOk(
         id,
-        { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5, valor_hora: 1200, descripcion: 'Cambio de rodamientos', motivo: 'Horas del sábado' },
+        { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 2.5, valor_hora: 1200, descripcion: 'Cambio de rodamientos', motivo: 'Horas del sábado' },
         tokenA
       );
       assert.strictEqual((await anular(id, primero.id, { motivo: 'Se cargó dos veces' }, tokenA)).status, 200);
-      await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5, valor_hora: 1200 }, tokenA);
+      await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5 }, tokenA);
       await costoOk(id, { tipo: 'TRANSPORTE', descripcion: 'Flete del motor', importe: 500 }, tokenA);
       await costoOk(id, otro(150), tokenA);
       await costoOk(id, { tipo: 'AJUSTE', descripcion: 'Bonificación', importe: -200, motivo: 'Bonificación acordada' }, tokenA);
@@ -812,7 +815,8 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       // Mano de obra de 1000 h × 10.000.000: el importe calculado pasa de 1.000.000.000
       const id1 = await enProceso(m1Id);
       const antes1 = await costosDb(id1);
-      const rMo = await costo(id1, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 1000, valor_hora: 10000000 }, tokenR);
+      // AJ1 (D-040): con valor hora, de un proveedor
+      const rMo = await costo(id1, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 1000, valor_hora: 10000000 }, tokenR);
       assert.strictEqual(rMo.status, 422);
       assert.strictEqual((await rMo.json()).codigo, 'DATOS_INVALIDOS');
       assert.strictEqual(await cantidadRenglones(id1), 0, 'No se guarda el renglón');
@@ -878,7 +882,8 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
 
       const interna = await costoOk(
         id,
-        { tipo: 'MANO_OBRA', usuario_id: rdId, horas: 2.5, valor_hora: 1200, motivo: 'Faltó cargar horas' },
+        // AJ1 (D-040): la interna, solo con horas
+        { tipo: 'MANO_OBRA', usuario_id: rdId, horas: 2.5, motivo: 'Faltó cargar horas' },
         tokenA
       );
       const externa = await costoOk(
@@ -893,7 +898,7 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
         },
         tokenA
       );
-      assert.strictEqual(interna.importe, 3000);
+      assert.strictEqual(interna.importe, 0);
       assert.strictEqual((await anular(id, externa.id, { motivo: 'Cargado dos veces' }, tokenA)).status, 200);
       // Los otros tipos no cambian
       await costoOk(id, { ...otro(150), motivo: 'Faltaron insumos' }, tokenA);
@@ -969,7 +974,8 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       const id = await enProceso();
       const r = await lote(id, {
         renglones: [
-          { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5, valor_hora: 1200 },
+          // AJ1 (D-040): la interna, solo con horas
+          { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2.5 },
           { tipo: 'TRANSPORTE', proveedor_id: provId, descripcion: 'Flete del motor', importe: 500 },
           { tipo: 'AJUSTE', descripcion: 'Descuento acordado', importe: -100, motivo: 'Descuento por pronto pago' },
         ],
@@ -981,19 +987,19 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       assert.deepStrictEqual(
         d.renglones.map((x: any) => [x.tipo, x.importe]),
         [
-          ['MANO_OBRA', 3000],
+          ['MANO_OBRA', 0],
           ['TRANSPORTE', 500],
           ['AJUSTE', -100],
         ]
       );
       assert.deepStrictEqual(d.renglones[0].persona, { id: P.id, nombre: 'Persona', apellido: 'CO' });
-      assert.strictEqual(d.renglones[0].valor_hora, 1200);
+      assert.strictEqual(d.renglones[0].valor_hora, null);
       assert.strictEqual(d.renglones[0].horas, 2.5);
       assert.strictEqual(d.renglones[1].proveedor.id, provId);
       assert.strictEqual(d.renglones[2].motivo, 'Descuento por pronto pago');
       assert.ok(d.renglones[0].id < d.renglones[1].id && d.renglones[1].id < d.renglones[2].id, 'Insertados en orden');
 
-      assert.deepStrictEqual(await costosDb(id), { repuestos: 0, manoObra: 3000, total: 3400 });
+      assert.deepStrictEqual(await costosDb(id), { repuestos: 0, manoObra: 0, total: 400 });
       assert.strictEqual(await cantidadRenglones(id), 3);
       assert.strictEqual((await auditoriasCostos(id)).length, 0, 'Sin auditoría fuera de FINALIZADA');
 
@@ -1017,14 +1023,14 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       // (b) primero una mano de obra con una persona inactiva
       await loteFalla(
         id,
-        { renglones: [{ tipo: 'MANO_OBRA', usuario_id: Pi.id, horas: 1, importe: 100 }, otro(100)] },
+        { renglones: [{ tipo: 'MANO_OBRA', usuario_id: Pi.id, horas: 1 }, otro(100)] },
         { status: 422, codigo: 'PERSONA_INVALIDA', indice: 0 }
       );
 
       // (c) OTRO válido y una mano de obra de 100,01 h × 10.000.000
       await loteFalla(
         id,
-        { renglones: [otro(100), { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 100.01, valor_hora: 10000000 }] },
+        { renglones: [otro(100), { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 100.01, valor_hora: 10000000 }] },
         { status: 422, codigo: 'DATOS_INVALIDOS', indice: 1 }
       );
 
@@ -1149,6 +1155,93 @@ test('Etapa C1 — Costos de la intervención y reporte de costos (CO-01 a CO-22
       );
       assert.strictEqual(await cantidadRenglones(id2), 0);
       assert.strictEqual((await auditoriasCostos(id2)).length, 0);
+    });
+
+    // =========================================================================
+    // AJ1 (D-040): la mano de obra interna registra solo horas
+    // =========================================================================
+    const SOLO_HORAS = 'La mano de obra interna registra solo horas: no suma al costo';
+
+    await t.test('CO-23: Interna con horas: importe 0 y el total no cambia', async () => {
+      const id = await enProceso();
+      await costoOk(id, otro(100));
+      const antes = await costosDb(id);
+
+      const d = await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 3.5, descripcion: 'Cambio de correa' });
+      assert.deepStrictEqual(
+        [d.importe, d.valor_hora, d.horas, d.persona?.id, d.proveedor],
+        [0, null, 3.5, P.id, null]
+      );
+      assert.deepStrictEqual(await costosDb(id), antes, 'Ni la mano de obra ni el total cambian');
+      assert.deepStrictEqual(antes, { repuestos: 0, manoObra: 0, total: 100 });
+
+      // Con importe 0 explícito también se acepta
+      const cero = await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 1, importe: 0 });
+      assert.strictEqual(cero.importe, 0);
+
+      const g = await (await getJson(`/api/intervenciones/${id}/costos`, tokenR)).json();
+      assert.strictEqual(g.resumen.mano_obra, 0);
+      assert.strictEqual(g.resumen.total, 100);
+      assert.strictEqual(g.horas_mano_obra, 4.5, 'Las horas internas se siguen registrando');
+      const fila = (await client.query('SELECT importe, valor_hora FROM intervencion_costos WHERE id = $1', [d.id])).rows[0];
+      assert.deepStrictEqual([Number(fila.importe), fila.valor_hora], [0, null]);
+    });
+
+    await t.test('CO-24: Interna con importe o con valor hora: 422, también en el lote', async () => {
+      const id = await enProceso();
+      const antes = await cantidadRenglones(id);
+      for (const [nombre, body] of [
+        ['con importe', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, importe: 3000 }],
+        ['con valor hora', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, valor_hora: 1500 }],
+        ['con valor hora 0', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, valor_hora: 0 }],
+        ['con importe negativo', { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, importe: -1 }],
+      ] as const) {
+        const r = await costo(id, body, tokenR);
+        const d = await r.json();
+        assert.deepStrictEqual([r.status, d.codigo, d.error], [422, 'DATOS_INVALIDOS', SOLO_HORAS], nombre);
+      }
+      const dLote = await loteFalla(
+        id,
+        { renglones: [otro(100), { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 2, importe: 3000 }] },
+        { status: 422, codigo: 'DATOS_INVALIDOS', indice: 1 }
+      );
+      assert.strictEqual(dLote.error, SOLO_HORAS);
+      assert.strictEqual(await cantidadRenglones(id), antes, 'No se guardó nada');
+    });
+
+    await t.test('CO-25: Externa, como hoy: con importe o con horas × valor hora', async () => {
+      const id = await enProceso();
+      const conImporte = await costoOk(id, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 4, importe: 20000 });
+      const conValor = await costoOk(id, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 2.5, valor_hora: 1200 });
+      assert.deepStrictEqual([conImporte.importe, conImporte.valor_hora], [20000, null]);
+      assert.deepStrictEqual([conValor.importe, conValor.valor_hora], [3000, 1200]);
+      assert.deepStrictEqual(await costosDb(id), { repuestos: 0, manoObra: 23000, total: 23000 });
+    });
+
+    await t.test('CO-26: Las horas por persona de Reportes → Costos incluyen las internas', async () => {
+      const id = await enProceso(m1Id);
+      const interna = await costoOk(id, { tipo: 'MANO_OBRA', usuario_id: P.id, horas: 3 });
+      const externa = await costoOk(id, { tipo: 'MANO_OBRA', proveedor_id: provId, horas: 1, importe: 5000 });
+      await client.query(
+        `UPDATE intervencion_costos SET registrado_en = '2025-10-05T12:00:00.000Z' WHERE id = ANY($1)`,
+        [[interna.id, externa.id]]
+      );
+      const r = await getJson(
+        `/api/reportes/costos?desde=${encodeURIComponent('2025-10-01T00:00:00.000Z')}` +
+          `&hasta=${encodeURIComponent('2025-10-11T00:00:00.000Z')}&planta_id=${pl1Id}`,
+        tokenR
+      );
+      const d = await r.json();
+      assert.strictEqual(r.status, 200, JSON.stringify(d));
+      assert.strictEqual(d.total, 5000, 'La interna no suma al total');
+      assert.strictEqual(d.por_tipo.mano_obra, 5000);
+      assert.deepStrictEqual(
+        d.horas_por_persona.map((h: any) => [h.persona?.id ?? null, h.proveedor?.id ?? null, h.horas, h.importe]),
+        [
+          [P.id, null, 3, 0],
+          [null, provId, 1, 5000],
+        ]
+      );
     });
   } finally {
     client = await clienteSano(client);

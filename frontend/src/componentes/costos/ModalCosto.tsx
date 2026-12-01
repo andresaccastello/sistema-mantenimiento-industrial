@@ -31,6 +31,7 @@ import {
   borradorVacio,
   cuerposLote,
   etiquetaTipoCosto,
+  camposManoObra,
   conValorHora,
   llevaProveedor,
   textoBotonAgregar,
@@ -84,8 +85,9 @@ function erroresVisibles(
     persona: esManoObra && !b.externa,
     proveedor: llevaProveedor(tipo, b),
     horas: esManoObra,
-    valorHora: esManoObra,
-    importe: !conValorHora(tipo, b),
+    // AJ1 (D-040): la interna no muestra valor hora ni importe
+    valorHora: esManoObra && camposManoObra(b.externa).valorHora,
+    importe: !conValorHora(tipo, b) && (!esManoObra || camposManoObra(b.externa).importe),
     descripcion: true,
     motivo: tipo === 'AJUSTE' && !finalizada,
   };

@@ -186,7 +186,8 @@ test('Migración 017 — Renglones de costo con mano de obra por persona', async
         await rechaza('AJUSTE sin motivo', { tipo: 'AJUSTE', importe: -100 }, /ck_intervencion_costos_ajuste/);
 
         // Se aceptan
-        const r1 = await insertar({ tipo: 'MANO_OBRA', importe: 3000, horas: 2.5, valor_hora: 1200, usuario_id: usuarioId });
+        // AJ1 (D-040): con valor hora, de un proveedor; la interna no lleva valor hora (030)
+        const r1 = await insertar({ tipo: 'MANO_OBRA', importe: 3000, horas: 2.5, valor_hora: 1200, proveedor_id: proveedorId });
         assert.ok(r1.rows[0].id, 'MANO_OBRA de 2,5 h × 1200 con importe 3000');
 
         const r2 = await insertar({ tipo: 'MANO_OBRA', importe: 20000, horas: 4, proveedor_id: proveedorId });

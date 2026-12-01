@@ -34,6 +34,9 @@ function etiquetaTipo(tipo: string): string {
 /** La descripción que lleva una mano de obra cuando no se escribe ninguna. */
 const DESCRIPCION_MANO_OBRA = 'Mano de obra';
 
+/** D-040: un renglón interno con importe distinto de 0 o con valor hora. */
+const MENSAJE_INTERNA_SOLO_HORAS = 'La mano de obra interna registra solo horas: no suma al costo';
+
 /**
  * Texto del renglón para la auditoría, sin importes ni valor hora (C1.1, sección 5).
  * - MANO_OBRA: "Mano de obra — <persona o proveedor>, <horas> h", y ": <descripción>"
@@ -360,6 +363,23 @@ function validarRenglon(body: any, finalizada: boolean): RenglonValidado {
     }
   } else if (presente(body.horas)) {
     throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Las horas solo van en un renglón de mano de obra');
+  }
+
+  // D-040: la mano de obra interna registra solo horas; el importe queda en 0 y sin valor hora
+  if (esManoObra && usuarioId !== null) {
+    if (presente(body.valor_hora) || (presente(body.importe) && body.importe !== 0)) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', MENSAJE_INTERNA_SOLO_HORAS);
+    }
+    return {
+      tipo,
+      descripcion,
+      usuarioId,
+      proveedorId,
+      horas,
+      valorHora: null,
+      importe: 0,
+      motivo: motivoTrim === '' ? null : motivoTrim,
+    };
   }
 
   // valor_hora: opcional, solo en MANO_OBRA

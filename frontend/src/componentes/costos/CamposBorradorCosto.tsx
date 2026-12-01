@@ -6,6 +6,7 @@ import {
   BorradorCosto,
   CampoBorradorCosto,
   ErroresBorradorCosto,
+  camposManoObra,
   conValorHora,
   importeManoObra,
   llevaProveedor,
@@ -44,6 +45,8 @@ export function CamposBorradorCosto({
   const esManoObra = tipo === 'MANO_OBRA';
   const conProveedor = llevaProveedor(tipo, b);
   const calculado = conValorHora(tipo, b);
+  // AJ1 (D-040): la interna, solo horas
+  const manoObra = camposManoObra(b.externa);
   const error = (campo: CampoBorradorCosto) => errores[campo] ?? null;
 
   // Importe calculado, como lo calcula la API
@@ -107,16 +110,24 @@ export function CamposBorradorCosto({
             onChange={(v) => onCambio({ horas: v }, ['horas', 'valorHora'])}
             error={error('horas')}
           />
-          <CampoNumero
-            label="Valor hora"
-            placeholder="Opcional"
-            prefix="$ "
-            decimalScale={2}
-            value={b.valorHora}
-            onChange={(v) => onCambio({ valorHora: v }, ['valorHora', 'importe'])}
-            error={error('valorHora')}
-          />
+          {manoObra.valorHora && (
+            <CampoNumero
+              label="Valor hora"
+              placeholder="Opcional"
+              prefix="$ "
+              decimalScale={2}
+              value={b.valorHora}
+              onChange={(v) => onCambio({ valorHora: v }, ['valorHora', 'importe'])}
+              error={error('valorHora')}
+            />
+          )}
         </Group>
+      )}
+
+      {esManoObra && manoObra.nota && (
+        <Text size="sm" c="dimmed">
+          {manoObra.nota}
+        </Text>
       )}
 
       {calculado && (
@@ -125,7 +136,7 @@ export function CamposBorradorCosto({
         </Text>
       )}
 
-      {!calculado && (
+      {!calculado && (!esManoObra || manoObra.importe) && (
         <CampoNumero
           label={esManoObra ? 'Importe total' : 'Importe'}
           description={tipo === 'AJUSTE' ? 'Puede ser negativo, por ejemplo un descuento.' : undefined}

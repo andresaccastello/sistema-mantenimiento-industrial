@@ -78,7 +78,8 @@ describe('FE-60: validarHoras y validarImporteCosto', () => {
 });
 
 describe('FE-61: cuerpoCosto', () => {
-  it('mano de obra interna con valor hora: manda valor_hora, no importe', () => {
+  // AJ1 (D-040): la interna manda solo las horas, aunque el borrador traiga valor hora o importe
+  it('mano de obra interna con valor hora: no manda valor_hora ni importe', () => {
     assert.deepEqual(
       cuerpoCosto({
         tipo: 'MANO_OBRA',
@@ -90,14 +91,14 @@ describe('FE-61: cuerpoCosto', () => {
         importe: 3000,
         descripcion: '  Cambio de rodamientos ',
       }),
-      { tipo: 'MANO_OBRA', horas: 2.5, usuario_id: 41, valor_hora: 1200, descripcion: 'Cambio de rodamientos' }
+      { tipo: 'MANO_OBRA', horas: 2.5, usuario_id: 41, descripcion: 'Cambio de rodamientos' }
     );
   });
 
-  it('mano de obra interna sin valor hora: manda importe', () => {
+  it('mano de obra interna sin valor hora: no manda importe', () => {
     assert.deepEqual(
       cuerpoCosto({ tipo: 'MANO_OBRA', externa: false, usuarioId: 41, horas: 3, valorHora: null, importe: 4500, descripcion: '' }),
-      { tipo: 'MANO_OBRA', horas: 3, usuario_id: 41, importe: 4500 }
+      { tipo: 'MANO_OBRA', horas: 3, usuario_id: 41 }
     );
   });
 

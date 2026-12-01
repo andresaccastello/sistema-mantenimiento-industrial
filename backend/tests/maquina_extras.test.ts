@@ -296,11 +296,12 @@ test('Etapa MQ1 — Documentos, participantes, exportación y proveedores (MX-01
       quien: { usuario?: number; proveedor?: number },
       anulado = false
     ) => {
+      // AJ1 (D-040): la interna, con importe 0; la de un proveedor, con 1000 como antes
       await client.query(
         `INSERT INTO intervencion_costos (
            intervencion_id, tipo, descripcion, importe, horas, usuario_id, proveedor_id, registrado_por_usuario_id,
            anulado_en, anulado_por_usuario_id, motivo_anulacion
-         ) VALUES ($1, 'MANO_OBRA', 'Mano de obra de prueba MX', 1000, 2, $2, $3, $4,
+         ) VALUES ($1, 'MANO_OBRA', 'Mano de obra de prueba MX', CASE WHEN $2::bigint IS NULL THEN 1000 ELSE 0 END, 2, $2, $3, $4,
                    CASE WHEN $5 THEN NOW() END, CASE WHEN $5 THEN $4::bigint END, CASE WHEN $5 THEN 'Prueba MX' END)`,
         [intervencionId, quien.usuario ?? null, quien.proveedor ?? null, A.id, anulado]
       );

@@ -18,7 +18,7 @@ import { clienteApi } from '../../api/cliente';
 import { IntervencionCostosRespuesta, RenglonCosto } from '../../api/tipos';
 import { formatFechaHora, formatMoneda } from '../../lib/formato';
 import { nombreCompleto } from '../../lib/personas';
-import { etiquetaTipoCosto, filasResumenCostos, formatHoras } from '../../lib/costos';
+import { etiquetaTipoCosto, filasResumenCostos, formatHoras, textoImporteRenglon } from '../../lib/costos';
 import { ModalCosto } from './ModalCosto';
 import { ModalAnularCosto } from './ModalAnularCosto';
 import { FichaProveedor } from '../repuestos/FichaProveedor';
@@ -150,7 +150,8 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
                       </Table.Td>
                       <Table.Td style={{ ...sinCorte, textDecoration: r.anulado ? 'line-through' : 'none' }}>
                         <Text size="sm" style={sinCorte}>
-                          {formatMoneda(r.importe)}
+                          {/* AJ1 (D-040): la mano de obra interna, "Sin costo" */}
+                          {textoImporteRenglon(r)}
                         </Text>
                       </Table.Td>
                       <Table.Td>

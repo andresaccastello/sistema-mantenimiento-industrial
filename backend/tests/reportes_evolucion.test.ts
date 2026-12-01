@@ -56,6 +56,7 @@ test('Etapa GR1 — Evolución por período en reportes (EV-01 a EV-08)', async 
   const createdIntervencionIds: number[] = [];
   const createdUsuarioIds: number[] = [];
   const createdRepuestoIds: number[] = [];
+  const createdProveedorIds: number[] = [];
 
   const suf = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -199,16 +200,21 @@ test('Etapa GR1 — Evolución por período en reportes (EV-01 a EV-08)', async 
        VALUES ($1, $2, 2, 1500.50, $3, $4)`,
       [f1, repuestoId, admin.id, await local('2025-08-06 11:00')]
     );
+    // AJ1 (D-040): la mano de obra con importe es la de un proveedor; la interna no suma al costo
+    const proveedorId = Number(
+      (await client.query('INSERT INTO proveedores (nombre) VALUES ($1) RETURNING id', ['Taller EV ' + suf])).rows[0].id
+    );
+    createdProveedorIds.push(proveedorId);
     const renglon = async (tipoCosto: string, importe: number, cuando: string, extra: { horas?: number; motivo?: string } = {}) =>
       client.query(
-        `INSERT INTO intervencion_costos (intervencion_id, tipo, descripcion, importe, horas, usuario_id, motivo, registrado_por_usuario_id, registrado_en)
+        `INSERT INTO intervencion_costos (intervencion_id, tipo, descripcion, importe, horas, proveedor_id, motivo, registrado_por_usuario_id, registrado_en)
          VALUES ($1, $2, 'Renglón EV', $3, $4, $5, $6, $7, $8)`,
         [
           f1,
           tipoCosto,
           importe,
           extra.horas ?? null,
-          tipoCosto === 'MANO_OBRA' ? admin.id : null,
+          tipoCosto === 'MANO_OBRA' ? proveedorId : null,
           extra.motivo ?? null,
           admin.id,
           await local(cuando),
@@ -536,6 +542,9 @@ test('Etapa GR1 — Evolución por período en reportes (EV-01 a EV-08)', async 
       await client.query('DELETE FROM intervencion_repuestos WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
       await client.query('DELETE FROM movimientos_stock WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
       await client.query('DELETE FROM repuestos WHERE id = ANY($1)', [createdRepuestoIds]);
+    }
+    if (createdProveedorIds.length > 0) {
+      await client.query('DELETE FROM proveedores WHERE id = ANY($1)', [createdProveedorIds]);
     }
     if (createdMaquinaIds.length > 0) {
       await client.query('DELETE FROM intervencion_periodos_detencion WHERE maquina_id = ANY($1)', [createdMaquinaIds]);

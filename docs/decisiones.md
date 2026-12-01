@@ -516,3 +516,13 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 3. **La 029 completa lo que les faltaba desde RT1 y AV1,** y M29-03 controla la definición con todos los permisos que existan.
 
 **Motivo:** al reaplicarse, la 009 copiaba permisos de los perfiles base. Al arreglarla quedó a la vista que RT1 y AV1 no habían dicho qué pasaba con I_D y DIRECCION.
+
+## D-040 — La mano de obra interna no suma al costo
+
+**Estado:** Aceptada
+
+1. **Un renglón de mano de obra con una persona interna registra solo horas:** el importe queda en 0 y no lleva valor hora. Si se manda un importe distinto de 0 o un valor hora, la API responde 422 `DATOS_INVALIDOS`. La migración 030 deja así los renglones internos que ya existan y agrega el `CHECK`.
+2. **La mano de obra de un proveedor sigue como antes,** con importe o con horas × valor hora: tiene factura.
+3. **Los totales y los reportes no cambian de cálculo:** como el importe interno es 0, ya no suma. Las horas por persona de Reportes → Costos siguen mostrando las horas internas.
+
+**Motivo:** la mano de obra interna ya se paga con el sueldo; sumarla duplicaría el costo. Las horas se siguen registrando para saber cuánto trabajo llevó cada intervención.

@@ -161,18 +161,19 @@ export function cuerpoCosto(campos: CamposCosto): CuerpoCosto {
       const proveedorId = numero(campos.proveedorId);
       if (proveedorId === undefined) throw new Error('Falta el proveedor de la mano de obra externa.');
       cuerpo.proveedor_id = proveedorId;
+
+      const valorHora = numero(campos.valorHora);
+      if (valorHora !== undefined) {
+        cuerpo.valor_hora = valorHora;
+      } else {
+        if (importe === undefined) throw new Error('Falta el importe de la mano de obra.');
+        cuerpo.importe = importe;
+      }
     } else {
+      // D-040: la interna registra solo las horas; no lleva importe ni valor hora
       const usuarioId = numero(campos.usuarioId);
       if (usuarioId === undefined) throw new Error('Falta la persona de la mano de obra interna.');
       cuerpo.usuario_id = usuarioId;
-    }
-
-    const valorHora = numero(campos.valorHora);
-    if (valorHora !== undefined) {
-      cuerpo.valor_hora = valorHora;
-    } else {
-      if (importe === undefined) throw new Error('Falta el importe de la mano de obra.');
-      cuerpo.importe = importe;
     }
 
     if (descripcion !== undefined) cuerpo.descripcion = descripcion;
@@ -311,9 +312,29 @@ export function llevaProveedor(tipo: TipoCosto, b: BorradorCosto): boolean {
   return (tipo === 'MANO_OBRA' && b.externa) || tipo === 'SERVICIO_EXTERNO' || tipo === 'TRANSPORTE' || tipo === 'OTRO';
 }
 
-/** Mano de obra con valor hora: el importe lo calcula la API. */
+/** Mano de obra externa con valor hora: el importe lo calcula la API. La interna no lleva valor hora. */
 export function conValorHora(tipo: TipoCosto, b: BorradorCosto): boolean {
-  return tipo === 'MANO_OBRA' && lleno(b.valorHora);
+  return tipo === 'MANO_OBRA' && b.externa && lleno(b.valorHora);
+}
+
+/** AJ1 (D-040): la nota de la mano de obra interna en "Agregar costo". */
+export const NOTA_MANO_OBRA_INTERNA = 'La mano de obra interna registra las horas; no suma al costo (es sueldo)';
+
+/**
+ * AJ1 (D-040): qué pide la mano de obra según quién trabajó. La interna, solo las horas, con su
+ * nota: es sueldo y no suma al costo. La externa, como siempre: las horas y el valor hora, o el
+ * importe total si no hay valor hora.
+ */
+export function camposManoObra(externa: boolean): { valorHora: boolean; importe: boolean; nota: string | null } {
+  return externa
+    ? { valorHora: true, importe: true, nota: null }
+    : { valorHora: false, importe: false, nota: NOTA_MANO_OBRA_INTERNA };
+}
+
+/** AJ1 (D-040): el importe de un renglón en el detalle. La mano de obra interna dice "Sin costo". */
+export function textoImporteRenglon(r: { tipo: string; persona: unknown; importe: number | null }): string {
+  if (r.tipo === 'MANO_OBRA' && r.persona) return 'Sin costo';
+  return formatMoneda(r.importe);
 }
 
 /**
@@ -334,16 +355,19 @@ export function validarBorrador(
     if (!b.externa && !lleno(b.usuarioId)) e.persona = 'Elegí la persona.';
     const errHoras = validarHoras(b.horas);
     if (errHoras) e.horas = errHoras;
-    if (conValorHora(tipo, b)) {
-      const errValor = validarValorHora(b.valorHora);
-      if (errValor) {
-        e.valorHora = errValor;
-      } else if (!errHoras && importeManoObra(Number(b.horas), Number(b.valorHora)) > MAXIMO_IMPORTE) {
-        e.valorHora = 'El importe calculado pasa de $ 1.000.000.000.';
+    // D-040: la interna pide solo las horas; la externa, además, el valor hora o el importe
+    if (camposManoObra(b.externa).importe) {
+      if (conValorHora(tipo, b)) {
+        const errValor = validarValorHora(b.valorHora);
+        if (errValor) {
+          e.valorHora = errValor;
+        } else if (!errHoras && importeManoObra(Number(b.horas), Number(b.valorHora)) > MAXIMO_IMPORTE) {
+          e.valorHora = 'El importe calculado pasa de $ 1.000.000.000.';
+        }
+      } else {
+        const errImporte = validarImporteCosto(tipo, b.importe);
+        if (errImporte) e.importe = errImporte;
       }
-    } else {
-      const errImporte = validarImporteCosto(tipo, b.importe);
-      if (errImporte) e.importe = errImporte;
     }
     if (desc !== '' && (desc.length < 3 || desc.length > 200)) {
       e.descripcion = 'Entre 3 y 200 caracteres.';
@@ -367,6 +391,8 @@ export function validarBorrador(
 export function camposDeBorrador(tipo: TipoCosto, b: BorradorCosto, motivo: string | null): CamposCosto {
   const esManoObra = tipo === 'MANO_OBRA';
   const valorHora = conValorHora(tipo, b);
+  // D-040: la interna no manda importe
+  const sinImporte = valorHora || (esManoObra && !camposManoObra(b.externa).importe);
   return {
     tipo,
     externa: b.externa,
@@ -375,7 +401,7 @@ export function camposDeBorrador(tipo: TipoCosto, b: BorradorCosto, motivo: stri
     proveedorId: llevaProveedor(tipo, b) && lleno(b.proveedorId) ? Number(b.proveedorId) : null,
     horas: esManoObra ? Number(b.horas) : null,
     valorHora: valorHora ? Number(b.valorHora) : null,
-    importe: valorHora ? null : Number(b.importe),
+    importe: sinImporte ? null : Number(b.importe),
     motivo,
   };
 }

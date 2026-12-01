@@ -15,7 +15,10 @@ import type {
   LoteCostosRespuesta,
 } from './tipos';
 
-/** `GET /api/intervenciones/:id/costos`, con un renglón de cada tipo y uno anulado. */
+/**
+ * `GET /api/intervenciones/:id/costos`, con un renglón de cada tipo y uno anulado.
+ * AJ1 (D-040): la mano de obra con valor hora es de un proveedor; la interna no lleva importe.
+ */
 export const costosIntervencionEjemplo: IntervencionCostosRespuesta = {
   renglones: [
     {
@@ -25,8 +28,8 @@ export const costosIntervencionEjemplo: IntervencionCostosRespuesta = {
       importe: 3000,
       valor_hora: 1200,
       horas: 2.5,
-      persona: { id: 41, nombre: 'Laura', apellido: 'Gómez' },
-      proveedor: null,
+      persona: null,
+      proveedor: { id: 7, nombre: 'Taller Ejemplo' },
       motivo: 'Horas del sábado',
       registrado_por: { id: 12, nombre: 'Responsable', apellido: 'Ejemplo' },
       registrado_en: '2026-11-04T13:10:00.000Z',
@@ -42,8 +45,8 @@ export const costosIntervencionEjemplo: IntervencionCostosRespuesta = {
       importe: 3000,
       valor_hora: 1200,
       horas: 2.5,
-      persona: { id: 41, nombre: 'Laura', apellido: 'Gómez' },
-      proveedor: null,
+      persona: null,
+      proveedor: { id: 7, nombre: 'Taller Ejemplo' },
       motivo: null,
       registrado_por: { id: 12, nombre: 'Responsable', apellido: 'Ejemplo' },
       registrado_en: '2026-11-04T14:05:00.000Z',
@@ -156,8 +159,8 @@ export const renglonCreadoEjemplo: RenglonCosto = {
 };
 
 /**
- * `POST /api/intervenciones/:id/costos/lote` (Etapa C1.2): mano de obra interna con
- * valor hora, transporte con proveedor y ajuste, en el orden del pedido.
+ * `POST /api/intervenciones/:id/costos/lote` (Etapa C1.2): mano de obra interna (AJ1: solo
+ * horas, sin importe), transporte con proveedor y ajuste, en el orden del pedido.
  */
 export const loteCreadoEjemplo: LoteCostosRespuesta = {
   renglones: [
@@ -165,8 +168,9 @@ export const loteCreadoEjemplo: LoteCostosRespuesta = {
       id: 108,
       tipo: 'MANO_OBRA',
       descripcion: 'Mano de obra',
-      importe: 3000,
-      valor_hora: 1200,
+      // AJ1 (D-040): la interna, sin importe ni valor hora
+      importe: 0,
+      valor_hora: null,
       horas: 2.5,
       persona: { id: 41, nombre: 'Laura', apellido: 'Gómez' },
       proveedor: null,
@@ -253,18 +257,19 @@ export const reporteCostosEjemplo: ReporteCostosRespuesta = {
       total: 3700,
     },
   ],
+  // AJ1 (D-040): los 3000 del torno son del taller (2,5 h × 1200); las horas internas, sin importe
   horas_por_persona: [
     {
       persona: null,
       proveedor: { id: 7, nombre: 'Taller Ejemplo' },
-      horas: 4,
-      importe: 20000,
+      horas: 6.5,
+      importe: 23000,
     },
     {
       persona: { id: 41, nombre: 'Laura', apellido: 'Gómez' },
       proveedor: null,
       horas: 2,
-      importe: 3000,
+      importe: 0,
     },
   ],
 };
