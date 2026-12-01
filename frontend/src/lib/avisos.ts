@@ -4,6 +4,7 @@
 
 import { ModoAviso } from '../api/tipos';
 import { formatDentroDe } from './formato';
+import { escribirFiltrosReportes, FILTROS_REPORTES_POR_DEFECTO } from './reportes';
 
 export interface TipoAvisoInfo {
   tipo_evento: string;
@@ -94,16 +95,39 @@ export function destinoAviso(
     intervencion_id: number | null;
     maquina_id?: number | null;
     repuesto_id?: number | null;
+    creada_en?: string;
   },
-  opciones: { gestionaRepuestos?: boolean } = {}
+  opciones: { gestionaRepuestos?: boolean; consultaReportes?: boolean } = {}
 ): string | null {
   if (n.tipo_evento === 'LECTURA_ATRASADA') return '/lecturas?solo_atrasados=true';
+  if (n.tipo_evento === 'RUTINAS_NO_HECHAS') {
+    return opciones.consultaReportes && n.creada_en ? destinoAvisoRutinas(n.creada_en) : null;
+  }
   if (n.tipo_evento === 'STOCK_BAJO') {
     return opciones.gestionaRepuestos && n.repuesto_id ? `/repuestos/${n.repuesto_id}` : null;
   }
   if (n.intervencion_id) return `/intervenciones/${n.intervencion_id}`;
   if (n.maquina_id) return `/maquinas/${n.maquina_id}`;
   return null;
+}
+
+/**
+ * AJ1 (D-041): el aviso de tareas de rutina sin hacer abre Reportes → Rutinas con los 7 días
+ * anteriores al aviso, en fechas locales. Incluyen los días revisados (como mucho 7, hasta ayer)
+ * y, en el aviso de un lunes, la semana anterior entera.
+ */
+export function destinoAvisoRutinas(creadaEn: string): string {
+  const c = new Date(creadaEn);
+  const ymd = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const params = escribirFiltrosReportes({
+    ...FILTROS_REPORTES_POR_DEFECTO,
+    vista: 'rutinas',
+    periodo: 'personalizado',
+    desde: ymd(new Date(c.getFullYear(), c.getMonth(), c.getDate() - 7)),
+    hasta: ymd(new Date(c.getFullYear(), c.getMonth(), c.getDate() - 1)),
+  });
+  return `/reportes?${params.toString()}`;
 }
 
 /** AV1, 5: la tarjeta "Paradas críticas" de Configuración. */

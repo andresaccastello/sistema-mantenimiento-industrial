@@ -526,3 +526,14 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 3. **Los totales y los reportes no cambian de cálculo:** como el importe interno es 0, ya no suma. Las horas por persona de Reportes → Costos siguen mostrando las horas internas.
 
 **Motivo:** la mano de obra interna ya se paga con el sueldo; sumarla duplicaría el costo. Las horas se siguen registrando para saber cuánto trabajo llevó cada intervención.
+
+## D-041 — Aviso de las tareas de rutina no hechas
+
+**Estado:** Aceptada
+
+1. **Cada mañana, un resumen en la campanita con las tareas de rutina que quedaron sin hacer:** las diarias que correspondían ayer (con `rutina_corresponde`, que respeta el sábado y el domingo) y, los lunes, las semanales de la semana anterior. Solo las rutinas vigentes ese día, de máquinas activas.
+2. **Lo reciben los usuarios activos con `RUTINAS_REALIZAR`,** cada uno con las tareas de su alcance; quien no tiene ninguna no recibe nada. Es un solo aviso por usuario y por día, del tipo `RUTINAS_NO_HECHAS`, de prioridad normal y sin máquina ni intervención. Al tocarlo, abre Reportes → Rutinas con los 7 días anteriores, si el usuario puede consultar reportes.
+3. **Corre en `/api/avisos/procesar`, una vez por día,** con `configuracion_sistema.rutinas_revisadas_el` y la fila bloqueada. Si el procesamiento estuvo parado, revisa los días pendientes en un solo aviso, como mucho 7 hacia atrás; la primera vez, solo ayer.
+4. **Nunca por mail:** el tipo no tiene regla de email, no aparece en Configuración → Avisos por email y no encola envíos.
+
+**Motivo:** las tareas de rutina no tienen estados ni avisos (RT1); el pedido es un recordatorio liviano, sin mails, que no las vuelva burocráticas.

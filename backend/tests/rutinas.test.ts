@@ -6,6 +6,7 @@ import { pool } from '../functions/db.ts';
 import { clienteSano } from './conexion.ts';
 import app from '../functions/api.ts';
 import { JWT_SECRET } from '../functions/config.ts';
+import { procesarRutinasNoHechas } from '../functions/rutinas/avisos.ts';
 
 // Identificación estricta de la rama de Neon
 const dbUrl = process.env.DATABASE_URL || '';
@@ -627,6 +628,166 @@ test('Etapa RT1 — Tareas de rutina (RT-01 a RT-13)', async (t) => {
         assert.deepStrictEqual(r.cuerpo.rutinas, [], nombre);
         assert.strictEqual(r.cuerpo.resumen.esperadas, 0, nombre);
       }
+    });
+
+    // =========================================================================
+    // AJ1, 2 (D-041): el aviso de las tareas de rutina sin hacer, con fechas fijas de junio de 2025.
+    // Solo las rutinas de esta prueba están vigentes entonces (las demás arrancan en 2026).
+    // =========================================================================
+    const VIGENTE = '2025-06-02';
+    /** Corre la revisión con un "hoy" fijo y la última revisión indicada; deja la columna como estaba. */
+    const revisar = async (hoy: string, revisadasEl: string | null) => {
+      const original = (await sql1(`SELECT to_char(rutinas_revisadas_el, 'YYYY-MM-DD') AS d FROM configuracion_sistema WHERE id = 1`)).d;
+      const antes = Number((await sql1('SELECT COALESCE(MAX(id), 0) AS n FROM notificaciones')).n);
+      await client.query('UPDATE configuracion_sistema SET rutinas_revisadas_el = $1::date WHERE id = 1', [revisadasEl]);
+      try {
+        const resultado = await procesarRutinasNoHechas({ hoy });
+        const otra = await procesarRutinasNoHechas({ hoy });
+        const revisadaEl = (await sql1(`SELECT to_char(rutinas_revisadas_el, 'YYYY-MM-DD') AS d FROM configuracion_sistema WHERE id = 1`)).d;
+        const avisos = (
+          await client.query(
+            `SELECT id, usuario_id, prioridad, titulo, mensaje, maquina_id, intervencion_id, repuesto_id
+             FROM notificaciones WHERE tipo_evento = 'RUTINAS_NO_HECHAS' AND id > $1 ORDER BY id`,
+            [antes]
+          )
+        ).rows.map((x) => ({ ...x, id: Number(x.id), usuario_id: Number(x.usuario_id) }));
+        const envios = Number(
+          (await sql1('SELECT count(*)::int AS n FROM notificacion_envios WHERE notificacion_id = ANY($1)', [avisos.map((x) => x.id)])).n
+        );
+        return { resultado, otra, revisadaEl, avisos, envios, de: (u: number) => avisos.filter((x) => x.usuario_id === u) };
+      } finally {
+        // Los avisos de la prueba (también los de usuarios de la rama con alcance a todas) y la columna
+        await client.query(
+          `DELETE FROM notificacion_envios WHERE notificacion_id IN (
+             SELECT id FROM notificaciones WHERE tipo_evento = 'RUTINAS_NO_HECHAS' AND id > $1)`,
+          [antes]
+        );
+        await client.query(`DELETE FROM notificaciones WHERE tipo_evento = 'RUTINAS_NO_HECHAS' AND id > $1`, [antes]);
+        await client.query('UPDATE configuracion_sistema SET rutinas_revisadas_el = $1::date WHERE id = 1', [original]);
+      }
+    };
+    const vigenteDesde = (id: number, desde = VIGENTE) =>
+      client.query('UPDATE rutinas SET vigente_desde = $2::date WHERE id = $1', [id, desde]);
+    const etiqueta = async (maquinaId: number) => {
+      const m = await sql1('SELECT codigo, nombre FROM maquinas WHERE id = $1', [maquinaId]);
+      return `${m.codigo} · ${m.nombre}`;
+    };
+
+    let mAviso = 0;
+    let diaria: any = null;
+    let sabados: any = null;
+    await t.test('RT-15: Aviso de rutinas: una diaria sin marca ayer avisa al responsable y al operario del sector', async () => {
+      mAviso = await crearMaquina(s1);
+      diaria = await rutina(mAviso, 'DIARIA');
+      await vigenteDesde(diaria.id);
+      // Lo que no cuenta: una dada de baja antes de ayer y una de una máquina inactiva
+      const baja = await rutina(mAviso, 'DIARIA');
+      await client.query(
+        `UPDATE rutinas SET vigente_desde = $2::date, activa = FALSE, baja_en = '2025-06-05' WHERE id = $1`,
+        [baja.id, VIGENTE]
+      );
+      const mInactiva = await crearMaquina(s1);
+      const deInactiva = await rutina(mInactiva, 'DIARIA');
+      await vigenteDesde(deInactiva.id);
+      await client.query('UPDATE maquinas SET activo = FALSE WHERE id = $1', [mInactiva]);
+
+      // Miércoles 11/6: revisa el martes 10/6
+      const r = await revisar('2025-06-11', '2025-06-10');
+      assert.deepStrictEqual(r.resultado, { revisado: true, dias: ['2025-06-10'], avisos: r.resultado.avisos });
+      const esperado = {
+        prioridad: 'NORMAL',
+        titulo: 'Tareas de rutina sin hacer',
+        mensaje: `Ayer quedó 1 tarea sin hacer: ${await etiqueta(mAviso)}: ${diaria.descripcion}.`,
+        maquina_id: null,
+        intervencion_id: null,
+        repuesto_id: null,
+      };
+      for (const [nombre, u] of [['responsable', R], ['operario del sector', O1], ['otro operario del sector', O2]] as const) {
+        const propios = r.de(u.id);
+        assert.strictEqual(propios.length, 1, nombre);
+        const { id, usuario_id, ...resto } = propios[0];
+        assert.deepStrictEqual(resto, esperado, nombre);
+      }
+      for (const [nombre, u] of [['operario de otro sector', G], ['otro de otro sector', Rep], ['operario sin sectores', O0]] as const) {
+        assert.strictEqual(r.de(u.id).length, 0, nombre);
+      }
+      assert.strictEqual(r.envios, 0, 'Nunca encola un mail');
+      assert.strictEqual(r.revisadaEl, '2025-06-11');
+    });
+
+    await t.test('RT-16: Aviso de rutinas: con la marca no hay aviso, y sin tareas no recibe nada', async () => {
+      // Jueves 12/6: revisa el miércoles 11/6, que está marcado
+      await registrar(diaria.id, '2025-06-11', O1.id);
+      const r = await revisar('2025-06-12', '2025-06-11');
+      assert.deepStrictEqual(r.resultado, { revisado: true, dias: ['2025-06-11'], avisos: 0 });
+      assert.deepStrictEqual(r.avisos, [], 'Nadie recibe nada');
+    });
+
+    await t.test('RT-17: Aviso de rutinas: el sábado sin incluye_sabado y el domingo no cuentan', async () => {
+      sabados = await rutina(mAviso, 'DIARIA', { incluye_sabado: true });
+      await vigenteDesde(sabados.id);
+
+      // Domingo 15/6: revisa el sábado 14/6; solo la que incluye el sábado
+      const sab = await revisar('2025-06-15', '2025-06-14');
+      assert.deepStrictEqual(sab.resultado.dias, ['2025-06-14']);
+      assert.deepStrictEqual(
+        sab.de(R.id).map((x) => x.mensaje),
+        [`Ayer quedó 1 tarea sin hacer: ${await etiqueta(mAviso)}: ${sabados.descripcion}.`]
+      );
+
+      // Lunes 16/6: revisa el domingo 15/6; ninguna diaria
+      const dom = await revisar('2025-06-16', '2025-06-15');
+      assert.deepStrictEqual(dom.resultado, { revisado: true, dias: ['2025-06-15'], avisos: 0 });
+    });
+
+    await t.test('RT-18: Aviso de rutinas: el lunes, la semanal sin marca de la semana anterior', async () => {
+      const semanal = await rutina(mAviso, 'SEMANAL');
+      await vigenteDesde(semanal.id);
+      await registrar(semanal.id, '2025-06-09', O1.id); // la semana del 9/6, hecha
+
+      // Lunes 23/6: revisa el domingo 22/6; la semanal de la semana del 16/6 no tiene marca
+      const r = await revisar('2025-06-23', '2025-06-22');
+      assert.deepStrictEqual(r.resultado.dias, ['2025-06-22']);
+      assert.deepStrictEqual(
+        r.de(O1.id).map((x) => x.mensaje),
+        [`Ayer quedó 1 tarea sin hacer: ${await etiqueta(mAviso)}: ${semanal.descripcion}.`]
+      );
+      assert.strictEqual(r.envios, 0);
+    });
+
+    await t.test('RT-19: Aviso de rutinas: una vez por día, los días pendientes hasta 7, y la primera vez solo ayer', async () => {
+      const maquina = await etiqueta(mAviso);
+
+      // Con la columna 3 días atrás (lunes 23/6) y hoy jueves 26/6: revisa el 23, el 24 y el 25.
+      // Las dos diarias, sin marca esos tres días: 6 tareas, en un solo aviso por usuario
+      const r = await revisar('2025-06-26', '2025-06-23');
+      assert.deepStrictEqual(r.resultado.dias, ['2025-06-23', '2025-06-24', '2025-06-25']);
+      assert.deepStrictEqual(r.otra, { revisado: false }, 'La segunda vez el mismo día no revisa');
+      assert.strictEqual(r.de(R.id).length, 1, 'Un solo aviso por usuario, aunque corra dos veces');
+      const [primera, segunda] = [diaria, sabados]
+        .map((x) => x.descripcion)
+        .sort((a: string, b: string) => a.localeCompare(b));
+      assert.strictEqual(
+        r.de(R.id)[0].mensaje,
+        `Del 23/06 al 25/06 quedaron 6 tareas sin hacer: ${maquina}: ${primera} (23/06); ${maquina}: ${primera} (24/06); ` +
+          `${maquina}: ${primera} (25/06); ${maquina}: ${segunda} (23/06); ${maquina}: ${segunda} (24/06) y 1 más.`
+      );
+      assert.strictEqual(r.envios, 0);
+
+      // Parado más de una semana: como mucho 7 días
+      const largo = await revisar('2025-06-26', '2025-06-10');
+      assert.deepStrictEqual(largo.resultado.dias, [
+        '2025-06-19', '2025-06-20', '2025-06-21', '2025-06-22', '2025-06-23', '2025-06-24', '2025-06-25',
+      ]);
+
+      // La primera vez (columna vacía), solo ayer
+      const primeraVez = await revisar('2025-06-26', null);
+      assert.deepStrictEqual(primeraVez.resultado.dias, ['2025-06-25']);
+      assert.strictEqual(primeraVez.revisadaEl, '2025-06-26');
+
+      // Ya revisado hoy, o la columna en el futuro: no revisa ni avisa
+      const yaHecho = await revisar('2025-06-26', '2025-06-26');
+      assert.deepStrictEqual([yaHecho.resultado, yaHecho.avisos], [{ revisado: false }, []]);
     });
   } finally {
     client = await clienteSano(client);

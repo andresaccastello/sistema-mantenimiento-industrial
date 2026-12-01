@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS notificacion_reglas (
 );
 
 -- Los tipos de aviso, con DROP/ADD para que una base existente tome los nuevos
--- (PV5: PREVENTIVO_VENCIMIENTO; LE1: LECTURA_ATRASADA; AV1: PARADA_CRITICA y STOCK_BAJO)
+-- (PV5: PREVENTIVO_VENCIMIENTO; LE1: LECTURA_ATRASADA; AV1: PARADA_CRITICA y STOCK_BAJO;
+-- AJ1: RUTINAS_NO_HECHAS, que agrega la 031 y se repite acá para que reaplicar la 015 no lo saque)
 ALTER TABLE notificacion_reglas
     DROP CONSTRAINT IF EXISTS ck_notificacion_reglas_tipo_evento;
 
@@ -67,7 +68,8 @@ ALTER TABLE notificacion_reglas
         'PREVENTIVO_VENCIMIENTO',
         'LECTURA_ATRASADA',
         'PARADA_CRITICA',
-        'STOCK_BAJO'
+        'STOCK_BAJO',
+        'RUTINAS_NO_HECHAS'
     ));
 
 -- Valores iniciales para notificacion_reglas (24 filas, no sobrescribe cambios posteriores)

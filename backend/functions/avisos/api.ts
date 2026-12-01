@@ -4,6 +4,7 @@ import { jwtVerify, dbVerify, requirePermission } from '../middleware.ts';
 import { estadoEmail, obtenerTransporteEmail, sanitizarError } from './transporteEmail.ts';
 import { procesarEnvios } from './procesarEnvios.ts';
 import { procesarVencimientos, ResultadoVencimientos } from '../preventivos/vencimientos.ts';
+import { procesarRutinasNoHechas } from '../rutinas/avisos.ts';
 import { REGLAS_EVENTOS_NOTIFICACION } from '../intervenciones/notificaciones.ts';
 import { parseEnteroTexto } from '../validations.ts';
 
@@ -36,6 +37,14 @@ avisosTriggerApp.post('/procesar', async (c) => {
   } catch (err) {
     console.error('Error al procesar los vencimientos:', err);
     vencimientos = { error: 'No se pudieron procesar los vencimientos' };
+  }
+
+  // AJ1, 2 (D-041): las tareas de rutina sin hacer, una vez por día y solo por la campanita.
+  // Si fallan, los envíos se procesan igual; la respuesta no cambia de forma.
+  try {
+    await procesarRutinasNoHechas();
+  } catch (err) {
+    console.error('Error al revisar las tareas de rutina sin hacer:', err);
   }
 
   const envios = await procesarEnvios();

@@ -94,11 +94,14 @@ test('Etapa PV5 — Generación automática y avisos de vencimiento (PA-01 a PA-
        (SELECT COALESCE(max(id), 0) FROM avisos_vencimiento)::bigint AS aviso,
        (SELECT COALESCE(max(id), 0) FROM notificaciones)::bigint AS notificacion,
        (SELECT to_char(vencimientos_revisados_el, 'YYYY-MM-DD') FROM configuracion_sistema WHERE id = 1) AS revisados_el,
+       (SELECT to_char(rutinas_revisadas_el, 'YYYY-MM-DD') FROM configuracion_sistema WHERE id = 1) AS rutinas_revisadas_el,
        NOW() AS ahora`
   )).rows[0];
   const ultimoAviso = Number(inicio.aviso);
   const ultimaNotificacion = Number(inicio.notificacion);
   const revisadosEl: string | null = inicio.revisados_el;
+  // AJ1 (D-041): /api/avisos/procesar también revisa las rutinas; la columna vuelve a como estaba
+  const rutinasRevisadasEl: string | null = inicio.rutinas_revisadas_el;
   // L1, 1.6: procesarVencimientos también avisa lecturas atrasadas de toda la base
   const inicioEn: Date = inicio.ahora;
 
@@ -737,6 +740,7 @@ test('Etapa PV5 — Generación automática y avisos de vencimiento (PA-01 a PA-
     // Limpieza: lo que creó esta prueba, y los avisos de vencimiento de esta corrida
     try {
       await client.query('UPDATE configuracion_sistema SET vencimientos_revisados_el = $1::date WHERE id = 1', [revisadosEl]);
+      await client.query('UPDATE configuracion_sistema SET rutinas_revisadas_el = $1::date WHERE id = 1', [rutinasRevisadasEl]);
       await client.query('DROP TRIGGER IF EXISTS trg_test_pa07 ON avisos_vencimiento');
       await client.query('DROP FUNCTION IF EXISTS trg_fn_test_pa07()');
       await client.query('DROP TRIGGER IF EXISTS trg_test_pa10 ON configuracion_sistema');
@@ -744,7 +748,8 @@ test('Etapa PV5 — Generación automática y avisos de vencimiento (PA-01 a PA-
 
       const maquinas = createdMaquinaIds;
       // L1, 1.6: también los avisos de lecturas atrasadas de esta corrida
-      const tipos = ['PREVENTIVO_VENCIMIENTO', 'LECTURA_ATRASADA'];
+      // AJ1 (D-041): y los de tareas de rutina sin hacer que haya generado el procesamiento de PA-10
+      const tipos = ['PREVENTIVO_VENCIMIENTO', 'LECTURA_ATRASADA', 'RUTINAS_NO_HECHAS'];
 
       await client.query('DELETE FROM avisos_vencimiento WHERE id > $1', [ultimoAviso]);
       await client.query(
