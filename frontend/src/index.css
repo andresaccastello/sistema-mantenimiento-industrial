@@ -11,6 +11,14 @@ body {
   min-height: 100vh;
 }
 
+/* Ventanas a pantalla completa (fullScreen, en el celular): el contenido mide lo mismo que el marco
+   fijo de la ventana y se desplaza adentro. Mantine le da 100dvh, y un navegador que no entiende dvh
+   la deja sin límite de alto: no se desplaza y el final del formulario queda fuera de la pantalla. */
+.mantine-Modal-content[data-full-screen] {
+  height: 100%;
+  max-height: 100%;
+}
+
 .botones-formulario-reporte {
   display: flex;
   flex-direction: column;
