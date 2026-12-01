@@ -136,8 +136,9 @@ reportesApp.get('/inactividad', requirePermission('REPORTES_CONSULTAR'), async (
     );
     const maquinaId = leerMaquinaId(c);
 
-    // Filtros de sector y alcance
-    const conditions: string[] = ['m.activo = TRUE'];
+    // Filtros de sector y alcance. Las máquinas activas; con una máquina elegida, esa aunque
+    // esté inactiva (AJ1, 6)
+    const conditions: string[] = maquinaId === null ? ['m.activo = TRUE'] : [];
     const params: any[] = [desde, hasta];
     let paramIndex = 3;
 

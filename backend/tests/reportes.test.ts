@@ -868,6 +868,44 @@ test('Etapa RP1 — Reportes de una máquina (RP-08 a RP-12)', async (t) => {
         assert.deepStrictEqual(r.body.por_maquina, [], nombre);
       }
     });
+
+    await t.test('RP-13: Una máquina inactiva elegida cuenta en /indicadores y /inactividad; sin maquina_id, no (AJ1, 6)', async () => {
+      // Una tercera máquina del mismo sector, con una correctiva y 45 minutos de detención, y dada de baja
+      const mi = await maquina('Agujereadora RPM', 'AGU', sectorId);
+      const ii = await intervencion(mi, 'CORRECTIVO', '2025-06-07 08:00:00Z', '2025-06-07 09:00:00Z', '2025-06-07 10:00:00Z');
+      await client.query(
+        `INSERT INTO intervencion_periodos_detencion (intervencion_id, maquina_id, desde, hasta, abierto_por_usuario_id, confirmado_por_usuario_id)
+         VALUES ($1, $2, '2025-06-07 09:00:00Z', '2025-06-07 09:45:00Z', $3, $3)`,
+        [ii, mi, admin.id]
+      );
+      await client.query('UPDATE maquinas SET activo = FALSE WHERE id = $1', [mi]);
+
+      const ind = await getJson('indicadores', { maquina_id: mi }, admin.token);
+      assert.strictEqual(ind.status, 200);
+      assert.deepStrictEqual(
+        [ind.body.maquinas, ind.body.minutos_periodo, ind.body.inactividad_minutos, ind.body.fallas, ind.body.correctivas_finalizadas],
+        [1, 14400, 45, 1, 1]
+      );
+      const indSector = await getJson('indicadores', { sector_id: sectorId }, admin.token);
+      assert.deepStrictEqual(
+        [indSector.body.maquinas, indSector.body.inactividad_minutos, indSector.body.fallas],
+        [2, 180, 1],
+        'Sin maquina_id, como antes: solo las dos activas'
+      );
+
+      const ina = await getJson('inactividad', { maquina_id: mi }, admin.token);
+      assert.deepStrictEqual(ina.body.map((f: any) => [f.maquina.id, f.inactividad_minutos]), [[mi, 45]]);
+      const inaSector = await getJson('inactividad', { sector_id: sectorId }, admin.token);
+      assert.deepStrictEqual(
+        inaSector.body.map((f: any) => f.maquina.id),
+        [m1, m2],
+        'Sin maquina_id, la inactiva no aparece'
+      );
+
+      // Con alcance a otro sector, sigue vacío
+      const fuera = await getJson('indicadores', { maquina_id: mi }, deOtroSector.token);
+      assert.strictEqual(fuera.body.maquinas, 0);
+    });
   } finally {
     client = await clienteSano(client);
     if (createdIntervencionIds.length > 0) {

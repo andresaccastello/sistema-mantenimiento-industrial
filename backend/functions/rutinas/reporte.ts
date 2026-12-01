@@ -56,7 +56,9 @@ export async function reporteRutinas(c: Context) {
     }
 
     const params: unknown[] = [desde, hasta];
-    const cond = ['m.activo', 'r.vigente_desde <= $2::date', '(r.baja_en IS NULL OR r.baja_en >= $1::date)'];
+    // Las máquinas activas; con una máquina elegida, esa aunque esté inactiva (AJ1, 6)
+    const cond = ['r.vigente_desde <= $2::date', '(r.baja_en IS NULL OR r.baja_en >= $1::date)'];
+    if (maquinaId === null) cond.unshift('m.activo');
     if (scope !== 'TODAS') {
       params.push(usuario.sectores);
       cond.push(`m.sector_id = ANY($${params.length}::bigint[])`);

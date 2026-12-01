@@ -789,6 +789,32 @@ test('Etapa RT1 — Tareas de rutina (RT-01 a RT-13)', async (t) => {
       const yaHecho = await revisar('2025-06-26', '2025-06-26');
       assert.deepStrictEqual([yaHecho.resultado, yaHecho.avisos], [{ revisado: false }, []]);
     });
+
+    // =========================================================================
+    await t.test('RT-20: Una máquina inactiva elegida cuenta en el reporte; sin maquina_id, no (AJ1, 6)', async () => {
+      const mi = await crearMaquina(s1);
+      const r = await rutina(mi, 'DIARIA');
+      await client.query(`UPDATE rutinas SET vigente_desde = hoy_instalacion() - 10 WHERE id = $1`, [r.id]);
+      const ayer = await diaHoy(-1);
+      if ((await sql1(`SELECT rutina_corresponde('DIARIA', FALSE, $1::date) AS x`, [ayer])).x) {
+        await registrar(r.id, ayer, O1.id);
+      }
+      await client.query('UPDATE maquinas SET activo = FALSE WHERE id = $1', [mi]);
+
+      const una = await reporte(`maquina_id=${mi}`);
+      assert.strictEqual(una.status, 200, JSON.stringify(una.cuerpo));
+      assert.deepStrictEqual(una.cuerpo.rutinas.map((x: any) => [x.id, x.maquina.id]), [[r.id, mi]]);
+      assert.ok(una.cuerpo.rutinas[0].periodos.length > 0, 'Con sus períodos en el intervalo');
+      assert.ok(una.cuerpo.resumen.esperadas > 0);
+
+      const sector = await reporte(`sector_id=${s1}`);
+      assert.strictEqual(sector.status, 200);
+      assert.ok(!sector.cuerpo.rutinas.some((x: any) => x.maquina.id === mi), 'Sin maquina_id, la inactiva no aparece');
+
+      // Con alcance a otro sector, sigue vacío
+      const fuera = await reporte(`maquina_id=${mi}`, Rep.token);
+      assert.deepStrictEqual(fuera.cuerpo.rutinas, []);
+    });
   } finally {
     client = await clienteSano(client);
     try {

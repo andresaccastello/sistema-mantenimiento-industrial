@@ -93,18 +93,22 @@ function filtrosMaquina(
 // Indicadores
 // -------------------------------------------------------------
 
-/** Las máquinas activas de la selección, que son las que cuentan en /indicadores. */
+/**
+ * Las máquinas de la selección que cuentan en /indicadores: las activas. Con una máquina elegida
+ * (AJ1, 6), esa máquina aunque esté inactiva.
+ */
 export async function maquinasDeIndicadores(
   db: Db,
   alcance: AlcanceReporte,
   seleccion: Seleccion
 ): Promise<number[]> {
   const { condiciones, params } = filtrosMaquina(alcance, seleccion, 1);
+  const soloActivas = seleccion.maquinaId === null ? ['m.activo = TRUE'] : [];
   const res = await db.query(
     `SELECT m.id
      FROM maquinas m
      JOIN sectores s ON s.id = m.sector_id
-     WHERE ${['m.activo = TRUE', ...condiciones].join(' AND ')}`,
+     WHERE ${['TRUE', ...soloActivas, ...condiciones].join(' AND ')}`,
     params
   );
   return res.rows.map((r: any) => Number(r.id));

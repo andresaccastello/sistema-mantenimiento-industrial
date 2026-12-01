@@ -523,6 +523,28 @@ test('Etapa GR1 — Evolución por período en reportes (EV-01 a EV-08)', async 
         }
       }
     });
+
+    await t.test('EV-10: Una máquina inactiva elegida cuenta en la evolución; sin maquina_id, no (AJ1, 6)', async () => {
+      // Una máquina del sector dada de baja, con una falla y 90 minutos de detención en agosto
+      const mi = await maquina('Agujereadora EV', sectorId);
+      const fi = await intervencion(mi, CORRECTIVO, 'FINALIZADA', '2025-08-20 10:00', '2025-08-20 12:00');
+      await detencion(fi, mi, '2025-08-20 10:00', '2025-08-20 11:30');
+      await client.query('UPDATE maquinas SET activo = FALSE WHERE id = $1', [mi]);
+
+      const mes = { ...base, agrupar: 'mes' };
+      const una = await getJson(`/api/reportes/evolucion?${consulta({ ...mes, maquina_id: String(mi) })}`, admin.token);
+      assert.strictEqual(una.status, 200, JSON.stringify(una.body));
+      const p: Periodo[] = una.body.periodos;
+      assert.deepStrictEqual(p.map((x) => x.inactividad_minutos), [90, 0, 0]);
+      assert.deepStrictEqual(p.map((x) => x.fallas), [1, 0, 0]);
+      assert.deepStrictEqual(p.map((x) => x.correctivas_finalizadas), [1, 0, 0]);
+      assert.strictEqual(p[0].disponibilidad, Number((1 - 90 / (31 * 24 * 60)).toFixed(4)), 'Una máquina, en el período pedido');
+
+      // Sin maquina_id, como en EV-05: solo las dos activas
+      const sector = await getJson(`/api/reportes/evolucion?${consulta(mes)}`, admin.token);
+      assert.deepStrictEqual((sector.body.periodos as Periodo[]).map((x) => x.inactividad_minutos), [120, 180, 1]);
+      assert.deepStrictEqual((sector.body.periodos as Periodo[]).map((x) => x.fallas), [1, 2, 0]);
+    });
   } finally {
     client = await clienteSano(client);
     if (createdIntervencionIds.length > 0) {
