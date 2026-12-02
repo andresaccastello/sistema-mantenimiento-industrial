@@ -35,10 +35,12 @@ export function Notificaciones() {
   const queryClient = useQueryClient();
   // AV1, 5: el stock bajo lleva al repuesto solo con REPUESTOS_GESTIONAR
   const { tienePermiso } = useAuth();
-  // AJ1 (D-041): las rutinas sin hacer llevan a Reportes → Rutinas solo con REPORTES_CONSULTAR
+  // AJ1 (D-041): las rutinas sin hacer llevan a Reportes → Rutinas con REPORTES_CONSULTAR y,
+  // sin él, a Tareas de hoy con RUTINAS_REALIZAR (P2, 3)
   const opcionesDestino = {
     gestionaRepuestos: tienePermiso('REPUESTOS_GESTIONAR'),
     consultaReportes: tienePermiso('REPORTES_CONSULTAR'),
+    realizaRutinas: tienePermiso('RUTINAS_REALIZAR'),
   };
 
   const cargarNotificaciones = useCallback(

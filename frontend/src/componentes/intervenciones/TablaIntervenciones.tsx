@@ -5,6 +5,7 @@ import { tiempoLista } from '../../lib/intervenciones';
 import { etiquetaMaquina } from '../../lib/maquinas';
 import { nombreCompleto } from '../../lib/personas';
 import { formatFechaHora, formatHace } from '../../lib/formato';
+import { colorTipoIntervencion } from '../../lib/tipoIntervencion';
 import { EstadoBadge } from '../EstadoBadge';
 
 interface Props {
@@ -61,7 +62,7 @@ export function TablaIntervenciones({ items, volverA, onFilaClick }: Props) {
                   </Text>
                   <Group gap={6} wrap="nowrap">
                     {item.tipo === 'PREVENTIVO' && (
-                      <Badge color="teal" variant="light" size="xs" style={{ flexShrink: 0 }}>
+                      <Badge color={colorTipoIntervencion(item.tipo)} variant="light" size="xs" style={{ flexShrink: 0 }}>
                         Preventivo
                       </Badge>
                     )}

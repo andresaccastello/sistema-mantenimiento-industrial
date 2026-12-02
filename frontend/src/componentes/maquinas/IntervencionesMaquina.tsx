@@ -3,6 +3,7 @@ import { Badge, Divider, Group, Paper, Skeleton, Stack, Table, Text, Title } fro
 import type { IntervencionLista } from '../../api/tipos';
 import { formatHace } from '../../lib/formato';
 import { nombreCompleto } from '../../lib/personas';
+import { colorTipoIntervencion } from '../../lib/tipoIntervencion';
 import { EstadoBadge } from '../EstadoBadge';
 import { BotonExportar } from '../intervenciones/BotonExportar';
 
@@ -65,7 +66,7 @@ export function IntervencionesMaquina({ maquinaId, cargando, intervenciones, tot
                       </Table.Td>
                       <Table.Td>
                         <Group gap={6} wrap="nowrap">
-                          {item.tipo === 'PREVENTIVO' && <Badge color="teal" variant="light" size="xs" style={{ flexShrink: 0 }}>Preventivo</Badge>}
+                          {item.tipo === 'PREVENTIVO' && <Badge color={colorTipoIntervencion(item.tipo)} variant="light" size="xs" style={{ flexShrink: 0 }}>Preventivo</Badge>}
                           <Text size="sm" lineClamp={1} maw={260}>
                             {item.descripcion}
                           </Text>

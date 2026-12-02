@@ -29,6 +29,7 @@ import {
 
 import { useAuth } from '../auth/AuthContext';
 import { formatFechaHora, parsearId } from '../lib/formato';
+import { colorTipoIntervencion } from '../lib/tipoIntervencion';
 import { ordenarAcciones, etiquetaAccion, CodigoAccion } from '../lib/acciones';
 import { BloqueRepuestosIntervencion } from '../componentes/repuestos/BloqueRepuestosIntervencion';
 import { BloquePedidosIntervencion } from '../componentes/repuestos/BloquePedidosIntervencion';
@@ -184,7 +185,7 @@ export function DetalleIntervencion() {
           <Title order={2} c="var(--sm-titulo)">Intervención N.º {reporte.id}</Title>
           <EstadoBadge entidad="intervencion" estado={reporte.estado} size="lg" />
           {tieneDetencionAbierta && <Badge color="red" variant="filled" size="md">Máquina detenida</Badge>}
-          {esPreventivo && <Badge color="teal" variant="light" size="md">Preventivo</Badge>}
+          {esPreventivo && <Badge color={colorTipoIntervencion(reporte.tipo)} variant="light" size="md">Preventivo</Badge>}
         </Group>
         <PlanDeIntervencion plan={reporte.plan} />
 

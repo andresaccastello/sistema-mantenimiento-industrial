@@ -58,6 +58,7 @@ Tesis de Analista en Sistemas: un sistema de mantenimiento industrial **general*
   - se pueden aplicar varias veces;
   - no deshacen cambios posteriores: se reaplican en cada corrida de pruebas.
   - si una migración amplía una restricción o un `CHECK` que una migración anterior borra y recrea, la lista nueva también se suma en esa anterior. Hoy, el caso es `ck_intervencion_auditoria_evento` en la 007.
+  - La 004 vuelve a poner los alcances de ADMINISTRADOR, RESPONSABLE_MANTENIMIENTO, OPERARIO y CONSULTA cada vez que se reaplica. Una migración que cambie el alcance de uno de esos permisos tiene que sumar el mismo cambio en la 004.
   - un permiso nuevo dice, en la etapa y en la migración, qué pasa con los seis perfiles (ADMINISTRADOR, RESPONSABLE_MANTENIMIENTO, I_D, OPERARIO, CONSULTA y DIRECCION). I_D tiene lo mismo que RESPONSABLE_MANTENIMIENTO, y DIRECCION lo de CONSULTA más `NOTIFICACIONES_FALLAS_RECIBIR`, salvo las excepciones de M29-03 (D-039). Los permisos se dan con una lista explícita y `ON CONFLICT DO NOTHING`, nunca copiando los de otro perfil.
 - Los errores van con `ErrorNegocio(status, codigo, mensaje, detalles)` y `responderError`. Un error de la base nunca debería salir como 500 si se puede prever: por ejemplo, un único repetido da 409.
 - **Concurrencia:** nunca leer, decidir y escribir sin bloquear.

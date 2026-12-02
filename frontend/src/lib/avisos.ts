@@ -97,11 +97,13 @@ export function destinoAviso(
     repuesto_id?: number | null;
     creada_en?: string;
   },
-  opciones: { gestionaRepuestos?: boolean; consultaReportes?: boolean } = {}
+  opciones: { gestionaRepuestos?: boolean; consultaReportes?: boolean; realizaRutinas?: boolean } = {}
 ): string | null {
   if (n.tipo_evento === 'LECTURA_ATRASADA') return '/lecturas?solo_atrasados=true';
   if (n.tipo_evento === 'RUTINAS_NO_HECHAS') {
-    return opciones.consultaReportes && n.creada_en ? destinoAvisoRutinas(n.creada_en) : null;
+    if (opciones.consultaReportes) return n.creada_en ? destinoAvisoRutinas(n.creada_en) : null;
+    // P2, 3: sin REPORTES_CONSULTAR y con RUTINAS_REALIZAR, a Tareas de hoy
+    return opciones.realizaRutinas ? '/rutinas' : null;
   }
   if (n.tipo_evento === 'STOCK_BAJO') {
     return opciones.gestionaRepuestos && n.repuesto_id ? `/repuestos/${n.repuesto_id}` : null;

@@ -4,6 +4,7 @@ import { DatePickerInput } from '@mantine/dates';
 import type { InactividadMaquina } from '../../api/tipos';
 import { formatDuracion, formatFechaHora } from '../../lib/formato';
 import { mensajeError } from '../../lib/errores';
+import { colorTipoIntervencion } from '../../lib/tipoIntervencion';
 
 function parseYMD(str: string | null): Date | null {
   if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
@@ -152,7 +153,7 @@ export function BloqueInactividadMaquina({ rango, onCambiarRango, cargando, erro
                         <Badge
                           size="xs"
                           variant="light"
-                          color="gray"
+                          color={colorTipoIntervencion(p.tipo)}
                           styles={{ root: { textTransform: 'none' } }}
                         >
                           {p.tipo === 'PREVENTIVO'
