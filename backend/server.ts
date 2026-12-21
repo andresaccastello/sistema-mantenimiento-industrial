@@ -5,6 +5,9 @@ import { procesarVencimientos } from './functions/preventivos/vencimientos.ts';
 
 const port = 3000;
 
+/** D-042: una vez por hora, como el disparador; más seguido no dejaría suspender la base. */
+const INTERVALO_PROGRAMADO_MS = 60 * 60 * 1000;
+
 /** Lo programado: solo arranca cuando el servidor ya escucha (MQ1, 5). */
 function arrancarProgramado() {
   if (!process.env.EMAIL_TRANSPORTE) return;
@@ -16,7 +19,7 @@ function arrancarProgramado() {
       console.error('Error al procesar los vencimientos:', err);
     }
     procesarEnvios().catch((err) => console.error('Error al procesar envíos de avisos:', err));
-  }, 60000);
+  }, INTERVALO_PROGRAMADO_MS);
 }
 
 const server = serve(
