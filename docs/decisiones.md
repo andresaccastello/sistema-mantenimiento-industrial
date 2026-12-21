@@ -186,7 +186,7 @@ Lo que ya estaba asignado se conserva: una máquina o un usuario inactivos puede
 La campana sigue siendo el aviso principal. El email es una copia para quien no está mirando el sistema.
 
 - El administrador prende o apaga cada canal y decide, por tipo de aviso, si sale nunca, solo con prioridad alta o siempre.
-- Los envíos pasan por la bandeja de salida y se procesan cada minuto. No se mandan dentro del pedido que generó el aviso, para que un servidor de correo lento no demore a nadie.
+- Los envíos pasan por la bandeja de salida. Cuándo se mandan (cada minuto y nunca dentro del pedido que generó el aviso) quedó reemplazado por la D-042.
 - Cada envío se reintenta hasta 5 veces. Se descarta si el usuario no tiene email, está inactivo, el aviso tiene más de 24 horas o el canal se apagó.
 - Las contraseñas del correo van solo en variables de entorno.
 - WhatsApp queda preparado (datos de contacto y reglas) hasta tener su transporte.

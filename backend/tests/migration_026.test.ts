@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
 import { pool } from '../functions/db.ts';
 import { clienteSano } from './conexion.ts';
 
@@ -20,6 +21,34 @@ if (!testBranchId || !dbUrl.includes(testBranchId) || dbUrl.includes('ep-broad-f
   console.error(' Solo está permitida la ejecución contra rama aislada de Neon.');
   console.error('===============================================================');
   process.exit(1);
+}
+
+/**
+ * Crea, dentro de la transacción abierta, una planta, un sector, una máquina y un usuario.
+ * Todo se revierte con el ROLLBACK de la prueba.
+ */
+async function crearBase(client: pg.PoolClient) {
+  const suf = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+
+  const resPl = await client.query(
+    'INSERT INTO plantas (nombre, activo) VALUES ($1, TRUE) RETURNING id',
+    [`PL_M26_${suf}`]
+  );
+  const resS = await client.query(
+    'INSERT INTO sectores (nombre, planta_id, activo) VALUES ($1, $2, TRUE) RETURNING id',
+    [`S_M26_${suf}`, resPl.rows[0].id]
+  );
+  const resM = await client.query(
+    'INSERT INTO maquinas (codigo, nombre, sector_id, activo) VALUES ($1, $2, $3, TRUE) RETURNING id',
+    [`M26_${suf}`, `Maquina M26 ${suf}`, resS.rows[0].id]
+  );
+  const resU = await client.query(
+    `INSERT INTO usuarios (legajo, nombre, apellido, password_hash, perfil_id, activo, sesion_version)
+     VALUES ($1, 'Persona', 'M26', 'x', (SELECT id FROM perfiles WHERE nombre = 'OPERARIO'), TRUE, 1) RETURNING id`,
+    [`U_M26_${suf}`]
+  );
+
+  return { maquinaId: resM.rows[0].id, usuarioId: resU.rows[0].id };
 }
 
 test('Migración 026 — Documentos de la máquina y código SAE del proveedor (M26-01 a M26-05)', async (t) => {
@@ -91,11 +120,8 @@ test('Migración 026 — Documentos de la máquina y código SAE del proveedor (
 
     // =========================================================================
     await t.test('M26-03: Los CHECK de maquina_documentos (dentro de una transacción que se revierte)', async () => {
-      const m = await client.query('SELECT id FROM maquinas ORDER BY id LIMIT 1');
-      const u = await client.query('SELECT id FROM usuarios ORDER BY id LIMIT 1');
-      if (m.rows.length === 0 || u.rows.length === 0) assert.fail('Hace falta una máquina y un usuario en la base');
-      const maquinaId = m.rows[0].id;
-      const usuarioId = u.rows[0].id;
+      let maquinaId: string;
+      let usuarioId: string;
 
       const intentar = async (titulo: string, tipo: string, url: string) => {
         await client.query('SAVEPOINT m26');
@@ -115,6 +141,7 @@ test('Migración 026 — Documentos de la máquina y código SAE del proveedor (
 
       await client.query('BEGIN');
       try {
+        ({ maquinaId, usuarioId } = await crearBase(client));
         assert.strictEqual(await intentar('Manual', 'MANUAL', 'https://ejemplo.com/manual.pdf'), null);
         assert.strictEqual(await intentar('Plano', 'PLANO', 'HTTP://ejemplo.com/plano'), null, 'El esquema sin distinguir mayúsculas');
         assert.strictEqual(await intentar('Malo', 'MANUAL', 'javascript:alert(1)'), 'ck_maquina_documentos_url');
@@ -168,12 +195,11 @@ test('Migración 026 — Documentos de la máquina y código SAE del proveedor (
       const suf = Date.now();
       await client.query('BEGIN');
       try {
-        const m = await client.query('SELECT id FROM maquinas ORDER BY id LIMIT 1');
-        const u = await client.query('SELECT id FROM usuarios ORDER BY id LIMIT 1');
+        const { maquinaId, usuarioId } = await crearBase(client);
         const doc = await client.query(
           `INSERT INTO maquina_documentos (maquina_id, titulo, tipo, url, creado_por_usuario_id)
            VALUES ($1, 'Reaplicar', 'OTRO', 'https://ejemplo.com', $2) RETURNING id`,
-          [m.rows[0].id, u.rows[0].id]
+          [maquinaId, usuarioId]
         );
         const prov = await client.query(
           `INSERT INTO proveedores (nombre, codigo_externo) VALUES ($1, 'M26-REAP') RETURNING id`,

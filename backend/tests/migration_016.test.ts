@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
 import { pool } from '../functions/db.ts';
 import { clienteSano } from './conexion.ts';
 
@@ -20,6 +21,39 @@ if (!testBranchId || !dbUrl.includes(testBranchId) || dbUrl.includes('ep-broad-f
   console.error(' Solo está permitida la ejecución contra rama aislada de Neon.');
   console.error('===============================================================');
   process.exit(1);
+}
+
+/**
+ * Crea, dentro de la transacción abierta, una planta, un sector, una máquina, un usuario y una intervención.
+ * Todo se revierte con el ROLLBACK de la prueba.
+ */
+async function crearBase(client: pg.PoolClient) {
+  const suf = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+
+  const resPl = await client.query(
+    'INSERT INTO plantas (nombre, activo) VALUES ($1, TRUE) RETURNING id',
+    [`PL_M16_${suf}`]
+  );
+  const resS = await client.query(
+    'INSERT INTO sectores (nombre, planta_id, activo) VALUES ($1, $2, TRUE) RETURNING id',
+    [`S_M16_${suf}`, resPl.rows[0].id]
+  );
+  const resM = await client.query(
+    'INSERT INTO maquinas (codigo, nombre, sector_id, activo) VALUES ($1, $2, $3, TRUE) RETURNING id',
+    [`M16_${suf}`, `Maquina M16 ${suf}`, resS.rows[0].id]
+  );
+  const resU = await client.query(
+    `INSERT INTO usuarios (legajo, nombre, apellido, password_hash, perfil_id, activo, sesion_version)
+     VALUES ($1, 'Persona', 'M16', 'x', (SELECT id FROM perfiles WHERE nombre = 'OPERARIO'), TRUE, 1) RETURNING id`,
+    [`U_M16_${suf}`]
+  );
+  const resI = await client.query(
+    `INSERT INTO intervenciones (maquina_id, tipo_intervencion_id, creado_por_usuario_id, descripcion)
+     VALUES ($1, (SELECT id FROM tipos_intervencion ORDER BY id LIMIT 1), $2, 'Prueba M16') RETURNING id`,
+    [resM.rows[0].id, resU.rows[0].id]
+  );
+
+  return { userId: resU.rows[0].id, intId: resI.rows[0].id };
 }
 
 test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) => {
@@ -288,13 +322,9 @@ test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) =
 
     // M16-05: intervencion_repuestos
     await t.test('M16-05: Restricciones de intervencion_repuestos', async () => {
-      const resUser = await client.query('SELECT id FROM usuarios WHERE activo = TRUE LIMIT 1');
-      const userId = resUser.rows[0].id;
-      const resInt = await client.query('SELECT id FROM intervenciones LIMIT 1');
-      const intId = resInt.rows[0].id;
-
       await client.query('BEGIN');
       try {
+        const { userId, intId } = await crearBase(client);
         const repRes = await client.query(
           "INSERT INTO repuestos (nombre, lleva_stock, cantidad_disponible) VALUES ('R Para Intervencion', TRUE, 10) RETURNING id"
         );
@@ -324,14 +354,10 @@ test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) =
 
     // M16-06: pedidos_repuesto
     await t.test('M16-06: Restricciones de pedidos_repuesto', async () => {
-      const resUser = await client.query('SELECT id FROM usuarios WHERE activo = TRUE LIMIT 1');
-      const userId = resUser.rows[0].id;
-      const resInt = await client.query('SELECT id FROM intervenciones LIMIT 1');
-      const intId = resInt.rows[0].id;
-
       // sin repuesto y sin descripción se rechaza
       await client.query('BEGIN');
       try {
+        const { userId, intId } = await crearBase(client);
         await assert.rejects(
           client.query(
             `INSERT INTO pedidos_repuesto (intervencion_id, cantidad, creado_por_usuario_id)
@@ -347,6 +373,7 @@ test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) =
       // PEDIDO sin pedido_en se rechaza
       await client.query('BEGIN');
       try {
+        const { userId, intId } = await crearBase(client);
         const repRes = await client.query(
           "INSERT INTO repuestos (nombre) VALUES ('R Para Pedidos') RETURNING id"
         );
@@ -367,6 +394,7 @@ test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) =
       // CANCELADO sin motivo se rechaza
       await client.query('BEGIN');
       try {
+        const { userId, intId } = await crearBase(client);
         const repRes = await client.query(
           "INSERT INTO repuestos (nombre) VALUES ('R Para Pedidos') RETURNING id"
         );
@@ -387,6 +415,7 @@ test('Migración 016 — Repuestos, stock y pedidos: base de datos', async (t) =
       // esperado_para anterior a pedido_en se rechaza
       await client.query('BEGIN');
       try {
+        const { userId, intId } = await crearBase(client);
         const repRes = await client.query(
           "INSERT INTO repuestos (nombre) VALUES ('R Para Pedidos') RETURNING id"
         );

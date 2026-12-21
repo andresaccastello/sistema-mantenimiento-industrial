@@ -72,6 +72,9 @@ test('Etapa R1 — Repuestos, proveedores y stock (RE-01 a RE-09)', async (t) =>
   const createdProveedorIds: number[] = [];
   const createdRepuestoIds: number[] = [];
   const createdIntervencionIds: number[] = [];
+  const createdPlantaIds: number[] = [];
+  const createdSectorIds: number[] = [];
+  const createdMaquinaIds: number[] = [];
 
   try {
     const suf = Date.now();
@@ -942,9 +945,22 @@ test('Etapa R1 — Repuestos, proveedores y stock (RE-01 a RE-09)', async (t) =>
     // RE-11: Concurrencia
     // =========================================================================
     await t.test('RE-11: Casos de concurrencia (10 intentos de cada caso)', async () => {
-      const maqRes = await client.query('SELECT id FROM maquinas WHERE activo = TRUE LIMIT 1');
-      assert.ok(maqRes.rows.length > 0, 'Debe haber al menos una máquina');
+      const plantaRes = await client.query(
+        'INSERT INTO plantas (nombre, activo) VALUES ($1, TRUE) RETURNING id',
+        [`PL_RE11_${suf}`]
+      );
+      createdPlantaIds.push(plantaRes.rows[0].id);
+      const sectorRes = await client.query(
+        'INSERT INTO sectores (nombre, planta_id, activo) VALUES ($1, $2, TRUE) RETURNING id',
+        [`S_RE11_${suf}`, plantaRes.rows[0].id]
+      );
+      createdSectorIds.push(sectorRes.rows[0].id);
+      const maqRes = await client.query(
+        'INSERT INTO maquinas (codigo, nombre, sector_id, activo) VALUES ($1, $2, $3, TRUE) RETURNING id',
+        [`RE11_${suf}`, `Maquina RE-11 ${suf}`, sectorRes.rows[0].id]
+      );
       const maquinaId = maqRes.rows[0].id;
+      createdMaquinaIds.push(maquinaId);
 
       const tipoRes = await client.query('SELECT id FROM tipos_intervencion WHERE activo = TRUE LIMIT 1');
       const tipoId = tipoRes.rows[0]?.id || 1;
@@ -1091,6 +1107,10 @@ test('Etapa R1 — Repuestos, proveedores y stock (RE-01 a RE-09)', async (t) =>
         await client.query('DELETE FROM pedidos_repuesto WHERE intervencion_id = ANY($1)', [createdIntervencionIds]);
         await client.query('DELETE FROM intervenciones WHERE id = ANY($1)', [createdIntervencionIds]);
       }
+      // RE-11: su máquina, su sector y su planta
+      await client.query('DELETE FROM maquinas WHERE id = ANY($1)', [createdMaquinaIds]);
+      await client.query('DELETE FROM sectores WHERE id = ANY($1)', [createdSectorIds]);
+      await client.query('DELETE FROM plantas WHERE id = ANY($1)', [createdPlantaIds]);
       if (createdRepuestoIds.length > 0) {
         // MQ1 (con OK): el alta con el stock inicial en el mínimo avisa; se borran los avisos de estos repuestos
         await client.query('DELETE FROM notificacion_envios WHERE notificacion_id IN (SELECT id FROM notificaciones WHERE repuesto_id = ANY($1))', [createdRepuestoIds]);
