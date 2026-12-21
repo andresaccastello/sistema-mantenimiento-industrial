@@ -495,20 +495,16 @@ test('Etapa N1a — Avisos por email configurables', async (t) => {
       const envioId = Number(resEnv.rows[0].id);
       createdEnvioIds.push(envioId);
 
-      // Procesar solo este envío
-      const resProc = await procesarEnvios({ ids: [envioId] });
-      assert.strictEqual(resProc.enviados, 1);
-
-      // Verificar en BD
+      // CP1 (D-042): ya salió con el pedido, sin llamar a procesarEnvios. Verificar en BD
       const resCheck = await client.query('SELECT estado, destino, enviado_en FROM notificacion_envios WHERE id = $1', [envioId]);
       assert.strictEqual(resCheck.rows[0].estado, 'ENVIADO');
       assert.strictEqual(resCheck.rows[0].destino, adminUser.email);
       assert.ok(resCheck.rows[0].enviado_en);
 
       // Verificar mensaje simulado
-      const msgs = mensajesSimulados();
+      // (el pedido manda los de todos sus destinatarios: se mira el de este administrador)
+      const msgs = mensajesSimulados().filter((m) => m.para === adminUser.email);
       assert.strictEqual(msgs.length, 1);
-      assert.strictEqual(msgs[0].para, adminUser.email);
       assert.ok(msgs[0].asunto.startsWith('[Urgente]'), 'Asunto debe tener prefijo [Urgente]');
       assert.ok(msgs[0].texto.includes(`https://mantenimiento.empresa.test/intervenciones/${intId}`), 'Debe incluir enlace');
       assert.ok(msgs[0].texto.includes('— '), 'Debe incluir firma');

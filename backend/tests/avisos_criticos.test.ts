@@ -305,19 +305,30 @@ test('Etapa AV1 — Avisos de parada crítica y de stock bajo (AC-01 a AC-13)', 
     // =========================================================================
     await t.test('AC-06: El mail se encola según la regla del tipo', async () => {
       await client.query(`UPDATE notificacion_canales SET activo = TRUE WHERE canal = 'EMAIL'`);
-      const envios = async (id: number) =>
-        (await client.query(
-          `SELECT count(*)::int AS envios,
-                  (SELECT count(*)::int FROM notificaciones WHERE tipo_evento = 'PARADA_CRITICA' AND intervencion_id = $1) AS avisos
+      // CP1 (D-042): el envío se procesa con el pedido. Los usuarios de la prueba no tienen email
+      // (DESCARTADO); un destinatario de la base con email, como el administrador, queda ENVIADO
+      const envios = async (id: number) => {
+        const filas = (await client.query(
+          `SELECT n.usuario_id, e.estado, e.ultimo_error, COALESCE(trim(u.email), '') <> '' AS con_email
            FROM notificacion_envios e JOIN notificaciones n ON n.id = e.notificacion_id
-           WHERE n.tipo_evento = 'PARADA_CRITICA' AND n.intervencion_id = $1 AND e.canal = 'EMAIL' AND e.estado = 'PENDIENTE'`,
+           JOIN usuarios u ON u.id = n.usuario_id
+           WHERE n.tipo_evento = 'PARADA_CRITICA' AND n.intervencion_id = $1 AND e.canal = 'EMAIL'`,
           [id]
-        )).rows[0];
+        )).rows;
+        return { filas, envios: filas.length, avisos: (await paradas(id)).length };
+      };
 
       await client.query(`UPDATE notificacion_reglas SET modo = 'SIEMPRE' WHERE tipo_evento = 'PARADA_CRITICA' AND canal = 'EMAIL'`);
       const conMail = await envios(await reportar(await crearMaquina(), true));
       assert.ok(conMail.avisos > 0);
       assert.strictEqual(conMail.envios, conMail.avisos, 'Un envío por aviso');
+      const propios = conMail.filas.filter((e) => createdUsuarioIds.includes(Number(e.usuario_id)));
+      assert.ok(propios.length > 0);
+      for (const e of propios) {
+        assert.strictEqual(e.estado, 'DESCARTADO');
+        assert.strictEqual(e.ultimo_error, 'Sin email cargado');
+      }
+      for (const e of conMail.filas) assert.strictEqual(e.estado, e.con_email ? 'ENVIADO' : 'DESCARTADO');
 
       await client.query(`UPDATE notificacion_reglas SET modo = 'NUNCA' WHERE tipo_evento = 'PARADA_CRITICA' AND canal = 'EMAIL'`);
       const sinMail = await envios(await reportar(await crearMaquina(), true));

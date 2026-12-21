@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { AlcancePermiso } from './permisos.ts';
+import { anotarEnvios } from '../avisos/envioAlMomento.ts';
 
 export interface UsuarioConPermiso {
   usuario_id: number;
@@ -509,7 +510,7 @@ export async function encolarEnvios(client: pg.PoolClient, notificacionIds: numb
   if (notificacionIds.length === 0) {
     return;
   }
-  await client.query(
+  const res = await client.query(
     `INSERT INTO notificacion_envios (
        notificacion_id, canal, estado, intentos, creado_en
      )
@@ -518,7 +519,10 @@ export async function encolarEnvios(client: pg.PoolClient, notificacionIds: numb
      JOIN notificacion_canales c ON c.canal = 'EMAIL' AND c.activo = TRUE
      JOIN notificacion_reglas r ON r.canal = c.canal AND r.tipo_evento = n.tipo_evento
      WHERE n.id = ANY($1::bigint[])
-       AND (r.modo = 'SIEMPRE' OR (r.modo = 'SOLO_ALTA' AND n.prioridad = 'ALTA'))`,
+       AND (r.modo = 'SIEMPRE' OR (r.modo = 'SOLO_ALTA' AND n.prioridad = 'ALTA'))
+     RETURNING id`,
     [notificacionIds]
   );
+  // CP1, 1 (D-042): el pedido en curso los manda al terminar, después del COMMIT
+  anotarEnvios(res.rows.map((r: any) => Number(r.id)));
 }

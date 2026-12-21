@@ -1,3 +1,6 @@
+// Las pruebas nunca mandan un mail de verdad
+process.env.EMAIL_TRANSPORTE = 'simulado';
+
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { pool } from '../functions/db.ts';
@@ -1313,7 +1316,7 @@ test('Etapa 7 — Notificaciones internas, reglas de destinatarios, bandeja y ca
     // =========================================================================
     // N-16: Canales y bandeja de salida
     // =========================================================================
-    await t.test('N-16: Activar EMAIL por SQL -> Un envío PENDIENTE por notificación; inactivos -> cero envíos', async () => {
+    await t.test('N-16: Activar EMAIL por SQL -> Un envío por notificación, DESCARTADO sin email; inactivos -> cero envíos', async () => {
       // Guardar modo, actualizado_en y actualizado_por_usuario_id de ('FALLA_REGISTRADA', 'EMAIL')
       const resReglaPre = await client.query(
         "SELECT modo, actualizado_en, actualizado_por_usuario_id FROM notificacion_reglas WHERE tipo_evento = 'FALLA_REGISTRADA' AND canal = 'EMAIL'"
@@ -1354,9 +1357,12 @@ test('Etapa 7 — Notificaciones internas, reglas de destinatarios, bandeja y ca
         assert.ok(notifs1.rows.length > 0);
 
         const envios1 = await client.query(
-          `SELECT notificacion_id, canal, estado, intentos
-           FROM notificacion_envios
-           WHERE notificacion_id = ANY($1)`,
+          `SELECT e.notificacion_id, e.canal, e.estado, e.intentos, e.ultimo_error, n.usuario_id,
+                  COALESCE(trim(u.email), '') <> '' AS con_email
+           FROM notificacion_envios e
+           JOIN notificaciones n ON n.id = e.notificacion_id
+           JOIN usuarios u ON u.id = n.usuario_id
+           WHERE e.notificacion_id = ANY($1)`,
           [notifs1.rows.map((r: any) => Number(r.id))]
         );
 
@@ -1365,9 +1371,17 @@ test('Etapa 7 — Notificaciones internas, reglas de destinatarios, bandeja y ca
           notifs1.rows.length,
           'Debe haber exactamente un envío por cada notificación'
         );
+        // CP1 (D-042): el envío se procesa con el pedido. Los usuarios de la prueba no tienen email
+        // (DESCARTADO); un destinatario de la base con email, como el administrador, queda ENVIADO
+        const propios = envios1.rows.filter((e: any) => createdUsuarioIds.includes(Number(e.usuario_id)));
+        assert.ok(propios.length > 0);
+        for (const e of propios) {
+          assert.strictEqual(e.estado, 'DESCARTADO');
+          assert.strictEqual(e.ultimo_error, 'Sin email cargado');
+        }
         for (const e of envios1.rows) {
           assert.strictEqual(e.canal, 'EMAIL');
-          assert.strictEqual(e.estado, 'PENDIENTE');
+          assert.strictEqual(e.estado, e.con_email ? 'ENVIADO' : 'DESCARTADO');
           assert.strictEqual(e.intentos, 0);
         }
 

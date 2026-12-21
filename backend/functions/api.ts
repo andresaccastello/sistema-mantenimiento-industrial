@@ -13,6 +13,7 @@ import tableroApp from './tablero.ts';
 import tiposIntervencionApp from './tipos_intervencion.ts';
 import { criticidadesApp, tiposEquipoApp, plantasApp } from './catalogos.ts';
 import { avisosTriggerApp, configuracionAvisosApp } from './avisos/api.ts';
+import { enviarAlTerminar } from './avisos/envioAlMomento.ts';
 import proveedoresApp from './proveedores.ts';
 import repuestosApp from './repuestos.ts';
 import pedidosRepuestoApp from './pedidosRepuesto.ts';
@@ -31,6 +32,9 @@ app.use('*', cors({
   origin: allowedOrigin,
   exposeHeaders: ['X-Total-Count', 'Content-Disposition'],
 }));
+
+// CP1, 1 (D-042): los mails que encola un pedido se mandan al terminar, antes de responder
+app.use('*', enviarAlTerminar());
 
 
 // Montar endpoints

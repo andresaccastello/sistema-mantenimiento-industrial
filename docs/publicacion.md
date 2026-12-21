@@ -165,7 +165,7 @@ Antes de desplegar en `production`, se despliega en una rama de prueba con el co
       Remove-Variable clave, cuerpo
       ```
       Tiene que imprimir `ADMIN001`.
-   4. **El disparador.** Pasado un minuto, en la consola de Neon, en los logs de la función `api` de la rama `preprod`, figura la llamada de `avisos-envios` a `/api/avisos/procesar`.
+   4. **El disparador.** En la consola de Neon, **Functions → ⋮ → Manage Triggers** de la función `api` de la rama `preprod`, `avisos-envios` figura con el cron `0 0,9-23 * * *` (D-042: una vez por hora, de 6 a 21 de Argentina). Pasada la próxima hora en punto dentro de ese horario, en los logs de la función figura la llamada a `/api/avisos/procesar`.
 
    **Si algo de esto falla, frená:** no se despliega en `production`. Anotá el error de los logs.
 
@@ -289,7 +289,7 @@ Anotá el resultado de cada punto (bien o mal, y qué se vio):
 2. El ingreso funciona, y al recargar una ruta interna (por ejemplo `/maquinas`) la página sigue ahí.
 3. Cargar una máquina, reportar una falla y ver el tablero.
 4. El mail de prueba del paso 11 llega.
-5. Pasado un minuto, el disparador `avisos-envios` figura en los logs de Neon de la rama `production`.
+5. Pasada la próxima hora en punto, de 6 a 21 (D-042), el disparador `avisos-envios` figura en los logs de Neon de la rama `production`.
 
 ## 13. Borrar preprod y ensayo
 
@@ -331,3 +331,13 @@ El camino es el **SQL Editor** de la consola de Neon, sobre la rama **`productio
 
 - **El front:** en Vercel, volvé a una versión anterior desde la lista de despliegues.
 - **La base:** volvé a la rama `respaldo-AAAA-MM-DD` del paso 2.
+
+## 16. El disparador de avisos (D-042)
+
+El disparador `avisos-envios` llama a `/api/avisos/procesar` **una vez por hora, de 6 a 21 hora de Argentina, todos los días** (`0 0,9-23 * * *` en `neon.ts`: Neon evalúa el cron en UTC). Los mails no esperan al disparador: salen con el pedido que los genera. El disparador hace la revisión diaria de vencimientos y rutinas en la primera corrida del día, y reintenta los envíos pendientes.
+
+**Un cambio en `neon.ts` llega a producción solo al redesplegar.** Con `npm run test:todo` en verde y el archivo de variables de la función en LF (ver el principio de este instructivo), el mismo comando del paso 8:
+```
+neon.cmd deploy --branch production --env .env.funcion --no-env-pull
+```
+Después, en la consola de Neon, **Functions → ⋮ → Manage Triggers** de la función `api`: `avisos-envios` tiene que mostrar el cron nuevo, y la próxima corrida, la próxima hora en punto dentro del horario (en UTC).

@@ -33,6 +33,13 @@ export function simularFallaEmail(activa: boolean): void {
   fallaSimuladaActiva = activa;
 }
 
+// CP1, 3.4: demora del transporte simulado, para probar el presupuesto de un pedido
+let demoraSimuladaMs = 0;
+
+export function simularDemoraEmail(ms: number): void {
+  demoraSimuladaMs = ms;
+}
+
 /**
  * Sanitiza cualquier mensaje de error eliminando credenciales
  * y recortando a un máximo de 500 caracteres.
@@ -104,10 +111,19 @@ export function estadoEmail(): EstadoEmail {
   };
 }
 
+export interface TiemposSmtp {
+  conexionMs: number;
+  saludoMs: number;
+  socketMs: number;
+}
+
+/** Los del disparador, el botón de Configuración y el mail de prueba. */
+const TIEMPOS_SMTP: TiemposSmtp = { conexionMs: 10000, saludoMs: 10000, socketMs: 30000 };
+
 /**
  * Obtiene la instancia activa de TransporteEmail según la configuración.
  */
-export function obtenerTransporteEmail(): TransporteEmail | null {
+export function obtenerTransporteEmail(tiempos: TiemposSmtp = TIEMPOS_SMTP): TransporteEmail | null {
   const estado = estadoEmail();
   if (!estado.configurado) {
     return null;
@@ -116,6 +132,7 @@ export function obtenerTransporteEmail(): TransporteEmail | null {
   if (estado.transporte === 'simulado') {
     return {
       async enviar(m: MensajeEmail): Promise<void> {
+        if (demoraSimuladaMs > 0) await new Promise((r) => setTimeout(r, demoraSimuladaMs));
         if (fallaSimuladaActiva) {
           const pass = process.env.SMTP_PASSWORD || 'secret-pass';
           throw new Error(`Falla simulada en envío de correo (password: ${pass})`);
@@ -141,9 +158,9 @@ export function obtenerTransporteEmail(): TransporteEmail | null {
         user,
         pass,
       },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 30000,
+      connectionTimeout: tiempos.conexionMs,
+      greetingTimeout: tiempos.saludoMs,
+      socketTimeout: tiempos.socketMs,
     });
 
     return {

@@ -35,10 +35,14 @@ export default defineConfig({
     },
   },
   triggers: {
+    // CP1 (D-042): una vez por hora, de 6 a 21 de Argentina, todos los días. Neon evalúa el cron
+    // siempre en UTC (docs: Functions > Function Triggers > Schedule a function, "Cron reference").
+    // Argentina es UTC-3 sin horario de verano: 9 a 23 h UTC son 6 a 20 h y 0 h UTC son 21 h.
+    // Así la base puede suspenderse; los mails salen en el momento, con el pedido que los genera.
     'avisos-envios': {
       type: 'schedule',
       function: 'api',
-      cron: '* * * * *',
+      cron: '0 0,9-23 * * *',
       functionPath: '/api/avisos/procesar',
     },
   },

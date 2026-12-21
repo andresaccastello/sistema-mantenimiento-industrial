@@ -3,12 +3,15 @@ import {
   estadoEmail,
   obtenerTransporteEmail,
   sanitizarError,
+  type TiemposSmtp,
 } from './transporteEmail.ts';
 
 export interface OpcionesProcesarEnvios {
   limite?: number;
   presupuestoMs?: number;
   ids?: number[];
+  /** Los tiempos de SMTP; si no van, los de siempre (el disparador). */
+  tiempos?: TiemposSmtp;
 }
 
 export interface ResultadoProcesarEnvios {
@@ -48,7 +51,7 @@ export async function procesarEnvios(
     };
   }
 
-  const transporte = obtenerTransporteEmail();
+  const transporte = obtenerTransporteEmail(opciones?.tiempos);
   if (!transporte) {
     return {
       sin_transporte: true,

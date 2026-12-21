@@ -380,6 +380,8 @@ triggers: {
 
 **No se despliega en esta etapa.** Desplegar es una decisión aparte. Así queda escrito para cuando se haga.
 
+> **Nota (CP1):** este cron de cada minuto ya no rige. Desde la D-042 los mails salen en el momento, con el pedido que los genera, y el disparador corre una vez por hora, de 6 a 21 de Argentina (`0 0,9-23 * * *`, en UTC).
+
 ---
 
 ## 8. Documentación

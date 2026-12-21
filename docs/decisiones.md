@@ -537,3 +537,19 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 4. **Nunca por mail:** el tipo no tiene regla de email, no aparece en Configuración → Avisos por email y no encola envíos.
 
 **Motivo:** las tareas de rutina no tienen estados ni avisos (RT1); el pedido es un recordatorio liviano, sin mails, que no las vuelva burocráticas.
+
+## D-042 — Los avisos se mandan al momento; el disparador corre una vez por hora
+
+**Estado:** Aceptada
+
+1. **Por qué.** El disparador `avisos-envios` llamaba a `/api/avisos/procesar` cada minuto. Neon suspende la base recién después de 5 minutos sin consultas, así que la base de producción no se suspendía nunca: estuvo encendida 380 de las ~403 horas del 1 al 17 de diciembre de 2026, superó las 100 CU-horas del plan Free y el proyecto quedó bloqueado.
+2. **Los mails se mandan en el momento.** Cada pedido de la API que encola envíos de email los manda antes de responder, después del `COMMIT`. `encolarEnvios` anota los ids en el contexto del pedido (`AsyncLocalStorage`), y un middleware de Hono los manda con `procesarEnvios({ ids })` al terminar el manejador, solo si el pedido salió bien. Un envío de una transacción que hizo rollback no existe, así que nunca se manda.
+   - **Presupuesto de 8 segundos** por pedido, revisado antes de cada mail. Lo que no alcanza queda `PENDIENTE`, sin intento, para el disparador.
+   - **Tiempos de SMTP más cortos que los del disparador:** 5 segundos para conectar y 8 de socket. El disparador sigue con 10 y 30.
+   - **Un mail que falla no hace fallar el pedido.** El error queda en el envío (intentos, `proximo_intento_en`) y el disparador lo reintenta.
+   - **Nunca en segundo plano después de responder:** en Neon Functions la ejecución puede congelarse apenas sale la respuesta.
+   - Aplica a todo lo que encola en un pedido: los avisos de intervenciones y el de stock bajo. Los de vencimiento los genera el disparador, que los manda en la misma corrida.
+3. **El disparador corre una vez por hora, de 6 a 21 hora de Argentina, todos los días:** `0 0,9-23 * * *`. Neon evalúa el cron siempre en UTC, y Argentina es UTC−3 sin horario de verano. Cada corrida hace lo mismo que antes: los vencimientos y las rutinas no hechas una vez por día (la primera corrida del día, a las 6, hace la revisión diaria) y los reintentos de envíos pendientes. El botón de Configuración para procesar a mano queda igual.
+4. **Regla para lo que venga: ningún proceso programado puede consultar la base con una frecuencia menor a 10 minutos,** porque impide que se suspenda. La futura recepción de facturas del SAE tiene que entrar por un aviso (un Worker de correo que llama a la API), no revisando una casilla cada minuto.
+
+**Motivo:** que la base pueda suspenderse cuando nadie usa el sistema, sin perder avisos ni demorar los de fallas.
