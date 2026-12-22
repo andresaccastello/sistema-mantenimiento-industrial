@@ -7,7 +7,13 @@ import { clienteApi } from '../../api/cliente';
 import type { IntervencionDetalle } from '../../api/tipos';
 import { fechaLocalAIso, fechaLocalTexto } from '../../lib/fechas';
 import { formatFechaHora } from '../../lib/formato';
-import { limiteInferiorHoras, maximoHoraFalla, minimoHoraFalla, validarHoraFalla } from '../../lib/horaFalla';
+import {
+  corrigeInicioDeParada,
+  limiteInferiorHoras,
+  maximoHoraFalla,
+  minimoHoraFalla,
+  validarHoraFalla,
+} from '../../lib/horaFalla';
 import { useAccionIntervencion } from '../acciones/useAccionIntervencion';
 
 export interface ModalHoraFallaProps {
@@ -53,7 +59,7 @@ export function ModalHoraFalla({ abierto, onCerrar, intervencionId, estadoAlAbri
       return;
     }
     if (Math.floor(new Date(iso).getTime() / 60000) > Math.floor(new Date(maximo).getTime() / 60000)) {
-      setErrorModal(`No puede quedar después del ${formatFechaHora(maximo)}: el inicio del trabajo o una detención.`);
+      setErrorModal(`No puede quedar después del ${formatFechaHora(maximo)}, por el inicio del trabajo o las detenciones.`);
       return;
     }
     // Dentro del mismo minuto del máximo, se manda el máximo para no pasarlo por segundos
@@ -85,6 +91,11 @@ export function ModalHoraFalla({ abierto, onCerrar, intervencionId, estadoAlAbri
           <Text size="sm" c="dimmed">
             Cargada el {formatFechaHora(reporte.fecha_creacion)}. La falla puede ser de hasta 7 días antes.
           </Text>
+          {corrigeInicioDeParada(reporte) && (
+            <Alert color="blue" variant="light">
+              También se corrige el inicio de la parada.
+            </Alert>
+          )}
           <DateTimePicker
             label="¿Cuándo se rompió?"
             valueFormat="DD/MM/YYYY HH:mm"

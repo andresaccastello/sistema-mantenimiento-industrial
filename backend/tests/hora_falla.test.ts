@@ -23,7 +23,7 @@ if (!testBranchId || !dbUrl.includes(testBranchId) || dbUrl.includes('ep-broad-f
 const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const ms = (v: string | Date) => new Date(v).getTime();
 
-test('Etapa HF1 — La hora real de la falla (HF-01 a HF-08)', async (t) => {
+test('Etapa HF1 — La hora real de la falla (HF-01 a HF-12)', async (t) => {
   let client = await pool.connect();
   const suf = `${Date.now()}`;
   const usuarioIds: number[] = [];
@@ -370,6 +370,127 @@ test('Etapa HF1 — La hora real de la falla (HF-01 a HF-08)', async (t) => {
       assert.strictEqual(corregir.status, 422);
       assert.strictEqual(corregir.cuerpo.codigo, 'DATOS_INVALIDOS');
       assert.strictEqual((await fila(id)).fecha_falla, null);
+    });
+
+    // D-043: corregir la hora de la falla mueve la detención que empezó con ella
+    const periodos = async (id: number) =>
+      (await client.query(
+        'SELECT id, desde, hasta FROM intervencion_periodos_detencion WHERE intervencion_id = $1 ORDER BY id',
+        [id]
+      )).rows;
+    const audDetencion = async (id: number) =>
+      (await client.query(
+        `SELECT tipo_evento, valor_anterior, valor_nuevo, realizado_por_usuario_id FROM intervencion_auditoria
+         WHERE intervencion_id = $1 AND campo_modificado = 'desde_detencion' ORDER BY id`,
+        [id]
+      )).rows;
+
+    // =========================================================================
+    await t.test('HF-09: Hora anterior: la parada que empezó con la falla se mueve y queda auditada', async () => {
+      const falla = hace(60);
+      const a = await crear({ fecha_falla: falla, detiene_maquina: true });
+      assert.strictEqual(a.status, 201, JSON.stringify(a.cuerpo));
+      const id = Number(a.cuerpo.id);
+      const [p0] = await periodos(id);
+      assert.strictEqual(ms(p0.desde), ms(falla));
+
+      const nueva = hace(120);
+      const ok = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: nueva });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
+      const ps = await periodos(id);
+      assert.strictEqual(ps.length, 1);
+      assert.strictEqual(ms(ps[0].desde), ms(nueva), 'El inicio de la parada sigue a la falla');
+      assert.strictEqual(ps[0].hasta, null);
+      const f = await fila(id);
+      assert.ok(f.inactividad_minutos >= 119 && f.inactividad_minutos <= 121, `inactividad ${f.inactividad_minutos}`);
+
+      const aud = await audDetencion(id);
+      assert.strictEqual(aud.length, 1);
+      assert.strictEqual(aud[0].tipo_evento, 'CORRECCION_FECHA');
+      assert.strictEqual(ms(aud[0].valor_anterior), ms(falla));
+      assert.strictEqual(ms(aud[0].valor_nuevo), ms(nueva));
+      assert.strictEqual(Number(aud[0].realizado_por_usuario_id), r1.id);
+    });
+
+    // =========================================================================
+    await t.test('HF-10: Hora posterior: la parada se mueve; no vale el límite de su propio comienzo', async () => {
+      const falla = hace(120);
+      const a = await crear({ fecha_falla: falla, detiene_maquina: true });
+      assert.strictEqual(a.status, 201, JSON.stringify(a.cuerpo));
+      const id = Number(a.cuerpo.id);
+
+      const nueva = hace(60);
+      const ok = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: nueva });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
+      assert.strictEqual(ms((await fila(id)).fecha_falla), ms(nueva));
+      const ps = await periodos(id);
+      assert.strictEqual(ms(ps[0].desde), ms(nueva));
+      assert.strictEqual(ps[0].hasta, null);
+      assert.strictEqual((await audDetencion(id)).length, 1);
+
+      // Los demás límites siguen: nunca después de la carga
+      const futura = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: hace(-5) });
+      assert.strictEqual(futura.status, 422);
+      assert.strictEqual(futura.cuerpo.codigo, 'FECHA_FALLA_FUERA_DE_RANGO');
+      assert.strictEqual(ms((await periodos(id))[0].desde), ms(nueva), 'Un rechazo no mueve la parada');
+    });
+
+    // =========================================================================
+    await t.test('HF-11: Detención cerrada: se mueve, no pasa de su fin y se recalcula la inactividad', async () => {
+      const falla = hace(180);
+      const a = await crear({ fecha_falla: falla, detiene_maquina: true });
+      assert.strictEqual(a.status, 201, JSON.stringify(a.cuerpo));
+      const id = Number(a.cuerpo.id);
+      const [p0] = await periodos(id);
+      const hasta = hace(100);
+      const rec = await pedir('POST', `/api/maquinas/${maquinaId}/confirmar-recuperacion`, r1.tok, {
+        periodo_ids: [Number(p0.id)],
+        fecha_recuperacion: hasta,
+        observacion: 'Volvió a andar',
+      });
+      assert.strictEqual(rec.status, 200, JSON.stringify(rec.cuerpo));
+      const inactividad = async () =>
+        Number((await client.query('SELECT tiempo_inactividad_minutos FROM intervenciones WHERE id = $1', [id])).rows[0].tiempo_inactividad_minutos);
+      assert.strictEqual(await inactividad(), 80);
+
+      // Después del fin de la parada: no
+      const trasFin = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: hace(90) });
+      assert.strictEqual(trasFin.status, 422);
+      assert.strictEqual(trasFin.cuerpo.codigo, 'FECHA_INCOHERENTE');
+      assert.strictEqual(ms((await periodos(id))[0].desde), ms(falla));
+
+      const nueva = hace(240);
+      const ok = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: nueva });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
+      const ps = await periodos(id);
+      assert.strictEqual(ms(ps[0].desde), ms(nueva));
+      assert.strictEqual(ms(ps[0].hasta), ms(hasta), 'El fin no cambia');
+      assert.strictEqual(await inactividad(), 140);
+      assert.strictEqual((await audDetencion(id)).length, 1);
+    });
+
+    // =========================================================================
+    await t.test('HF-12: Una detención registrada aparte no se mueve y sigue siendo límite', async () => {
+      const falla = hace(180);
+      const a = await crear({ fecha_falla: falla });
+      assert.strictEqual(a.status, 201, JSON.stringify(a.cuerpo));
+      const id = Number(a.cuerpo.id);
+      const desde = hace(120);
+      const det = await pedir('POST', `/api/intervenciones/${id}/registrar-detencion`, r1.tok, {
+        estado_esperado: 'PENDIENTE',
+        desde,
+        observacion: 'Se paró sola',
+      });
+      assert.strictEqual(det.status, 200, JSON.stringify(det.cuerpo));
+
+      const ok = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: hace(150) });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
+      assert.strictEqual(ms((await periodos(id))[0].desde), ms(desde), 'La detención aparte no se mueve');
+      assert.strictEqual((await audDetencion(id)).length, 0);
+
+      const trasDetencion = await pedir('PATCH', `/api/intervenciones/${id}`, r1.tok, { estado_esperado: 'PENDIENTE', fecha_falla: hace(100) });
+      assert.strictEqual(trasDetencion.status, 422);
+      assert.strictEqual(trasDetencion.cuerpo.codigo, 'FECHA_INCOHERENTE');
     });
   } finally {
     client = await clienteSano(client);

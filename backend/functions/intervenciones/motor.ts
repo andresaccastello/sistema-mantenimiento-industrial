@@ -1894,6 +1894,7 @@ export async function editarIntervencionServicio(
   const fechaFallaAnterior = intervencion.fecha_falla ? new Date(intervencion.fecha_falla).toISOString() : null;
   let nuevaFechaFalla = fechaFallaAnterior;
   let cambioFechaFalla = false;
+  let periodosMovidos: Array<{ id: number; desde: string; cerrado: boolean }> = [];
   if (body.fecha_falla !== undefined) {
     const resTipo = await client.query('SELECT codigo FROM tipos_intervencion WHERE id = $1', [
       intervencion.tipo_intervencion_id,
@@ -1903,17 +1904,64 @@ export async function editarIntervencionServicio(
     }
     // Entre 7 días antes de la carga y la carga
     const fechaFalla = await validarFechaFalla(client, body.fecha_falla, intervencion.fecha_creacion);
-    // Nunca después del inicio del trabajo ni del comienzo de una detención
+    // D-043: la detención que empezó con la falla (desde = fecha_falla anterior) se mueve con ella
+    const resPeriodos = await client.query(
+      `SELECT p.id, p.desde, p.hasta, (p.desde = i.fecha_falla) AS sigue_a_la_falla
+       FROM intervencion_periodos_detencion p
+       JOIN intervenciones i ON i.id = p.intervencion_id
+       WHERE p.intervencion_id = $1
+       ORDER BY p.id
+       FOR UPDATE OF p`,
+      [intervencionId]
+    );
+    periodosMovidos = resPeriodos.rows
+      .filter((p) => p.sigue_a_la_falla === true)
+      .map((p) => ({ id: Number(p.id), desde: new Date(p.desde).toISOString(), cerrado: p.hasta !== null }));
+    const idsMovidos = periodosMovidos.map((p) => p.id);
+    // La detención que se mueve no puede quedar con la hora nueva después de su "hasta"
+    // ni superpuesta con otra detención de la intervención
+    if (idsMovidos.length > 0) {
+      const resMovidos = await client.query(
+        `SELECT
+           BOOL_AND(m.hasta IS NULL OR $1::timestamptz <= m.hasta) AS antes_del_hasta,
+           BOOL_OR(EXISTS (
+             SELECT 1 FROM intervencion_periodos_detencion o
+             WHERE o.intervencion_id = m.intervencion_id
+               AND NOT (o.id = ANY($2::bigint[]))
+               AND tstzrange($1::timestamptz, COALESCE(m.hasta, 'infinity'::timestamptz))
+                   && tstzrange(o.desde, COALESCE(o.hasta, 'infinity'::timestamptz))
+           )) AS superpuesta
+         FROM intervencion_periodos_detencion m
+         WHERE m.id = ANY($2::bigint[])`,
+        [fechaFalla, idsMovidos]
+      );
+      if (!resMovidos.rows[0]?.antes_del_hasta) {
+        throw new ErrorNegocio(
+          422,
+          'FECHA_INCOHERENTE',
+          'La hora de la falla no puede quedar después del fin de la parada que empezó con ella'
+        );
+      }
+      if (resMovidos.rows[0]?.superpuesta) {
+        throw new ErrorNegocio(
+          422,
+          'FECHA_INCOHERENTE',
+          'Con esa hora, la parada que empezó con la falla se superpone con otra detención'
+        );
+      }
+    }
+    // Nunca después del inicio del trabajo ni del comienzo de otra detención
     const resOrden = await client.query(
       `SELECT (
          $1::timestamptz <= COALESCE(i.fecha_inicio, 'infinity'::timestamptz)
          AND $1::timestamptz <= COALESCE(
-           (SELECT MIN(p.desde) FROM intervencion_periodos_detencion p WHERE p.intervencion_id = i.id),
+           (SELECT MIN(p.desde) FROM intervencion_periodos_detencion p
+            WHERE p.intervencion_id = i.id AND NOT (p.id = ANY($3::bigint[]))),
            'infinity'::timestamptz
          )
        ) AS coherente
        FROM intervenciones i WHERE i.id = $2`,
-      [fechaFalla, intervencionId]
+      [fechaFalla, intervencionId, idsMovidos]
     );
     if (!resOrden.rows[0]?.coherente) {
       throw new ErrorNegocio(
@@ -1943,6 +1991,27 @@ export async function editarIntervencionServicio(
      WHERE id = $3`,
     [nuevaDescripcion, nuevoObservaciones, intervencionId, nuevaFechaFalla]
   );
+
+  // D-043: la parada que empezó con la falla pasa a la hora nueva, abierta o cerrada
+  const moverPeriodos = cambioFechaFalla && periodosMovidos.length > 0;
+  if (moverPeriodos) {
+    await client.query('UPDATE intervencion_periodos_detencion SET desde = $1 WHERE id = ANY($2::bigint[])', [
+      nuevaFechaFalla,
+      periodosMovidos.map((p) => p.id),
+    ]);
+    if (periodosMovidos.some((p) => p.cerrado)) {
+      await client.query(
+        `UPDATE intervenciones
+         SET tiempo_inactividad_minutos = (
+           SELECT ROUND(EXTRACT(EPOCH FROM SUM(hasta - desde)) / 60)
+           FROM intervencion_periodos_detencion
+           WHERE intervencion_id = $1 AND hasta IS NOT NULL
+         )
+         WHERE id = $1`,
+        [intervencionId]
+      );
+    }
+  }
 
   // 7. Auditoría EDICION por campo modificado
   if (cambioDescripcion) {
@@ -1979,6 +2048,20 @@ export async function editarIntervencionServicio(
       motivo: 'Corrección de la hora de la falla',
       usuarioId: usuario.id,
     });
+  }
+
+  if (moverPeriodos) {
+    for (const p of periodosMovidos) {
+      await registrarAuditoria(client, {
+        intervencionId,
+        tipoEvento: 'CORRECCION_FECHA',
+        campo: 'desde_detencion',
+        valorAnterior: p.desde,
+        valorNuevo: nuevaFechaFalla,
+        motivo: `Corrección de la hora de la falla: el inicio de la parada #${p.id} la sigue`,
+        usuarioId: usuario.id,
+      });
+    }
   }
 
   const resAct = await client.query(

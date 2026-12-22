@@ -7,6 +7,7 @@ import {
   validarHoraFalla,
   minimoHoraFalla,
   maximoHoraFalla,
+  corrigeInicioDeParada,
 } from './horaFalla';
 import { minimoNuevaDetencion } from './intervenciones';
 import { fechaLocalTexto } from './fechas';
@@ -97,5 +98,24 @@ describe('FE-209: maximoHoraFalla (HF1, 1.5)', () => {
     );
     // un inicio posterior a la carga no la mueve
     assert.equal(maximoHoraFalla({ fecha_creacion: creacion, fecha_inicio: local(21, 11) }), creacion);
+  });
+});
+
+describe('FE-210: la parada que empezó con la falla se mueve con ella (D-043)', () => {
+  it('no cuenta su comienzo sino su fin, y avisa que se corrige', () => {
+    const creacion = local(21, 10);
+    const falla = local(21, 8);
+    // Abierta: el máximo es la carga
+    const abierta = { fecha_creacion: creacion, fecha_falla: falla, periodos_detencion: [{ desde: falla, hasta: null }] };
+    assert.equal(maximoHoraFalla(abierta), creacion);
+    assert.equal(corrigeInicioDeParada(abierta), true);
+    // Cerrada: el máximo es su fin
+    const cerrada = { fecha_creacion: creacion, fecha_falla: falla, periodos_detencion: [{ desde: falla, hasta: local(21, 9) }] };
+    assert.equal(maximoHoraFalla(cerrada), local(21, 9));
+    // Registrada aparte: sigue siendo límite y no hay aviso
+    const aparte = { fecha_creacion: creacion, fecha_falla: falla, periodos_detencion: [{ desde: local(21, 8, 30), hasta: null }] };
+    assert.equal(maximoHoraFalla(aparte), local(21, 8, 30));
+    assert.equal(corrigeInicioDeParada(aparte), false);
+    assert.equal(corrigeInicioDeParada({ fecha_falla: falla, periodos_detencion: [] }), false);
   });
 });

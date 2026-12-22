@@ -77,18 +77,38 @@ export function minimoHoraFalla(cargaIso?: string | null, ahora: Date = new Date
   return new Date(carga - DIAS_HORA_FALLA * MS_DIA);
 }
 
+/** true si la detención empezó con la falla: al corregir la hora, se mueve con ella (D-043). */
+function sigueALaFalla(p: { desde: string }, fechaFalla: string | null | undefined): boolean {
+  return !!fechaFalla && new Date(p.desde).getTime() === new Date(fechaFalla).getTime();
+}
+
+/** true si corregir la hora de la falla también corrige el inicio de una parada (D-043). */
+export function corrigeInicioDeParada(detalle: {
+  fecha_falla?: string | null;
+  periodos_detencion?: Array<{ desde: string }> | null;
+}): boolean {
+  return (detalle.periodos_detencion ?? []).some((p) => sigueALaFalla(p, detalle.fecha_falla));
+}
+
 /**
  * La hora de la falla más tardía al corregirla (HF1, 1.5): la carga, el inicio del trabajo
- * o el comienzo de la primera detención, la que sea antes.
+ * o el comienzo de la primera detención, la que sea antes. La parada que empezó con la falla
+ * se mueve con ella (D-043): no cuenta su comienzo, sino su fin.
  */
 export function maximoHoraFalla(detalle: {
   fecha_creacion: string;
+  fecha_falla?: string | null;
   fecha_inicio?: string | null;
-  periodos_detencion?: Array<{ desde: string }> | null;
+  periodos_detencion?: Array<{ desde: string; hasta?: string | null }> | null;
 }): string {
   let resultado = detalle.fecha_creacion;
   let minMs = new Date(detalle.fecha_creacion).getTime();
-  const candidatos = [detalle.fecha_inicio, ...(detalle.periodos_detencion ?? []).map((p) => p.desde)];
+  const candidatos = [
+    detalle.fecha_inicio,
+    ...(detalle.periodos_detencion ?? []).map((p) =>
+      sigueALaFalla(p, detalle.fecha_falla) ? p.hasta ?? null : p.desde
+    ),
+  ];
   for (const c of candidatos) {
     if (!c) continue;
     const ms = new Date(c).getTime();
