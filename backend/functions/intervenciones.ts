@@ -25,6 +25,7 @@ import { registrarDetencionIntervencion } from './intervenciones/detenciones.ts'
 import { responsablesHabilitados } from './intervenciones/responsables.ts';
 import { obtenerParticipantes } from './intervenciones/participantes.ts';
 import { exportarIntervenciones } from './intervenciones/exportar.ts';
+import { validarFechaFalla } from './intervenciones/fechas.ts';
 import { armarFiltrosListado } from './intervenciones/filtrosListado.ts';
 
 const intervencionesApp = new Hono();
@@ -73,6 +74,8 @@ intervencionesApp.post('/', requirePermission('INTERVENCIONES_CREAR'), async (c)
   }
 
   const detieneMaquina = Boolean(body.detiene_maquina);
+  // HF1, 1.3: la hora de la falla es opcional; sin ella, es la hora de carga
+  const conFechaFalla = body.fecha_falla !== undefined && body.fecha_falla !== null;
   const observaciones = parseString(body.observaciones) || null;
   if (observaciones && observaciones.length > 2000) {
     return badRequest(c, 'Las observaciones no pueden superar los 2000 caracteres');
@@ -117,15 +120,18 @@ intervencionesApp.post('/', requirePermission('INTERVENCIONES_CREAR'), async (c)
       }
       const tipoCorrectivoId = resTipo.rows[0].id;
 
+      // HF1, 1.3: entre 7 días antes y ahora (un minuto de tolerancia); nunca después de la carga
+      const fechaFalla = conFechaFalla ? await validarFechaFalla(client, body.fecha_falla, null) : null;
+
       // 3. Insertar intervención en estado PENDIENTE
       const resIntervencion = await client.query(
         `INSERT INTO intervenciones (
            maquina_id, tipo_intervencion_id, creado_por_usuario_id,
-           descripcion, estado, observaciones, fecha_creacion, actualizado_en
+           descripcion, estado, observaciones, fecha_creacion, fecha_falla, actualizado_en
          )
-         VALUES ($1, $2, $3, $4, 'PENDIENTE', $5, NOW(), NOW())
-         RETURNING id, maquina_id, estado, fecha_creacion, descripcion, observaciones`,
-        [maquinaId, tipoCorrectivoId, usuario.id, descripcion, observaciones]
+         VALUES ($1, $2, $3, $4, 'PENDIENTE', $5, NOW(), COALESCE($6::timestamptz, NOW()), NOW())
+         RETURNING id, maquina_id, estado, fecha_creacion, fecha_falla, descripcion, observaciones`,
+        [maquinaId, tipoCorrectivoId, usuario.id, descripcion, observaciones, fechaFalla]
       );
       const intervencion = resIntervencion.rows[0];
 
@@ -141,15 +147,15 @@ intervencionesApp.post('/', requirePermission('INTERVENCIONES_CREAR'), async (c)
       let periodoDetencionId: number | null = null;
       let estadoMaquinaFinal = maquina.estado;
 
-      // 5. Si la falla detuvo la máquina, abrir período y recalcular estado
+      // 5. Si la falla detuvo la máquina, abrir período desde la hora de la falla (HF1, 1.4) y recalcular estado
       if (detieneMaquina) {
         const resPeriodo = await client.query(
           `INSERT INTO intervencion_periodos_detencion (
              intervencion_id, maquina_id, desde, abierto_por_usuario_id, observacion
            )
-           VALUES ($1, $2, NOW(), $3, 'Detención reportada al registrar la falla')
+           VALUES ($1, $2, $4, $3, 'Detención reportada al registrar la falla')
            RETURNING id`,
-          [intervencion.id, maquinaId, usuario.id]
+          [intervencion.id, maquinaId, usuario.id, intervencion.fecha_falla]
         );
         periodoDetencionId = Number(resPeriodo.rows[0].id);
 
@@ -184,6 +190,7 @@ intervencionesApp.post('/', requirePermission('INTERVENCIONES_CREAR'), async (c)
         descripcion: intervencion.descripcion,
         observaciones: intervencion.observaciones,
         fecha_creacion: intervencion.fecha_creacion,
+        fecha_falla: intervencion.fecha_falla,
         detiene_maquina: detieneMaquina,
         periodo_detencion_id: periodoDetencionId,
         maquina: {
@@ -417,7 +424,7 @@ intervencionesApp.get('/:id', requirePermission('INTERVENCIONES_VER'), async (c)
     const resI = await pool.query(
       `SELECT 
          i.id, i.descripcion, i.estado, i.ejecucion, i.observaciones, i.trabajo_realizado,
-         i.fecha_creacion, i.fecha_inicio, i.fecha_finalizacion,
+         i.fecha_creacion, i.fecha_falla, i.fecha_inicio, i.fecha_finalizacion,
          i.tiempo_inactividad_minutos, i.costo_mano_obra, i.costo_repuestos, i.costo_total_estimado,
          i.eliminado_en, i.creado_por_usuario_id, i.responsable_usuario_id,
          ti.codigo AS tipo_codigo, pm.id AS plan_id, pm.nombre AS plan_nombre,
@@ -548,6 +555,7 @@ intervencionesApp.get('/:id', requirePermission('INTERVENCIONES_VER'), async (c)
       observaciones: r.observaciones,
       trabajo_realizado: r.trabajo_realizado,
       fecha_creacion: r.fecha_creacion,
+      fecha_falla: r.fecha_falla,
       fecha_inicio: r.fecha_inicio,
       fecha_finalizacion: r.fecha_finalizacion,
       tiempo_inactividad_minutos: r.tiempo_inactividad_minutos,

@@ -162,15 +162,17 @@ export function tiempoLista(item: {
 }
 
 /**
- * Devuelve en ISO la fecha más tardía entre fecha_creacion y el hasta de los períodos de detención cerrados.
+ * Devuelve en ISO la fecha más tardía entre la hora de la falla (D-043; si no hay, fecha_creacion)
+ * y el hasta de los períodos de detención cerrados.
  * Es el límite inferior de "¿Desde cuándo?" al reabrir con una detención nueva.
  */
 export function minimoNuevaDetencion(detalle: {
   fecha_creacion: string;
+  fecha_falla?: string | null;
   periodos_detencion?: Array<{ hasta: string | null }> | null;
 }): string {
-  let resultado = detalle.fecha_creacion;
-  let maxMs = new Date(detalle.fecha_creacion).getTime();
+  let resultado = detalle.fecha_falla ?? detalle.fecha_creacion;
+  let maxMs = new Date(resultado).getTime();
 
   if (detalle.periodos_detencion && Array.isArray(detalle.periodos_detencion)) {
     for (const p of detalle.periodos_detencion) {

@@ -40,6 +40,8 @@ import { DatosIntervencion } from '../componentes/intervenciones/DatosIntervenci
 import { DetencionesIntervencion } from '../componentes/intervenciones/DetencionesIntervencion';
 import { HistorialIntervencion } from '../componentes/intervenciones/HistorialIntervencion';
 import { TiemposIntervencion } from '../componentes/intervenciones/TiemposIntervencion';
+import { ModalHoraFalla } from '../componentes/intervenciones/ModalHoraFalla';
+import { limiteInferiorHoras } from '../lib/horaFalla';
 import { mensajeError, requiereRecargar, ApiError } from '../lib/errores';
 import type { IntervencionDetalle, PeriodoDetencion } from '../api/tipos';
 
@@ -81,7 +83,7 @@ export function DetalleIntervencion() {
   });
 
   // Estado del modal activo
-  const [modalActivo, setModalActivo] = useState<CodigoAccion | 'CONFIRMAR_RECUPERACION' | null>(null);
+  const [modalActivo, setModalActivo] = useState<CodigoAccion | 'CONFIRMAR_RECUPERACION' | 'HORA_FALLA' | null>(null);
   const [estadoAlAbrir, setEstadoAlAbrir] = useState<string>('');
   const [tomandoDirecto, setTomandoDirecto] = useState(false);
 
@@ -172,6 +174,9 @@ export function DetalleIntervencion() {
 
   const tieneDetencionAbierta = Boolean(periodoAbierto);
   const esPreventivo = reporte.tipo === 'PREVENTIVO';
+  // HF1, 4.2: quien puede editar corrige la hora de la falla de una correctiva
+  const puedeCorregirHoraFalla = !esPreventivo && reporte.acciones_disponibles.includes('EDITAR');
+  const fechaMinima = limiteInferiorHoras(reporte);
 
   return (
     <Stack gap="lg">
@@ -292,7 +297,14 @@ export function DetalleIntervencion() {
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Stack gap="md">
             {/* 1. Datos */}
-            <DatosIntervencion reporte={reporte} />
+            <DatosIntervencion
+              reporte={reporte}
+              onCorregirHoraFalla={
+                puedeCorregirHoraFalla
+                  ? () => { setEstadoAlAbrir(reporte.estado); setModalActivo('HORA_FALLA'); }
+                  : undefined
+              }
+            />
 
             {/* 2. Tiempos */}
             <TiemposIntervencion reporte={reporte} />
@@ -325,7 +337,7 @@ export function DetalleIntervencion() {
       />
       <ModalIniciar
         abierto={modalActivo === 'INICIAR'} onCerrar={cerrarModal} intervencionId={idValido}
-        estadoAlAbrir={estadoAlAbrir} fechaCreacion={reporte.fecha_creacion} tieneResponsable={tieneResponsable}
+        estadoAlAbrir={estadoAlAbrir} fechaMinima={fechaMinima} tieneResponsable={tieneResponsable}
       />
       <ModalEsperaRepuestos
         abierto={modalActivo === 'ESPERAR_REPUESTOS'} onCerrar={cerrarModal}
@@ -342,7 +354,7 @@ export function DetalleIntervencion() {
       />
       <ModalResolverAhora
         abierto={modalActivo === 'RESOLVER_AHORA'} onCerrar={cerrarModal} intervencionId={idValido}
-        estadoAlAbrir={estadoAlAbrir} fechaCreacion={reporte.fecha_creacion}
+        estadoAlAbrir={estadoAlAbrir} fechaMinima={fechaMinima}
         periodoAbierto={periodoAbierto} puedeConfirmarRecuperacion={puedeConfirmarRecuperacion} conTareas={Boolean(reporte.plan)}
       />
       <ModalCancelar
@@ -355,7 +367,11 @@ export function DetalleIntervencion() {
       />
       <ModalRegistrarDetencion
         abierto={modalActivo === 'REGISTRAR_DETENCION'} onCerrar={cerrarModal}
-        intervencionId={idValido} estadoAlAbrir={estadoAlAbrir} fechaCreacion={reporte.fecha_creacion}
+        intervencionId={idValido} estadoAlAbrir={estadoAlAbrir} fechaMinima={fechaMinima}
+      />
+      <ModalHoraFalla
+        abierto={modalActivo === 'HORA_FALLA'} onCerrar={cerrarModal}
+        intervencionId={idValido} estadoAlAbrir={estadoAlAbrir} reporte={reporte}
       />
       <ModalEliminar
         abierto={modalActivo === 'ELIMINAR'} onCerrar={cerrarModal}

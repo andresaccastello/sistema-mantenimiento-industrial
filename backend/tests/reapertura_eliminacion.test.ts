@@ -578,7 +578,7 @@ test('Etapa 6 — Reapertura de intervenciones, eliminación lógica y edición 
 
       // Iniciar en T08 y registrar detención en T08
       await client.query(
-        "UPDATE intervenciones SET fecha_creacion = $1, estado = 'EN_PROCESO', fecha_inicio = $1, responsable_usuario_id = $2 WHERE id = $3",
+        "UPDATE intervenciones SET fecha_creacion = $1, fecha_falla = $1, estado = 'EN_PROCESO', fecha_inicio = $1, responsable_usuario_id = $2 WHERE id = $3",
         [T08, resp1Id, intId]
       );
       await client.query(
@@ -705,7 +705,7 @@ test('Etapa 6 — Reapertura de intervenciones, eliminación lógica y edición 
       createdIntervencionIds.push(intId);
 
       await client.query(
-        "UPDATE intervenciones SET fecha_creacion = $1, estado = 'FINALIZADA', fecha_inicio = $1, fecha_finalizacion = $2, responsable_usuario_id = $3, trabajo_realizado = 'Trabajo R-08', ejecucion = 'INTERNA' WHERE id = $4",
+        "UPDATE intervenciones SET fecha_creacion = $1, fecha_falla = $1, estado = 'FINALIZADA', fecha_inicio = $1, fecha_finalizacion = $2, responsable_usuario_id = $3, trabajo_realizado = 'Trabajo R-08', ejecucion = 'INTERNA' WHERE id = $4",
         [T08, T12, resp1Id, intId]
       );
       await client.query(

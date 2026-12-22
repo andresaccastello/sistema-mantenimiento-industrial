@@ -436,7 +436,7 @@ Todo en **una única transacción**: o se completa todo, o no se guarda nada.
 | RN-33 | Esos tiempos son **distintos** de la inactividad real de la máquina. | `[APROBADO]` |
 | RN-34 | Los usuarios autorizados pueden corregir fechas o duraciones cargadas incorrectamente, **justificando** el cambio. | `[APROBADO]` |
 | RN-35 | Toda corrección registra quién, valor anterior, valor nuevo, motivo y fecha. | `[APROBADO]` |
-| RN-36 | Coherencia: `fecha_inicio` ≥ `fecha_creacion`; `fecha_finalizacion` ≥ `fecha_inicio`; períodos con `hasta` ≥ `desde`; ninguna fecha en el futuro. | `[PROPUESTA]` |
+| RN-36 | Coherencia: `fecha_inicio` ≥ `fecha_creacion` (en las correctivas, ≥ la hora de la falla: D-043); `fecha_finalizacion` ≥ `fecha_inicio`; períodos con `hasta` ≥ `desde`; ninguna fecha en el futuro. | `[PROPUESTA]` |
 | RN-37 | Para estar `FINALIZADA` son obligatorias `fecha_inicio` y `fecha_finalizacion`. | `[PROPUESTA]` (D-05) |
 | RN-38 | `fecha_creacion` es la fecha de registro del sistema; solo se corrige con permiso y justificación. | `[PROPUESTA]` |
 | RN-39 | La inactividad se **calcula** desde los períodos de detención; no se tipea. | `[PROPUESTA]` |
@@ -483,6 +483,8 @@ Todo en **una única transacción**: o se completa todo, o no se guarda nada.
 | **Espera hasta comenzar** | `fecha_inicio − fecha_creacion` | Mientras siga `PENDIENTE`, se muestra el tiempo transcurrido hasta ahora. |
 | **Duración del trabajo** | `fecha_finalizacion − fecha_inicio` | Bruta: incluye esperas de repuestos y, si hubo reapertura, el tiempo entre finalización y reapertura. |
 | **Tiempo total** | `fecha_finalizacion − fecha_creacion` | Espera + trabajo. |
+
+> **Nota (D-043):** en las correctivas, la espera y el tiempo total se cuentan desde la hora de la falla (`fecha_falla`), que puede ser anterior a la carga; `fecha_creacion` queda solo en las preventivas. La hora de la falla también es el límite inferior de iniciar, resolver ahora, registrar una detención y reabrir.
 
 `[PROPUESTA]` **Duración neta** = tiempo acumulado en `EN_PROCESO`, calculado desde el historial. Excluye esperas de repuestos y huecos de reapertura (D-06).
 

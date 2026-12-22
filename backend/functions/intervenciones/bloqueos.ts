@@ -13,6 +13,8 @@ export interface IntervencionBloqueada {
   ejecucion: string | null;
   trabajo_realizado: string | null;
   fecha_creacion: string;
+  /** D-043: hora de la falla; NULL en las preventivas. */
+  fecha_falla: string | null;
   fecha_inicio: string | null;
   fecha_finalizacion: string | null;
   tiempo_inactividad_minutos: number | null;

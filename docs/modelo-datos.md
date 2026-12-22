@@ -72,6 +72,8 @@ Clasificación configurable de las intervenciones. Se cargan inicialmente CORREC
 ### intervenciones
 Núcleo del sistema. Registra falla/necesidad, máquina, sector, responsable, estado, fechas, tiempos, costos y observaciones.
 
+`fecha_falla` (`TIMESTAMPTZ NULL`, migración 032, D-043): la hora en que ocurrió la falla según quien la reportó. Solo las correctivas; las preventivas la dejan en NULL. Restricciones: `ck_intervenciones_fecha_falla` (`fecha_falla <= fecha_creacion`) y `ck_intervenciones_inicio_falla` (`fecha_inicio >= fecha_falla`). `fecha_creacion` sigue siendo la hora de registro. La espera y el tiempo total de `v_intervencion_tiempos` se cuentan desde `COALESCE(fecha_falla, fecha_creacion)`.
+
 ### historial_estados_intervencion
 Registra los cambios de estado de una intervención.
 

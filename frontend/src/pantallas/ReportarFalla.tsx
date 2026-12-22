@@ -24,6 +24,7 @@ import { clienteApi } from '../api/cliente';
 import { EncabezadoPagina } from '../componentes/EncabezadoPagina';
 import { EstadoBadge } from '../componentes/EstadoBadge';
 import { ConfirmacionReporte } from '../componentes/reportar/ConfirmacionReporte';
+import { HoraDeLaFalla } from '../componentes/reportar/HoraDeLaFalla';
 import { useModoSimple } from '../lib/useModoSimple';
 import {
   etiquetaMaquina,
@@ -35,6 +36,8 @@ import {
 import { nombreCompleto } from '../lib/personas';
 import { formatFechaHora } from '../lib/formato';
 import { mensajeError } from '../lib/errores';
+import { fechaLocalAIso } from '../lib/fechas';
+import { validarHoraFalla } from '../lib/horaFalla';
 import type { MaquinaLista, IntervencionCreada } from '../api/tipos';
 
 export function ReportarFalla() {
@@ -48,6 +51,8 @@ export function ReportarFalla() {
   // Estados del formulario
   const [maquinaId, setMaquinaId] = useState<string | null>(null);
   const [detieneMaquina, setDetieneMaquina] = useState<boolean | null>(null);
+  // HF1, 4.1: null mientras no se abre "¿Se rompió antes?" (la hora es la de carga)
+  const [horaFalla, setHoraFalla] = useState<string | null>(null);
   const [descripcion, setDescripcion] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -56,6 +61,7 @@ export function ReportarFalla() {
   const [errores, setErrores] = useState<{
     maquina?: string;
     detieneMaquina?: string;
+    horaFalla?: string;
     descripcion?: string;
     observaciones?: string;
   }>({});
@@ -179,6 +185,11 @@ export function ReportarFalla() {
       nuevosErrores.detieneMaquina = 'Indicá si la máquina quedó detenida.';
     }
 
+    if (horaFalla !== null) {
+      const errHora = validarHoraFalla(horaFalla);
+      if (errHora) nuevosErrores.horaFalla = errHora;
+    }
+
     const descLimpia = descripcion.trim();
     if (descLimpia.length < 5) {
       nuevosErrores.descripcion = 'Describí la falla (al menos 5 caracteres).';
@@ -205,6 +216,7 @@ export function ReportarFalla() {
       const res = await clienteApi.post<IntervencionCreada>('/api/intervenciones', {
         maquina_id: Number(maquinaId),
         detiene_maquina: detieneMaquina,
+        fecha_falla: horaFalla !== null ? fechaLocalAIso(horaFalla) ?? undefined : undefined,
         descripcion: descripcion.trim(),
         observaciones: observaciones.trim() || undefined,
       });
@@ -229,6 +241,7 @@ export function ReportarFalla() {
   const handleReportarOtra = () => {
     setMaquinaId(null);
     setDetieneMaquina(null);
+    setHoraFalla(null);
     setDescripcion('');
     setObservaciones('');
     setErrores({});
@@ -362,6 +375,15 @@ export function ReportarFalla() {
                 {errores.detieneMaquina}
               </Text>
             )}
+            <HoraDeLaFalla
+              valor={horaFalla}
+              onChange={(v) => {
+                setHoraFalla(v);
+                if (errores.horaFalla) setErrores((prev) => ({ ...prev, horaFalla: undefined }));
+              }}
+              error={errores.horaFalla}
+              disabled={enviando}
+            />
           </Stack>
 
           {/* 4. Descripción */}

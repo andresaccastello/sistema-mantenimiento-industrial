@@ -553,3 +553,19 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 4. **Regla para lo que venga: ningún proceso programado puede consultar la base con una frecuencia menor a 10 minutos,** porque impide que se suspenda. La futura recepción de facturas del SAE tiene que entrar por un aviso (un Worker de correo que llama a la API), no revisando una casilla cada minuto.
 
 **Motivo:** que la base pueda suspenderse cuando nadie usa el sistema, sin perder avisos ni demorar los de fallas.
+
+## D-043 — La hora de la falla es el límite inferior de los tiempos de una correctiva
+
+**Estado:** Aceptada
+
+1. **Por qué.** En planta, cuando se rompe una máquina, primero se llama al técnico y se avisa por otros medios; la falla se carga en el sistema después, a veces ya arreglada. Hasta acá, el límite inferior de todas las horas era la hora de carga (`fecha_creacion`): si la máquina paró a las 8:00 y la falla se cargó a las 10:00, esas dos horas no quedaban en ningún lado, la inactividad salía más corta que la real y un arreglo hecho antes de la carga no se podía registrar con su hora.
+2. **La hora de la falla** (`intervenciones.fecha_falla`, migración 032). Solo las correctivas; las preventivas la dejan en NULL, porque arrancan cuando se generan. Las correctivas que ya existían toman su hora de carga, así que sus valores no cambian.
+   - Nunca posterior a la carga (`fecha_falla <= fecha_creacion`), y el inicio del trabajo nunca anterior a la falla (`fecha_inicio >= fecha_falla`). Las dos reglas son `CHECK` y la API las valida con mensajes claros.
+   - **Al reportar**, es opcional: sin ella, es la hora de carga. Si viene, tiene que estar entre **7 días antes** y ahora, con un minuto de tolerancia por el reloj del equipo; fuera de eso, 422 `FECHA_FALLA_FUERA_DE_RANGO`. Si "detuvo la máquina", la detención empieza a la hora de la falla.
+   - **Se corrige después** con la edición de la intervención (`PATCH`, quien puede editarla), mientras no esté FINALIZADA ni CANCELADA. Los 7 días se cuentan desde la carga. No puede quedar después del inicio del trabajo ni del comienzo de ninguna detención. El cambio queda en la auditoría como `CORRECCION_FECHA` del campo `fecha_falla`, con el valor anterior, el nuevo y el usuario.
+3. **El límite inferior de las demás horas** pasa a ser `COALESCE(fecha_falla, fecha_creacion)`: registrar una detención después, iniciar, resolver ahora y reabrir con la máquina detenida. Finalizar sigue limitado por el inicio, y confirmar la recuperación, por el comienzo de la detención. Esperar repuestos y reanudar siguen sin fecha efectiva. Para las preventivas no cambia nada.
+4. **Tiempos.** En `v_intervencion_tiempos`, la espera y el tiempo total se cuentan desde la hora de la falla. La inactividad no cambia de fórmula: sale de los períodos de detención, que ahora pueden empezar a la hora real.
+5. **`fecha_creacion` no se toca nunca:** sigue siendo cuándo se registró. El detalle muestra las dos horas cuando difieren ("Falla: 8:00 · Cargada: 10:00"), y los avisos de una falla cargada con hora anterior también ("Falla a las 8:00, reportada a las 10:00").
+6. **Migraciones.** La 011 recrea `v_intervencion_tiempos` solo si `fecha_falla` todavía no existe; así, reaplicarla no vuelve a la vista vieja (regla de reaplicación de CLAUDE.md).
+
+**Motivo:** que los tiempos y la inactividad reflejen cuándo se rompió la máquina, no cuándo alguien pudo cargarlo.

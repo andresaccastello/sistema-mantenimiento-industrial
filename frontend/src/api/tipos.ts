@@ -247,6 +247,8 @@ export interface IntervencionDetalle {
   observaciones: string | null;
   trabajo_realizado: string | null;
   fecha_creacion: string;
+  /** D-043: la hora de la falla; null en las preventivas. */
+  fecha_falla: string | null;
   fecha_inicio: string | null;
   fecha_finalizacion: string | null;
   tiempo_inactividad_minutos: number | null;
@@ -339,6 +341,7 @@ export interface IntervencionCreada {
   descripcion: string;
   observaciones: string | null;
   fecha_creacion: string;
+  fecha_falla: string;
   detiene_maquina: boolean;
   periodo_detencion_id: number | null;
   maquina: {

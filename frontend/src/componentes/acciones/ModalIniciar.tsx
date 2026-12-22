@@ -20,7 +20,8 @@ export interface ModalIniciarProps {
   onCerrar: () => void;
   intervencionId: number;
   estadoAlAbrir: string;
-  fechaCreacion: string;
+  /** HF1, 2: la hora de la falla (o, en las preventivas, la creación). */
+  fechaMinima: string;
   tieneResponsable: boolean;
 }
 
@@ -29,7 +30,7 @@ export function ModalIniciar({
   onCerrar,
   intervencionId,
   estadoAlAbrir,
-  fechaCreacion,
+  fechaMinima,
   tieneResponsable,
 }: ModalIniciarProps) {
   const isMobile = useMediaQuery('(max-width: 48em)');
@@ -53,13 +54,13 @@ export function ModalIniciar({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const ahora = new Date();
-    const errMom = validarMomento(momentoAccion, fechaCreacion, ahora);
+    const errMom = validarMomento(momentoAccion, fechaMinima, ahora);
     if (errMom) {
       setErrorModal(errMom);
       return;
     }
 
-    const fIniIso = momentoAIso(momentoAccion, fechaCreacion);
+    const fIniIso = momentoAIso(momentoAccion, fechaMinima);
     const obsTrim = observacionTexto.trim();
 
     ejecutar(() =>
@@ -97,7 +98,7 @@ export function ModalIniciar({
           <SelectorMomento
             label="¿Cuándo empezó?"
             opcionAhoraLabel="Ahora"
-            minimo={fechaCreacion}
+            minimo={fechaMinima}
             value={momentoAccion}
             onChange={setMomentoAccion}
             disabled={guardando}

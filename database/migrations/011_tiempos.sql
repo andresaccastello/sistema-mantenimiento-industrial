@@ -61,8 +61,16 @@ WHERE h.id = uf.id
 -- - inactividad_en_curso: TRUE si posee un período de detención actualmente abierto.
 -- ----------------------------------------------------------------------------
 
-DROP VIEW IF EXISTS v_intervencion_tiempos;
-
+-- Regla de reaplicación (D-043): la 032 redefine esta vista para contar desde la hora de la falla.
+-- Si intervenciones.fecha_falla ya existe, la vista es la de la 032 y no se toca.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'intervenciones' AND column_name = 'fecha_falla'
+  ) THEN
+    DROP VIEW IF EXISTS v_intervencion_tiempos;
+    EXECUTE $vista$
 CREATE VIEW v_intervencion_tiempos AS
 WITH hist_seq AS (
   SELECT
@@ -145,7 +153,11 @@ SELECT
   tb.inactividad_minutos,
   tb.inactividad_en_curso
 FROM tiempos_base tb
-JOIN intervenciones i ON i.id = tb.intervencion_id;
+JOIN intervenciones i ON i.id = tb.intervencion_id
+$vista$;
+  END IF;
+END
+$$;
 
 -- ----------------------------------------------------------------------------
 -- 4. Función fn_inactividad_maquina(p_maquina_id, p_desde, p_hasta)

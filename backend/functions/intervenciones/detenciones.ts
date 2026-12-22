@@ -504,10 +504,10 @@ export async function registrarDetencionIntervencion(
     desde = new Date(resNow.rows[0].ahora).toISOString();
   }
 
-  // Validar fecha_creacion <= desde <= NOW()
+  // Validar hora de la falla (D-043; en las preventivas, la creación) <= desde <= NOW()
   const resCheck = await client.query(
     `SELECT (
-       $1::timestamptz >= fecha_creacion
+       $1::timestamptz >= COALESCE(fecha_falla, fecha_creacion)
        AND $1::timestamptz <= NOW() + INTERVAL '10 seconds'
      ) AS coherente
      FROM intervenciones
@@ -518,7 +518,7 @@ export async function registrarDetencionIntervencion(
     throw new ErrorNegocio(
       422,
       'FECHA_INCOHERENTE',
-      'La fecha de inicio de la detención debe ser mayor o igual a la creación de la intervención y menor o igual al instante actual'
+      'La fecha de inicio de la detención no puede ser anterior a la hora de la falla ni posterior al instante actual'
     );
   }
 

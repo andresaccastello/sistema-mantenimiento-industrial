@@ -627,7 +627,7 @@ test('Etapa 8 — Tiempos de gestión e inactividad real de las máquinas', asyn
       createdIntervencionIds.push(intId);
 
       // Ajustar fecha_creacion en la base para que el inicio (hace 5 h) sea posterior a la creación (hace 6 h)
-      await client.query("UPDATE intervenciones SET fecha_creacion = NOW() - INTERVAL '6 hours' WHERE id = $1", [intId]);
+      await client.query("UPDATE intervenciones SET fecha_creacion = NOW() - INTERVAL '6 hours', fecha_falla = NOW() - INTERVAL '6 hours' WHERE id = $1", [intId]);
       await client.query("UPDATE historial_estados_intervencion SET cambiado_en = NOW() - INTERVAL '6 hours' WHERE intervencion_id = $1 AND estado_nuevo = 'PENDIENTE'", [intId]);
 
       const hace5h = new Date(Date.now() - 5 * 3600 * 1000).toISOString();

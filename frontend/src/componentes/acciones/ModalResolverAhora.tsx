@@ -31,7 +31,8 @@ export interface ModalResolverAhoraProps {
   onCerrar: () => void;
   intervencionId: number;
   estadoAlAbrir: string;
-  fechaCreacion: string;
+  /** HF1, 2: la hora de la falla (o, en las preventivas, la creación). */
+  fechaMinima: string;
   periodoAbierto?: PeriodoDetencion | null;
   puedeConfirmarRecuperacion: boolean;
   /** PV2: una preventiva, para avisar de las tareas sin marcar. */
@@ -43,7 +44,7 @@ export function ModalResolverAhora({
   onCerrar,
   intervencionId,
   estadoAlAbrir,
-  fechaCreacion,
+  fechaMinima,
   periodoAbierto,
   puedeConfirmarRecuperacion,
   conTareas = false,
@@ -69,7 +70,7 @@ export function ModalResolverAhora({
 
   useEffect(() => {
     if (abierto) {
-      setFechaInicioResolver(fechaLocalTexto(new Date(fechaCreacion)));
+      setFechaInicioResolver(fechaLocalTexto(new Date(fechaMinima)));
       setTrabajoRealizadoTexto('');
       setEjecucionValor('');
       setMomentoAccion({ modo: 'ahora', fecha: null });
@@ -79,7 +80,7 @@ export function ModalResolverAhora({
       setObservacionRecuperacion('');
       setErrorModal(null);
     }
-  }, [abierto, fechaCreacion, setErrorModal]);
+  }, [abierto, fechaMinima, setErrorModal]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,7 +91,7 @@ export function ModalResolverAhora({
       setErrorModal('Indicá una fecha y hora de inicio válida.');
       return;
     }
-    const errIni = validarMomento({ modo: 'otra', fecha: fechaInicioResolver }, fechaCreacion, ahora);
+    const errIni = validarMomento({ modo: 'otra', fecha: fechaInicioResolver }, fechaMinima, ahora);
     if (errIni) {
       setErrorModal(errIni);
       return;
@@ -188,7 +189,7 @@ export function ModalResolverAhora({
               const str = typeof val === 'string' ? val : (val as any) instanceof Date ? fechaLocalTexto(val as Date) : '';
               setFechaInicioResolver(str);
             }}
-            minDate={fechaLocalTexto(new Date(fechaCreacion))}
+            minDate={fechaLocalTexto(new Date(fechaMinima))}
             maxDate={fechaLocalTexto(new Date())}
             disabled={guardando}
             required
@@ -222,7 +223,7 @@ export function ModalResolverAhora({
           <SelectorMomento
             label="¿Cuándo terminó?"
             opcionAhoraLabel="Ahora"
-            minimo={fechaInicioResolver ? fechaLocalAIso(fechaInicioResolver) : fechaCreacion}
+            minimo={fechaInicioResolver ? fechaLocalAIso(fechaInicioResolver) : fechaMinima}
             value={momentoAccion}
             onChange={setMomentoAccion}
             disabled={guardando}

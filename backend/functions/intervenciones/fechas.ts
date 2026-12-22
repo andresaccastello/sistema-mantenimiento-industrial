@@ -25,6 +25,39 @@ export async function ahoraNoAntesDe(
   return new Date(res.rows[0].ahora).toISOString();
 }
 
+/** D-043: la hora de la falla puede ser hasta 7 días anterior a la carga. */
+export const DIAS_HORA_FALLA = 7;
+
+/**
+ * Valida la hora de la falla (HF1, 1.2, 1.3 y 1.5): ISO con zona, entre `referencia` − 7 días y
+ * `referencia`, con un minuto de tolerancia por el reloj del equipo. `referencia` es la hora de carga:
+ * NOW() al crear (null) y fecha_creacion al corregir. Devuelve la hora, sin pasar de la referencia,
+ * para que nunca quede después de fecha_creacion. Fuera de rango: 422 FECHA_FALLA_FUERA_DE_RANGO.
+ */
+export async function validarFechaFalla(
+  client: pg.PoolClient,
+  valor: unknown,
+  referencia: string | Date | null
+): Promise<string> {
+  const iso = await validarFechaISO(client, valor, 'fecha_falla');
+  const ref = referencia instanceof Date ? referencia.toISOString() : referencia;
+  const res = await client.query(
+    `SELECT ($1::timestamptz >= x.ref - make_interval(days => $3::int)
+             AND $1::timestamptz <= x.ref + INTERVAL '1 minute') AS en_rango,
+            LEAST($1::timestamptz, x.ref) AS fecha
+     FROM (SELECT COALESCE($2::timestamptz, NOW()) AS ref) x`,
+    [iso, ref, DIAS_HORA_FALLA]
+  );
+  if (!res.rows[0].en_rango) {
+    throw new ErrorNegocio(
+      422,
+      'FECHA_FALLA_FUERA_DE_RANGO',
+      `La hora de la falla no puede ser posterior a la carga ni de más de ${DIAS_HORA_FALLA} días antes`
+    );
+  }
+  return new Date(res.rows[0].fecha).toISOString();
+}
+
 const ISO_TZ_REGEX =/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /**

@@ -9,7 +9,7 @@ import { registrarCambioEstado } from './cambioEstado.ts';
 import { registrarAuditoria, registrarNotificaciones } from './auditoria.ts';
 import { avisaDetencionPosterior } from './notificaciones.ts';
 import { AccionTransicion, buscarTransicion, transicionesDeAccion, TransicionDef } from './transiciones.ts';
-import { ahoraNoAntesDe, validarFechaISO } from './fechas.ts';
+import { ahoraNoAntesDe, validarFechaISO, validarFechaFalla } from './fechas.ts';
 import { validarDecisionRecuperacion, aplicarDecisionRecuperacion } from './recuperacion.ts';
 import { verificarRegistrarDetencion } from './detenciones.ts';
 export { verificarRegistrarDetencion };
@@ -646,7 +646,7 @@ export async function ejecutarTransicionServicio(
 
       const resValida = await client.query(
         `SELECT (
-           $1::timestamptz >= fecha_creacion 
+           $1::timestamptz >= COALESCE(fecha_falla, fecha_creacion)
            AND $1::timestamptz <= NOW() + INTERVAL '10 seconds'
          ) AS fecha_valida
          FROM intervenciones
@@ -658,7 +658,7 @@ export async function ejecutarTransicionServicio(
         throw new ErrorNegocio(
           422,
           'FECHA_INCOHERENTE',
-          'La fecha de inicio debe ser mayor o igual a la creación y menor o igual a la fecha actual'
+          'La fecha de inicio no puede ser anterior a la hora de la falla ni posterior a la fecha actual'
         );
       }
 
@@ -1054,10 +1054,10 @@ export async function resolverAhoraIntervencionServicio(
     fechaFinalizacion = await ahoraNoAntesDe(client, fechaInicio);
   }
 
-  // Coherencia: fecha_creacion <= fecha_inicio <= fecha_finalizacion <= NOW()
+  // Coherencia: hora de la falla (D-043; en las preventivas, la creación) <= fecha_inicio <= fecha_finalizacion <= NOW()
   const resCoherente = await client.query(
     `SELECT (
-       $1::timestamptz >= fecha_creacion
+       $1::timestamptz >= COALESCE(fecha_falla, fecha_creacion)
        AND $2::timestamptz >= $1::timestamptz
        AND $2::timestamptz <= NOW() + INTERVAL '10 seconds'
      ) AS coherente
@@ -1068,7 +1068,7 @@ export async function resolverAhoraIntervencionServicio(
     throw new ErrorNegocio(
       422,
       'FECHA_INCOHERENTE',
-      'Las fechas deben cumplir: fecha_creacion <= fecha_inicio <= fecha_finalizacion <= fecha actual'
+      'Las fechas deben cumplir: hora de la falla <= fecha_inicio <= fecha_finalizacion <= fecha actual'
     );
   }
 
@@ -1410,19 +1410,19 @@ export async function reabrirIntervencionServicio(
         desdeISO = await ahoraNoAntesDe(client, resUltimoHasta.rows[0].hasta);
       }
 
-      // Validar: desde >= fecha_creacion y desde <= NOW()
+      // Validar: desde >= hora de la falla (D-043; en las preventivas, la creación) y desde <= NOW()
       const resCheckCreacion = await client.query(
         `SELECT (
            $1::timestamptz >= $2::timestamptz
            AND $1::timestamptz <= NOW() + INTERVAL '10 seconds'
          ) AS coherente`,
-        [desdeISO, intervencion.fecha_creacion]
+        [desdeISO, intervencion.fecha_falla ?? intervencion.fecha_creacion]
       );
       if (!resCheckCreacion.rows[0] || !resCheckCreacion.rows[0].coherente) {
         throw new ErrorNegocio(
           422,
           'FECHA_INCOHERENTE',
-          'La fecha de la detención debe ser mayor o igual a la creación de la intervención y menor o igual al instante actual'
+          'La fecha de la detención no puede ser anterior a la hora de la falla ni posterior al instante actual'
         );
       }
 
@@ -1841,15 +1841,15 @@ export async function editarIntervencionServicio(
 
   await verificarEditar(client, intervencion, maquina, usuario);
 
-  // 4. Campos aceptados: solo descripcion y observaciones (además de estado_esperado)
+  // 4. Campos aceptados: descripcion, observaciones y fecha_falla (HF1, 1.5), además de estado_esperado
   for (const key of Object.keys(body)) {
-    if (!['estado_esperado', 'descripcion', 'observaciones'].includes(key)) {
+    if (!['estado_esperado', 'descripcion', 'observaciones', 'fecha_falla'].includes(key)) {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', `Campo no permitido para edición: ${key}`);
     }
   }
 
-  if (body.descripcion === undefined && body.observaciones === undefined) {
-    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Debe especificar al menos descripción u observaciones');
+  if (body.descripcion === undefined && body.observaciones === undefined && body.fecha_falla === undefined) {
+    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Debe especificar al menos descripción, observaciones u hora de la falla');
   }
 
   let nuevaDescripcion = intervencion.descripcion;
@@ -1890,8 +1890,46 @@ export async function editarIntervencionServicio(
     }
   }
 
+  // HF1, 1.5: corregir la hora de la falla (solo correctivas)
+  const fechaFallaAnterior = intervencion.fecha_falla ? new Date(intervencion.fecha_falla).toISOString() : null;
+  let nuevaFechaFalla = fechaFallaAnterior;
+  let cambioFechaFalla = false;
+  if (body.fecha_falla !== undefined) {
+    const resTipo = await client.query('SELECT codigo FROM tipos_intervencion WHERE id = $1', [
+      intervencion.tipo_intervencion_id,
+    ]);
+    if (resTipo.rows[0]?.codigo !== 'CORRECTIVO') {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Solo las intervenciones correctivas tienen hora de la falla');
+    }
+    // Entre 7 días antes de la carga y la carga
+    const fechaFalla = await validarFechaFalla(client, body.fecha_falla, intervencion.fecha_creacion);
+    // Nunca después del inicio del trabajo ni del comienzo de una detención
+    const resOrden = await client.query(
+      `SELECT (
+         $1::timestamptz <= COALESCE(i.fecha_inicio, 'infinity'::timestamptz)
+         AND $1::timestamptz <= COALESCE(
+           (SELECT MIN(p.desde) FROM intervencion_periodos_detencion p WHERE p.intervencion_id = i.id),
+           'infinity'::timestamptz
+         )
+       ) AS coherente
+       FROM intervenciones i WHERE i.id = $2`,
+      [fechaFalla, intervencionId]
+    );
+    if (!resOrden.rows[0]?.coherente) {
+      throw new ErrorNegocio(
+        422,
+        'FECHA_INCOHERENTE',
+        'La hora de la falla no puede quedar después del inicio del trabajo ni del comienzo de una detención'
+      );
+    }
+    if (fechaFallaAnterior === null || new Date(fechaFalla).getTime() !== new Date(fechaFallaAnterior).getTime()) {
+      nuevaFechaFalla = fechaFalla;
+      cambioFechaFalla = true;
+    }
+  }
+
   // 6. Sin cambios
-  if (!cambioDescripcion && !cambioObservaciones) {
+  if (!cambioDescripcion && !cambioObservaciones && !cambioFechaFalla) {
     throw new ErrorNegocio(422, 'SIN_CAMBIOS', 'Los valores enviados no presentan cambios respecto de los actuales');
   }
 
@@ -1900,9 +1938,10 @@ export async function editarIntervencionServicio(
     `UPDATE intervenciones
      SET descripcion = $1,
          observaciones = $2,
+         fecha_falla = $4,
          actualizado_en = NOW()
      WHERE id = $3`,
-    [nuevaDescripcion, nuevoObservaciones, intervencionId]
+    [nuevaDescripcion, nuevoObservaciones, intervencionId, nuevaFechaFalla]
   );
 
   // 7. Auditoría EDICION por campo modificado
@@ -1930,8 +1969,20 @@ export async function editarIntervencionServicio(
     });
   }
 
+  if (cambioFechaFalla) {
+    await registrarAuditoria(client, {
+      intervencionId,
+      tipoEvento: 'CORRECCION_FECHA',
+      campo: 'fecha_falla',
+      valorAnterior: fechaFallaAnterior,
+      valorNuevo: nuevaFechaFalla,
+      motivo: 'Corrección de la hora de la falla',
+      usuarioId: usuario.id,
+    });
+  }
+
   const resAct = await client.query(
-    `SELECT i.id, i.descripcion, i.observaciones, i.estado, i.actualizado_en
+    `SELECT i.id, i.descripcion, i.observaciones, i.estado, i.fecha_falla, i.actualizado_en
      FROM intervenciones i
      WHERE i.id = $1`,
     [intervencionId]
@@ -1943,6 +1994,7 @@ export async function editarIntervencionServicio(
     descripcion: row.descripcion,
     observaciones: row.observaciones,
     estado: row.estado,
+    fecha_falla: row.fecha_falla,
     actualizado_en: row.actualizado_en,
   };
 }

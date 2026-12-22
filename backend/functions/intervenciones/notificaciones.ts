@@ -21,6 +21,26 @@ export interface IntervencionDatosNotif {
   tiene_periodo_abierto: boolean;
   criticidad_prioridad_alta: boolean;
   criticidad_nombre: string;
+  /** HF1, 4.4: "Falla a las 8:00, reportada a las 10:00. " si se cargó con una hora anterior; si no, vacío. */
+  texto_hora_falla: string;
+}
+
+/**
+ * HF1, 4.4: las dos horas de una falla cargada con hora anterior, en la zona horaria del sistema.
+ * El mismo día: "Falla a las 8:00, reportada a las 10:00. ". Otro día, con la fecha de cada una.
+ */
+export function textoHoraFalla(r: {
+  falla_anterior: boolean;
+  falla_hora: string | null;
+  falla_dia: string | null;
+  carga_hora: string | null;
+  carga_dia: string | null;
+}): string {
+  if (!r.falla_anterior) return '';
+  if (r.falla_dia === r.carga_dia) {
+    return `Falla a las ${r.falla_hora}, reportada a las ${r.carga_hora}. `;
+  }
+  return `Falla el ${r.falla_dia} a las ${r.falla_hora}, reportada el ${r.carga_dia} a las ${r.carga_hora}. `;
 }
 
 export interface CandidatoNotificacion {
@@ -201,8 +221,20 @@ export async function registrarNotificaciones(
            EXISTS(
              SELECT 1 FROM intervencion_periodos_detencion ipd
              WHERE ipd.intervencion_id = i.id AND ipd.hasta IS NULL
-           ) AS tiene_periodo_abierto
+           ) AS tiene_periodo_abierto,
+           (i.fecha_falla IS NOT NULL
+             AND date_trunc('minute', i.fecha_falla) < date_trunc('minute', i.fecha_creacion)) AS falla_anterior,
+           to_char(i.fecha_falla AT TIME ZONE z.zona, 'FMHH24:MI') AS falla_hora,
+           to_char(i.fecha_falla AT TIME ZONE z.zona, 'DD/MM') AS falla_dia,
+           to_char(i.fecha_creacion AT TIME ZONE z.zona, 'FMHH24:MI') AS carga_hora,
+           to_char(i.fecha_creacion AT TIME ZONE z.zona, 'DD/MM') AS carga_dia
          FROM intervenciones i
+         CROSS JOIN (
+           SELECT COALESCE(
+             (SELECT zona_horaria FROM configuracion_sistema WHERE id = 1),
+             'America/Argentina/Buenos_Aires'
+           ) AS zona
+         ) z
          JOIN maquinas m ON m.id = i.maquina_id
          LEFT JOIN criticidades c ON c.id = m.criticidad_id
          LEFT JOIN sectores s ON s.id = m.sector_id
@@ -228,6 +260,7 @@ export async function registrarNotificaciones(
         tiene_periodo_abierto: Boolean(r.tiene_periodo_abierto),
         criticidad_prioridad_alta: Boolean(r.criticidad_prioridad_alta),
         criticidad_nombre: r.criticidad_nombre || '',
+        texto_hora_falla: textoHoraFalla(r),
       };
       cacheIntervenciones.set(intervencionId, intervencion);
     }
@@ -251,7 +284,7 @@ export async function registrarNotificaciones(
       autorId = sistemaId;
       const nombreMaq = [intervencion.maquina_codigo, intervencion.maquina_nombre].filter(Boolean).join(' · ');
       const titulo = `Parada crítica: ${nombreMaq}`;
-      const mensaje = `Sector: ${sectorNombre}. ${descCorta}`;
+      const mensaje = `${intervencion.texto_hora_falla}Sector: ${sectorNombre}. ${descCorta}`;
 
       const usuariosCriticas = await usuariosConPermiso(client, 'NOTIFICACIONES_CRITICAS_RECIBIR');
       for (const u of usuariosCriticas) {
@@ -278,7 +311,7 @@ export async function registrarNotificaciones(
         : esCritica
           ? `Nueva falla en ${maquinaNombre} — criticidad ${intervencion.criticidad_nombre}`
           : `Nueva falla en ${maquinaNombre}`;
-      const mensaje = `Sector: ${sectorNombre}. ${descCorta}`;
+      const mensaje = `${intervencion.texto_hora_falla}Sector: ${sectorNombre}. ${descCorta}`;
 
       const usuariosFallas = await usuariosConPermiso(client, 'NOTIFICACIONES_FALLAS_RECIBIR');
       for (const u of usuariosFallas) {

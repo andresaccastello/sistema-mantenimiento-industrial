@@ -1404,7 +1404,7 @@ test('Etapa 4A — Motor de estados: núcleo, asignación e inicio del trabajo',
 
       // 3. Fecha válida con -03:00 -> 200 y guarda el instante correcto
       // Ajustar fecha_creacion por SQL a 1 hora atrás para no depender de latencia de red
-      await client.query("UPDATE intervenciones SET fecha_creacion = NOW() - INTERVAL '1 hour' WHERE id = $1", [intId]);
+      await client.query("UPDATE intervenciones SET fecha_creacion = NOW() - INTERVAL '1 hour', fecha_falla = NOW() - INTERVAL '1 hour' WHERE id = $1", [intId]);
 
       const now = new Date();
       const dateValida = new Date(now.getTime() - 30 * 60 * 1000); // 30 minutos atrás
