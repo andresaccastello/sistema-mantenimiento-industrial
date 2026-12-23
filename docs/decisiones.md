@@ -570,3 +570,27 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 6. **Migraciones.** La 011 recrea `v_intervencion_tiempos` solo si `fecha_falla` todavía no existe; así, reaplicarla no vuelve a la vista vieja (regla de reaplicación de CLAUDE.md).
 
 **Motivo:** que los tiempos y la inactividad reflejen cuándo se rompió la máquina, no cuándo alguien pudo cargarlo.
+
+## D-044 — Fotos en las intervenciones
+
+**Estado:** Aceptada
+
+1. **Por qué.** Una foto de la pieza rota explica más que la descripción, y deja un antes y un después en el historial. Se reutiliza lo de los archivos de la máquina (D-038): el mismo bucket, la subida firmada desde el navegador y el achicado de las fotos.
+2. **Siempre opcionales.** Nunca impiden reportar, iniciar ni finalizar. Primero se guarda el reporte y después suben las fotos: si una subida falla, la falla queda reportada igual y la foto se puede reintentar.
+3. **Hasta 5 por intervención,** contando las confirmadas y las que están subiendo. El límite se controla en la API con la intervención bloqueada, para que dos subidas a la vez no lo pasen (409 `LIMITE_DE_FOTOS`).
+4. **Solo fotos** JPEG, PNG o WEBP, de hasta 10 MB después de achicarlas. Un PDF da 422 `DATOS_INVALIDOS`: las facturas y los remitos van por administración.
+5. **Quién las ve:** quien puede ver la intervención, con el mismo alcance que el detalle; si no la ve, 404.
+6. **Quién las agrega:**
+   - PENDIENTE: quien la reportó y quien puede gestionarla;
+   - EN_PROCESO y EN_ESPERA_REPUESTOS: quien la reportó, el responsable y quien puede gestionarla;
+   - FINALIZADA: solo con `INTERVENCIONES_CORREGIR`;
+   - CANCELADA o eliminada: nadie.
+
+   "Quien puede gestionarla" es quien tiene `INTERVENCIONES_GESTIONAR` con alcance sobre la intervención. No se usa `DOCUMENTOS_GESTIONAR`, que es de las máquinas y el operario no lo tiene. No hay permisos nuevos.
+7. **Quién las borra:** quien la subió y quien puede gestionarla, mientras la intervención no esté FINALIZADA ni CANCELADA; con la intervención FINALIZADA, solo con `INTERVENCIONES_CORREGIR`. Se borran el objeto y la fila, como en los archivos de la máquina.
+8. **La confirmación** la hace quien subió la foto, con la intervención todavía visible; el objeto tiene que coincidir en tamaño y tipo (422 `ARCHIVO_NO_COINCIDE`, y se borran la fila y el objeto). Si un reintento encuentra vencida la URL de la subida, el front borra su fila pendiente y pide una nueva, para que no ocupe un lugar.
+9. **La limpieza** de las subidas sin confirmar de más de 24 horas es la misma de los archivos de la máquina; cada tabla limpia las suyas cuando se pide una subida.
+10. **Eliminar una intervención cargada por error** (RN-26): tener fotos no cuenta como actividad. Las fotos quedan guardadas y dejan de verse, porque la eliminación es lógica.
+11. **Ni auditoría ni avisos:** la fila ya dice quién la subió y cuándo. El uso de espacio de Configuración → Archivos suma también las fotos.
+
+**Motivo:** que el operario muestre la falla con una foto, sin que eso frene el reporte ni agregue permisos nuevos.

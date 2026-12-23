@@ -50,3 +50,36 @@ export function validarNombreArchivo(val: unknown): string {
 export function claveDeArchivo(maquinaId: number, tipoMime: string): string {
   return `maquinas/${maquinaId}/${crypto.randomUUID()}.${EXTENSIONES[tipoMime]}`;
 }
+
+// -------------------------------------------------------------
+// FT1: las fotos de las intervenciones (D-044)
+// -------------------------------------------------------------
+
+/** Solo fotos: un PDF no va acá (las facturas y los remitos van por administración). */
+export const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+/** 10 MB, después de achicarla */
+export const TAMANO_MAXIMO_FOTO = 10 * 1024 * 1024;
+
+/** Hasta 5 por intervención, contando las confirmadas y las que están subiendo. */
+export const MAXIMO_FOTOS = 5;
+
+export function validarTipoFoto(val: unknown): string {
+  if (typeof val !== 'string' || !(TIPOS_FOTO as readonly string[]).includes(val)) {
+    throw invalido('Solo se pueden subir fotos JPEG, PNG o WEBP');
+  }
+  return val;
+}
+
+export function validarTamanoFoto(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 1) {
+    throw invalido('El campo tamano_bytes debe ser un entero mayor que 0');
+  }
+  if (val > TAMANO_MAXIMO_FOTO) throw invalido('La foto no puede pasar de 10 MB');
+  return val;
+}
+
+/** intervenciones/<intervencion_id>/<uuid>.<ext> */
+export function claveDeFoto(intervencionId: number, tipoMime: string): string {
+  return `intervenciones/${intervencionId}/${crypto.randomUUID()}.${EXTENSIONES[tipoMime]}`;
+}

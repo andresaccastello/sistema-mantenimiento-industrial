@@ -206,12 +206,17 @@ export const LIMITE_GRATIS_BYTES = 10 * 1024 * 1024 * 1024;
 /**
  * GET /api/configuracion/almacenamiento (MQ2, sección 3)
  * Si la subida está habilitada, con qué transporte, y cuánto ocupan los archivos confirmados.
+ * FT1, 3.4: suma también las fotos de las intervenciones.
  */
 configuracionApp.get('/almacenamiento', ...gestiona, async (c) => {
   try {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS archivos, COALESCE(sum(tamano_bytes), 0)::bigint AS bytes
-       FROM maquina_documentos WHERE origen = 'ARCHIVO' AND estado = 'LISTO'`
+       FROM (
+         SELECT tamano_bytes FROM maquina_documentos WHERE origen = 'ARCHIVO' AND estado = 'LISTO'
+         UNION ALL
+         SELECT tamano_bytes FROM intervencion_fotos WHERE estado = 'LISTO'
+       ) archivos`
     );
     const estado = estadoAlmacenamiento();
     return c.json({

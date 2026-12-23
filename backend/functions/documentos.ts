@@ -6,12 +6,13 @@ import { conTransaccion } from './intervenciones/transaccion.ts';
 import { leerCuerpoObjeto } from './validations.ts';
 import { parseIdRuta } from './repuestos/validaciones.ts';
 import { textoObligatorio, textoOpcional } from './preventivos/validaciones.ts';
+import { tipoBase } from './archivos/almacenamiento.ts';
 import {
-  obtenerAlmacenamiento,
-  sanitizarErrorAlmacenamiento,
-  tipoBase,
-  type Almacenamiento,
-} from './archivos/almacenamiento.ts';
+  almacenamientoActivo,
+  almacenamientoNoResponde,
+  borrarObjetos,
+  limpiarPendientesViejos as limpiarPendientes,
+} from './archivos/operaciones.ts';
 import { claveDeArchivo, validarNombreArchivo, validarTamano, validarTipoMime } from './archivos/validaciones.ts';
 
 /**
@@ -37,36 +38,6 @@ function maquinaNoEncontrada(): ErrorNegocio {
 
 function documentoNoEncontrado(): ErrorNegocio {
   return new ErrorNegocio(404, 'DOCUMENTO_NO_ENCONTRADO', 'El documento no existe');
-}
-
-function archivosNoDisponibles(): ErrorNegocio {
-  return new ErrorNegocio(503, 'ARCHIVOS_NO_DISPONIBLES', 'La subida de archivos no está configurada');
-}
-
-/** Una falla de R2: se registra sin credenciales ni firmas, y se responde 503. */
-function almacenamientoNoResponde(que: string, error: unknown): ErrorNegocio {
-  console.error(`[archivos] Falló ${que}: ${sanitizarErrorAlmacenamiento(error)}`);
-  return new ErrorNegocio(503, 'ARCHIVOS_NO_DISPONIBLES', 'El almacenamiento de archivos no respondió. Probá de nuevo');
-}
-
-function almacenamientoActivo(): Almacenamiento {
-  const almacenamiento = obtenerAlmacenamiento();
-  if (!almacenamiento) throw archivosNoDisponibles();
-  return almacenamiento;
-}
-
-/** Borra objetos sin frenar: si falla, la clave queda huérfana y se registra en el log. */
-async function borrarObjetos(claves: string[], motivo: string) {
-  if (claves.length === 0) return;
-  const almacenamiento = obtenerAlmacenamiento();
-  for (const clave of claves) {
-    try {
-      if (!almacenamiento) throw new Error('la subida de archivos no está configurada');
-      await almacenamiento.borrar(clave);
-    } catch (error) {
-      console.error(`[archivos] Clave huérfana (${motivo}): ${clave}. ${sanitizarErrorAlmacenamiento(error)}`);
-    }
-  }
 }
 
 function validarTitulo(val: unknown): string {
@@ -126,16 +97,8 @@ async function obtenerDocumento(id: number) {
 }
 
 /** La limpieza (sección 2): los PENDIENTE de más de 24 horas, de cualquier máquina, objeto y fila. */
-async function limpiarPendientesViejos() {
-  const res = await pool.query(
-    `DELETE FROM maquina_documentos
-     WHERE estado = 'PENDIENTE' AND creado_en < NOW() - INTERVAL '24 hours'
-     RETURNING clave`
-  );
-  await borrarObjetos(
-    res.rows.map((r) => r.clave as string).filter(Boolean),
-    'limpieza de subidas sin confirmar'
-  );
+function limpiarPendientesViejos() {
+  return limpiarPendientes('maquina_documentos');
 }
 
 // -------------------------------------------------------------

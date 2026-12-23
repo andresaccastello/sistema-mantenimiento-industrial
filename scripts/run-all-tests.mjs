@@ -71,6 +71,7 @@ const TABLAS_CONTROL = [
   'rutina_registros',
   'maquina_documentos',
   'intentos_ingreso',
+  'intervencion_fotos',
 ];
 
 async function contarFilas() {

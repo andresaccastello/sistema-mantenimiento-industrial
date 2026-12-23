@@ -24,6 +24,7 @@ import { clienteApi } from '../api/cliente';
 import { EncabezadoPagina } from '../componentes/EncabezadoPagina';
 import { EstadoBadge } from '../componentes/EstadoBadge';
 import { ConfirmacionReporte } from '../componentes/reportar/ConfirmacionReporte';
+import { SelectorFotos } from '../componentes/fotos/SelectorFotos';
 import { HoraDeLaFalla } from '../componentes/reportar/HoraDeLaFalla';
 import { useModoSimple } from '../lib/useModoSimple';
 import {
@@ -55,6 +56,8 @@ export function ReportarFalla() {
   const [horaFalla, setHoraFalla] = useState<string | null>(null);
   const [descripcion, setDescripcion] = useState('');
   const [observaciones, setObservaciones] = useState('');
+  // FT1, 4.1: las fotos suben después de guardar el reporte, en la confirmación
+  const [fotos, setFotos] = useState<File[]>([]);
   const [enviando, setEnviando] = useState(false);
 
   // Errores de validación
@@ -244,6 +247,7 @@ export function ReportarFalla() {
     setHoraFalla(null);
     setDescripcion('');
     setObservaciones('');
+    setFotos([]);
     setErrores({});
     setReporteCreado(null);
   };
@@ -256,6 +260,7 @@ export function ReportarFalla() {
         etiquetaMaquina={maquinaElegida ? etiquetaMaquina(maquinaElegida) : reporteCreado.maquina.nombre}
         modoSimple={modoSimple}
         onReportarOtra={handleReportarOtra}
+        fotos={fotos}
       />
     );
   }
@@ -408,6 +413,7 @@ export function ReportarFalla() {
                 {descripcion.length}/2000
               </Text>
             </Group>
+            <SelectorFotos fotos={fotos} onCambiar={setFotos} deshabilitado={enviando} />
           </Stack>
 
           {/* 5. Observaciones */}

@@ -1153,5 +1153,7 @@ import intervencionCostosApp from './intervencionCostos.ts';
 intervencionesApp.route('/', intervencionCostosApp);
 import intervencionTareasApp from './intervencionTareas.ts';
 intervencionesApp.route('/', intervencionTareasApp);
+import intervencionFotosApp from './intervencionFotos.ts';
+intervencionesApp.route('/', intervencionFotosApp);
 
 export default intervencionesApp;

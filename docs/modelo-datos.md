@@ -137,6 +137,9 @@ Los medidores de una máquina (D-023): `maquina_id`, `nombre` (hasta 60, único 
 ### lecturas_medidor
 Las lecturas acumuladas de un medidor: `medidor_id`, `valor` (`numeric(14,2)`, mayor o igual que 0), `registrada_en`, `registrada_por_usuario_id`, `origen` (`MANUAL` o `TAREA`), `intervencion_tarea_id` (va si y solo si el origen es `TAREA`) y `observacion` (hasta 200). Una lectura mal cargada se anula: `anulada_en`, `anulada_por_usuario_id` y `motivo_anulacion` van los tres o ninguno. La última vigente es la de mayor valor; a igual valor, la de mayor id.
 
+### intervencion_fotos
+Las fotos de una intervención (D-044, migración 033), en el almacenamiento de objetos: `intervencion_id` (con índice), `clave` (única, `intervenciones/<intervencion_id>/<uuid>.<ext>`), `nombre_archivo`, `tipo_mime` (`image/jpeg`, `image/png` o `image/webp`), `tamano_bytes` (mayor que 0), `estado` (`PENDIENTE` hasta que se confirma la subida, después `LISTO`), `creado_por_usuario_id` y `creado_en`. Hasta 5 por intervención, contando las pendientes. No van en la auditoría.
+
 ### documentos
 Metadatos de documentación asociada a máquinas o intervenciones.
 

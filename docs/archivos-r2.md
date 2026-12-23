@@ -4,6 +4,8 @@ Los pasos para que la ficha de la máquina pueda subir PDF y fotos (Etapa MQ2, d
 
 **Ningún secreto va en un archivo del repositorio ni en un chat.** El Access Key ID y el Secret del paso 3 van solo en variables de entorno.
 
+El mismo bucket guarda también las **fotos de las intervenciones** (Etapa FT1, D-044), en la carpeta `intervenciones/<id de la intervención>/`; los archivos de las máquinas van en `maquinas/<id de la máquina>/`. El CORS no cambia: es el mismo bucket y la misma dirección del front.
+
 Mientras R2 no esté configurado, el sistema anda igual: el botón "Subir archivo" no aparece, los enlaces siguen funcionando, y en **Configuración → Archivos** dice "La subida de archivos no está configurada".
 
 ---

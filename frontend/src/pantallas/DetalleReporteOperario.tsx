@@ -30,6 +30,7 @@ import { itemHistorial } from '../lib/intervenciones';
 import { obtenerInfoEstado } from '../lib/estados';
 import { mensajeError, ApiError } from '../lib/errores';
 import type { IntervencionDetalle } from '../api/tipos';
+import { BloqueFotos } from '../componentes/fotos/BloqueFotos';
 
 export function DetalleReporteOperario() {
   const { id } = useParams<{ id: string }>();
@@ -280,6 +281,9 @@ export function DetalleReporteOperario() {
           )}
         </Stack>
       </Card>
+
+      {/* FT1: fotos */}
+      <BloqueFotos intervencionId={reporte.id} />
 
       {/* Tarjeta Historial */}
       <Card withBorder radius="md" p="md">

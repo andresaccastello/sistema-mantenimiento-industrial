@@ -335,6 +335,47 @@ export interface UsoAlmacenamiento {
   limite_gratis_bytes: number;
 }
 
+/** FT1: una foto confirmada de GET /api/intervenciones/:id/fotos */
+export interface FotoIntervencion {
+  id: number;
+  intervencion_id: number;
+  nombre_archivo: string;
+  tipo_mime: string;
+  tamano_bytes: number;
+  creado_por: { id: number; nombre: string; apellido: string | null };
+  creado_en: string;
+  puede_borrar: boolean;
+  /** Firmada por 5 minutos */
+  url: string;
+  url_expira_en: string;
+}
+
+/** FT1: GET /api/intervenciones/:id/fotos */
+export interface FotosIntervencion {
+  fotos: FotoIntervencion[];
+  puede_agregar: boolean;
+  /** Cuántas más entran: las confirmadas y las que están subiendo cuentan. */
+  restantes: number;
+  maximo: number;
+}
+
+/** FT1: POST /api/intervenciones/:id/fotos/subida */
+export interface CuerpoSubidaFoto {
+  nombre_archivo: string;
+  tipo_mime: string;
+  tamano_bytes: number;
+}
+
+/** FT1: la respuesta del POST …/fotos/subida */
+export interface SubidaFoto {
+  id: number;
+  url_subida: string;
+  expira_en: string;
+}
+
+/** FT1: POST /api/intervenciones/:id/fotos/:fotoId/confirmar */
+export type FotoConfirmada = Omit<FotoIntervencion, 'puede_borrar' | 'url' | 'url_expira_en'>;
+
 export interface IntervencionCreada {
   id: number;
   estado: string;

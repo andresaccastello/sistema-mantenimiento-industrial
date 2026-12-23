@@ -41,6 +41,7 @@ import { DetencionesIntervencion } from '../componentes/intervenciones/Detencion
 import { HistorialIntervencion } from '../componentes/intervenciones/HistorialIntervencion';
 import { TiemposIntervencion } from '../componentes/intervenciones/TiemposIntervencion';
 import { ModalHoraFalla } from '../componentes/intervenciones/ModalHoraFalla';
+import { BloqueFotos } from '../componentes/fotos/BloqueFotos';
 import { limiteInferiorHoras } from '../lib/horaFalla';
 import { mensajeError, requiereRecargar, ApiError } from '../lib/errores';
 import type { IntervencionDetalle, PeriodoDetencion } from '../api/tipos';
@@ -276,6 +277,9 @@ export function DetalleIntervencion() {
             )}
 
             {reporte.plan && <BloqueTareasIntervencion intervencionId={reporte.id} estadoIntervencion={reporte.estado} />}
+
+            {/* FT1: fotos */}
+            <BloqueFotos intervencionId={reporte.id} />
 
             {/* Repuestos usados y Pedidos */}
             <BloqueRepuestosIntervencion

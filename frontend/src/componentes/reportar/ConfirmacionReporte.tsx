@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Box, Button, Card, Center, Group, Stack, Text, Title } from '@mantine/core';
+import { Box, Button, Card, Center, Group, Modal, Stack, Text, Title } from '@mantine/core';
 import { IconCircleCheck } from '@tabler/icons-react';
 import type { IntervencionCreada } from '../../api/tipos';
 import { EstadoBadge } from '../EstadoBadge';
+import { SubidaFotosReporte } from '../fotos/SubidaFotosReporte';
 
 interface Props {
   reporteCreado: IntervencionCreada;
@@ -11,12 +13,18 @@ interface Props {
   /** Con el modo simple, el operario vuelve a sus reportes; si no, al inicio. */
   modoSimple: boolean;
   onReportarOtra: () => void;
+  /** FT1, 4.2: las fotos elegidas, que suben acá, con el reporte ya guardado. */
+  fotos?: File[];
 }
 
 /** La confirmación después de reportar una falla. */
-export function ConfirmacionReporte({ reporteCreado, etiquetaMaquina, modoSimple, onReportarOtra }: Props) {
+export function ConfirmacionReporte({ reporteCreado, etiquetaMaquina, modoSimple, onReportarOtra, fotos = [] }: Props) {
   const navigate = useNavigate();
   const maqResp = reporteCreado.maquina;
+  const [subiendo, setSubiendo] = useState(false);
+  // Irse con fotos subiendo: primero se avisa (4.2)
+  const [salida, setSalida] = useState<(() => void) | null>(null);
+  const salir = (accion: () => void) => (subiendo ? setSalida(() => accion) : accion());
 
   return (
     <Center py="xl">
@@ -48,11 +56,15 @@ export function ConfirmacionReporte({ reporteCreado, etiquetaMaquina, modoSimple
             <EstadoBadge entidad="maquina" estado={maqResp.estado_actual} size="md" />
           </Group>
 
+          {fotos.length > 0 && (
+            <SubidaFotosReporte intervencionId={reporteCreado.id} fotos={fotos} onEnCurso={setSubiendo} />
+          )}
+
           <Stack gap="sm" w="100%" mt="lg">
             <Button
               size="lg"
               color="marca"
-              onClick={() => navigate(`/intervenciones/${reporteCreado.id}`)}
+              onClick={() => salir(() => navigate(`/intervenciones/${reporteCreado.id}`))}
             >
               Ver el reporte
             </Button>
@@ -61,7 +73,7 @@ export function ConfirmacionReporte({ reporteCreado, etiquetaMaquina, modoSimple
               size="lg"
               variant="light"
               color="marca"
-              onClick={onReportarOtra}
+              onClick={() => salir(onReportarOtra)}
             >
               Reportar otra falla
             </Button>
@@ -70,13 +82,34 @@ export function ConfirmacionReporte({ reporteCreado, etiquetaMaquina, modoSimple
               size="lg"
               variant="subtle"
               color="gray"
-              onClick={() => navigate(modoSimple ? '/mis-reportes' : '/')}
+              onClick={() => salir(() => navigate(modoSimple ? '/mis-reportes' : '/'))}
             >
               {modoSimple ? 'Ver mis reportes' : 'Ir al inicio'}
             </Button>
           </Stack>
         </Stack>
       </Card>
+
+      <Modal opened={salida !== null} onClose={() => setSalida(null)} title="Hay fotos subiendo" centered>
+        <Stack gap="md">
+          <Text size="sm">El reporte ya quedó guardado. Si salís ahora, las fotos que faltan no se suben.</Text>
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={() => setSalida(null)}>
+              Esperar
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                const accion = salida;
+                setSalida(null);
+                accion?.();
+              }}
+            >
+              Salir igual
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Center>
   );
 }

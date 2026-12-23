@@ -421,7 +421,7 @@ Todo en **una única transacción**: o se completa todo, o no se guarda nada.
 | RN-23 | **Cancelación:** para lo que no corresponde ejecutar; el motivo es obligatorio. | `[APROBADO]` |
 | RN-24 | Toda intervención con trabajo efectivo, tiempo o gastos se conserva y **no puede eliminarse**. | `[APROBADO]` |
 | RN-25 | Una falla resuelta en minutos queda registrada como `FINALIZADA`. | `[APROBADO]` |
-| RN-26 | Criterio de "sin actividad relevante" para eliminar: estado `PENDIENTE`; sin `fecha_inicio`; sin renglones de costo; sin repuestos asociados; sin movimientos de stock; sin documentos; historial solo con la fila inicial. | `[PROPUESTA]` |
+| RN-26 | Criterio de "sin actividad relevante" para eliminar: estado `PENDIENTE`; sin `fecha_inicio`; sin renglones de costo; sin repuestos asociados; sin movimientos de stock; sin documentos; historial solo con la fila inicial. Las fotos no cuentan como actividad (D-044). | `[PROPUESTA]` |
 | RN-27 | La eliminación **física** de intervenciones no está permitida desde la aplicación. | `[PROPUESTA]` |
 | RN-28 | Una `FINALIZADA` o `CANCELADA` no puede eliminarse lógicamente. | `[PROPUESTA]` |
 | RN-29 | Una `FINALIZADA` puede reabrirse (a `EN_PROCESO`) con permiso y motivo; una `CANCELADA` no. | `[APROBADO]` (reapertura) |
