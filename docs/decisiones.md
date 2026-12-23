@@ -594,3 +594,20 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 11. **Ni auditoría ni avisos:** la fila ya dice quién la subió y cuándo. El uso de espacio de Configuración → Archivos suma también las fotos.
 
 **Motivo:** que el operario muestre la falla con una foto, sin que eso frene el reporte ni agregue permisos nuevos.
+
+## D-045 — El front en Cloudflare Workers
+
+**Estado:** Aceptada
+
+1. **Por qué.** El plan gratis de Vercel es solo para uso personal o no comercial, y GI-RE es una empresa. El front pasa a **Cloudflare Workers con archivos estáticos**, en la misma cuenta que los archivos (R2, D-038). Se hace ahora porque cambia la dirección web y todavía casi no se usa el sistema.
+2. **La API y la base siguen en Neon.** No cambian ni el backend ni las migraciones.
+3. **Lo mismo que hacía `vercel.json`:**
+   - `/api/*` pasa a la función de Neon, así el navegador ve un solo origen. Lo hace un Worker chico (`frontend/worker/index.ts`), sin dependencias, que corre **solo** para `/api/*` (`run_worker_first`): los archivos y la navegación no gastan pedidos del plan gratis.
+   - Cualquier otra ruta que no sea un archivo devuelve `index.html` (`not_found_handling: single-page-application`).
+   - Los tres encabezados de seguridad: en `frontend/public/_headers` para los archivos, y en el Worker para `/api/*`, porque `_headers` no se aplica a lo que responde el Worker.
+4. **El Worker** pasa el pedido con el mismo método, ruta, parámetros, encabezados y cuerpo, y devuelve la respuesta tal cual. Saca `x-neon-trigger-invocation-id`, que identifica al disparador interno, y no guarda en caché nada de `/api/*`. Si la API no responde, 502 `API_NO_DISPONIBLE`, sin detalles internos.
+5. **Caché:** los archivos de `/assets/` llevan hash en el nombre y se guardan un año (`immutable`); `index.html` queda con lo de Cloudflare por defecto (`max-age=0, must-revalidate`), así una versión nueva se ve al recargar.
+6. **La dirección de la API** va en `vars.API_ORIGEN` de `frontend/wrangler.jsonc`. No es un secreto: ya estaba en `vercel.json`.
+7. **Vercel queda andando** hasta que se confirme que lo nuevo funciona (`docs/publicacion.md`, sección 17).
+
+**Motivo:** publicar el front de una empresa en un plan gratis que lo permite, sin mover la API ni la base.

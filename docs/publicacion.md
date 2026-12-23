@@ -18,6 +18,8 @@ Los pasos para dejar el sistema en internet (parte B de la Etapa PUB1), escritos
 - el front, en **Vercel**, que publica desde la rama **`main` de GitHub**;
 - Vercel manda `/api/*` a la función, así el navegador ve un solo origen.
 
+> **El front se pasa a Cloudflare Workers (D-045, sección 17).** Lo de Vercel (secciones 9 y 10) es el camino anterior: queda andando hasta el corte de la sección 17 y después se borra.
+
 **Dos ramas con nombres parecidos, no confundirlas:** `production` es la rama de **Neon** (la base). `main` es la rama de **git** (el código que publica Vercel). El trabajo se hace en `feat/base-neon`, y `main` se adelanta con:
 ```
 git push origin feat/base-neon:main
@@ -224,6 +226,8 @@ Antes de desplegar en `production`, se despliega en una rama de prueba con el co
 
 ## 9. El front
 
+> **Camino anterior (D-045).** El front se pasa a Cloudflare Workers con la sección 17. Esto queda hasta el corte.
+
 Vercel publica desde la rama **`main` de git**. El trabajo está en `feat/base-neon`: cada cambio se sube ahí y después se adelanta `main`.
 
 1. En `frontend/vercel.json`, reemplazá `URL-DE-LA-FUNCION` por la URL de la función, **sin** `https://` adelante ni `/` al final. Por ejemplo:
@@ -329,7 +333,7 @@ El camino es el **SQL Editor** de la consola de Neon, sobre la rama **`productio
 
 ## 15. Si algo falla
 
-- **El front:** en Vercel, volvé a una versión anterior desde la lista de despliegues.
+- **El front:** en Vercel, volvé a una versión anterior desde la lista de despliegues. Con Cloudflare (sección 17), antes del corte no hay nada que deshacer: Vercel sigue andando.
 - **La base:** volvé a la rama `respaldo-AAAA-MM-DD` del paso 2.
 
 ## 16. El disparador de avisos (D-042)
@@ -341,3 +345,50 @@ El disparador `avisos-envios` llama a `/api/avisos/procesar` **una vez por hora,
 neon.cmd deploy --branch production --env .env.funcion --no-env-pull
 ```
 Después, en la consola de Neon, **Functions → ⋮ → Manage Triggers** de la función `api`: `avisos-envios` tiene que mostrar el cron nuevo, y la próxima corrida, la próxima hora en punto dentro del horario (en UTC).
+
+## 17. El front en Cloudflare Workers (D-045)
+
+El front pasa de Vercel a **Cloudflare Workers con archivos estáticos**. La API y la base siguen en Neon. **Vercel queda andando** hasta el paso 5 de esta sección: si algo sale mal antes, no hay nada que deshacer.
+
+En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `mantenimiento-industrial` y la dirección de la API en `API_ORIGEN`), el Worker de `/api/*` en `frontend/worker/` y los encabezados de los archivos en `frontend/public/_headers`.
+
+1. **Crear el Worker conectado a GitHub.** En Cloudflare, creá un Worker importando el repositorio del sistema, con:
+   - **Nombre del Worker:** `mantenimiento-industrial`. Tiene que ser igual al `name` de `frontend/wrangler.jsonc`; si no, el build falla.
+   - **Rama:** `main`.
+   - **Root directory:** `frontend`
+   - **Build command:**
+     ```
+     cd .. && npm ci && cd frontend && npm run build
+     ```
+   - **Deploy command:**
+     ```
+     npx wrangler deploy
+     ```
+   - **Build variable:** `SKIP_DEPENDENCY_INSTALL` con el valor `1`. Así Cloudflare no instala por su cuenta: el build instala desde la raíz, con el `package-lock.json` de la raíz (está ahí porque el repositorio usa workspaces).
+   - Sin `VITE_API_URL` ni otras variables: la dirección de la API ya está en `wrangler.jsonc`.
+
+   Node no hace falta fijarlo: la imagen de build de Cloudflare trae Node 24.
+2. **Anotá la dirección** `https://mantenimiento-industrial.<cuenta>.workers.dev`.
+3. **CORS de R2:** agregá la dirección nueva en `AllowedOrigins`, **sin sacar la de Vercel** (`docs/archivos-r2.md`, paso 4).
+4. **Probá la dirección nueva**, con Vercel todavía andando:
+   - el ingreso;
+   - recargar en una ruta interna (por ejemplo `/intervenciones`): la página sigue ahí;
+   - reportar una falla;
+   - subir y ver una foto;
+   - descargar un CSV;
+   - y todo eso también desde el celular.
+5. **El corte:** en `.env.funcion`, `APP_URL_PUBLICA` y `CORS_ORIGIN` con la dirección nueva, sin `/` al final (y con LF, ver el principio de este instructivo), y desplegá la API:
+   ```
+   neon.cmd deploy --branch production --env .env.funcion --no-env-pull
+   ```
+   Desde ahí, los enlaces de los mails llevan a la dirección nueva.
+6. Avisá a GI-RE y cambiá la dirección en la guía de Drive.
+7. **Una semana después, sin problemas:** sacá la dirección de Vercel del CORS de R2, borrá el proyecto de Vercel y `frontend/vercel.json`.
+
+**Si el build falla en `npm ci`** con un error del lockfile, lo más probable es que el `package-lock.json` lo haya escrito un npm más nuevo que el de la imagen de Cloudflare. Cloudflare indica fijar la versión con `"packageManager": "npm@<versión exacta>"` en el `package.json` de la raíz.
+
+**Para probarlo en tu PC** (opcional), con el backend local andando en el puerto 3000 y el front compilado (`npm run build:frontend`), desde `frontend`:
+```
+$env:CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV="false"; npx.cmd wrangler dev --var API_ORIGEN:http://localhost:3000
+```
+Sin esa variable, `wrangler dev` carga como secretos del Worker el archivo de variables que encuentre. `API_ORIGEN` va siempre al backend local, nunca a producción.

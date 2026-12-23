@@ -1,0 +1,18 @@
+// CF1 (D-045): el front en Cloudflare Workers con archivos estáticos. La API sigue en Neon.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "mantenimiento-industrial",
+  "compatibility_date": "2026-12-23",
+  "main": "./worker/index.ts",
+  "assets": {
+    "directory": "./dist",
+    // La navegación es del front: una ruta que no es un archivo devuelve index.html
+    "not_found_handling": "single-page-application",
+    // El Worker corre solo para /api/*: los archivos no gastan pedidos del plan gratis
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    // La misma dirección que frontend/vercel.json. No es un secreto
+    "API_ORIGEN": "https://br-little-lab-b5x1ak77-api.compute.c-7.us-east-2.aws.neon.tech"
+  }
+}

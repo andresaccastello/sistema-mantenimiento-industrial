@@ -4,7 +4,7 @@ Los pasos para que la ficha de la máquina pueda subir PDF y fotos (Etapa MQ2, d
 
 **Ningún secreto va en un archivo del repositorio ni en un chat.** El Access Key ID y el Secret del paso 3 van solo en variables de entorno.
 
-El mismo bucket guarda también las **fotos de las intervenciones** (Etapa FT1, D-044), en la carpeta `intervenciones/<id de la intervención>/`; los archivos de las máquinas van en `maquinas/<id de la máquina>/`. El CORS no cambia: es el mismo bucket y la misma dirección del front.
+El mismo bucket guarda también las **fotos de las intervenciones** (Etapa FT1, D-044), en la carpeta `intervenciones/<id de la intervención>/`; los archivos de las máquinas van en `maquinas/<id de la máquina>/`. Para las fotos el CORS no cambia: es el mismo bucket. Lo que sí cambia es la dirección del front, que pasa a Cloudflare (D-045, paso 4).
 
 Mientras R2 no esté configurado, el sistema anda igual: el botón "Subir archivo" no aparece, los enlaces siguen funcionando, y en **Configuración → Archivos** dice "La subida de archivos no está configurada".
 
@@ -49,6 +49,12 @@ El navegador sube el archivo directo a R2, así que el bucket tiene que aceptar 
    ```
    `http://localhost:5173` es para probar en tu PC; si no lo vas a usar, sacalo.
 3. Guardá.
+
+**El front en Cloudflare (D-045).** Con el front en Cloudflare Workers, `AllowedOrigins` lleva también su dirección, sin `/` al final. Hasta el corte (`docs/publicacion.md`, sección 17) conviven las dos:
+```json
+"AllowedOrigins": ["https://TU-APP.vercel.app", "https://mantenimiento-industrial.<cuenta>.workers.dev"],
+```
+Una semana después del corte, sin problemas, se saca la de Vercel.
 
 ## 5. Las variables
 

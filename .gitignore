@@ -10,3 +10,4 @@ dist/
 .idea/
 docs/imagenes/
 .claude/settings.local.json
+.wrangler/
