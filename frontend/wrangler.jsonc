@@ -1,7 +1,7 @@
 // CF1 (D-045): el front en Cloudflare Workers con archivos estáticos. La API sigue en Neon.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "mantenimiento-industrial",
+  "name": "sistema-mantenimiento-industrial",
   "compatibility_date": "2026-12-23",
   "main": "./worker/index.ts",
   "assets": {

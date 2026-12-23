@@ -350,10 +350,12 @@ Después, en la consola de Neon, **Functions → ⋮ → Manage Triggers** de la
 
 El front pasa de Vercel a **Cloudflare Workers con archivos estáticos**. La API y la base siguen en Neon. **Vercel queda andando** hasta el paso 5 de esta sección: si algo sale mal antes, no hay nada que deshacer.
 
-En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `mantenimiento-industrial` y la dirección de la API en `API_ORIGEN`), el Worker de `/api/*` en `frontend/worker/` y los encabezados de los archivos en `frontend/public/_headers`.
+**La dirección `workers.dev` es provisoria.** Vercel sigue siendo la dirección oficial. El corte del paso 5 (`APP_URL_PUBLICA` y `CORS_ORIGIN`) queda en espera de un dominio propio: hasta entonces se hacen los pasos 1 a 4 y no se avisa a nadie de la dirección nueva.
+
+En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `sistema-mantenimiento-industrial` y la dirección de la API en `API_ORIGEN`), el Worker de `/api/*` en `frontend/worker/` y los encabezados de los archivos en `frontend/public/_headers`.
 
 1. **Crear el Worker conectado a GitHub.** En Cloudflare, creá un Worker importando el repositorio del sistema, con:
-   - **Nombre del Worker:** `mantenimiento-industrial`. Tiene que ser igual al `name` de `frontend/wrangler.jsonc`; si no, el build falla.
+   - **Nombre del Worker:** `sistema-mantenimiento-industrial`. Tiene que ser igual al `name` de `frontend/wrangler.jsonc`; si no, el build falla.
    - **Rama:** `main`.
    - **Root directory:** `frontend`
    - **Build command:**
@@ -368,7 +370,7 @@ En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `mantenimi
    - Sin `VITE_API_URL` ni otras variables: la dirección de la API ya está en `wrangler.jsonc`.
 
    Node no hace falta fijarlo: la imagen de build de Cloudflare trae Node 24.
-2. **Anotá la dirección** `https://mantenimiento-industrial.<cuenta>.workers.dev`.
+2. **Anotá la dirección** `https://sistema-mantenimiento-industrial.<cuenta>.workers.dev`.
 3. **CORS de R2:** agregá la dirección nueva en `AllowedOrigins`, **sin sacar la de Vercel** (`docs/archivos-r2.md`, paso 4).
 4. **Probá la dirección nueva**, con Vercel todavía andando:
    - el ingreso;
@@ -377,7 +379,7 @@ En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `mantenimi
    - subir y ver una foto;
    - descargar un CSV;
    - y todo eso también desde el celular.
-5. **El corte:** en `.env.funcion`, `APP_URL_PUBLICA` y `CORS_ORIGIN` con la dirección nueva, sin `/` al final (y con LF, ver el principio de este instructivo), y desplegá la API:
+5. **El corte** (en espera de un dominio propio; mientras tanto, Vercel sigue siendo la dirección oficial): en `.env.funcion`, `APP_URL_PUBLICA` y `CORS_ORIGIN` con la dirección nueva, sin `/` al final (y con LF, ver el principio de este instructivo), y desplegá la API:
    ```
    neon.cmd deploy --branch production --env .env.funcion --no-env-pull
    ```

@@ -50,9 +50,9 @@ El navegador sube el archivo directo a R2, así que el bucket tiene que aceptar 
    `http://localhost:5173` es para probar en tu PC; si no lo vas a usar, sacalo.
 3. Guardá.
 
-**El front en Cloudflare (D-045).** Con el front en Cloudflare Workers, `AllowedOrigins` lleva también su dirección, sin `/` al final. Hasta el corte (`docs/publicacion.md`, sección 17) conviven las dos:
+**El front en Cloudflare (D-045).** Con el front en Cloudflare Workers, `AllowedOrigins` lleva también su dirección, sin `/` al final. Hasta el corte (`docs/publicacion.md`, sección 17) conviven las dos. La dirección `workers.dev` es provisoria: el corte queda en espera de un dominio propio, y mientras tanto Vercel sigue siendo la dirección oficial. Hasta entonces:
 ```json
-"AllowedOrigins": ["https://TU-APP.vercel.app", "https://mantenimiento-industrial.<cuenta>.workers.dev"],
+"AllowedOrigins": ["https://TU-APP.vercel.app", "https://sistema-mantenimiento-industrial.<cuenta>.workers.dev"],
 ```
 Una semana después del corte, sin problemas, se saca la de Vercel.
 

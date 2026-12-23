@@ -609,5 +609,6 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 5. **Caché:** los archivos de `/assets/` llevan hash en el nombre y se guardan un año (`immutable`); `index.html` queda con lo de Cloudflare por defecto (`max-age=0, must-revalidate`), así una versión nueva se ve al recargar.
 6. **La dirección de la API** va en `vars.API_ORIGEN` de `frontend/wrangler.jsonc`. No es un secreto: ya estaba en `vercel.json`.
 7. **Vercel queda andando** hasta que se confirme que lo nuevo funciona (`docs/publicacion.md`, sección 17).
+8. **El Worker se llama `sistema-mantenimiento-industrial`**, igual que el `name` de `frontend/wrangler.jsonc`. Su dirección `workers.dev` es provisoria: Vercel sigue siendo la dirección oficial, y el corte (`APP_URL_PUBLICA` y `CORS_ORIGIN`) queda en espera de un dominio propio.
 
 **Motivo:** publicar el front de una empresa en un plan gratis que lo permite, sin mover la API ni la base.
