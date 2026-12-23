@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ActionIcon, Box, Button, FileButton, Group, Image, Stack, Text } from '@mantine/core';
 import { IconCamera, IconX } from '@tabler/icons-react';
@@ -16,13 +16,25 @@ export function useArchivosHabilitados(): boolean {
   return data?.archivos_habilitados === true;
 }
 
-/** La miniatura de un archivo todavía no subido: su URL local se libera al sacarla. */
+/**
+ * La miniatura de un archivo todavía no subido. La URL local se crea y se libera en el mismo
+ * efecto: si se liberara en otro, el desmontaje de prueba de StrictMode la dejaría revocada.
+ * Se libera al sacar la foto y al salir de la pantalla.
+ */
 export function MiniaturaLocal({ archivo, onSacar }: { archivo: File; onSacar?: () => void }) {
-  const url = useMemo(() => URL.createObjectURL(archivo), [archivo]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const local = URL.createObjectURL(archivo);
+    setUrl(local);
+    return () => URL.revokeObjectURL(local);
+  }, [archivo]);
   return (
     <Box pos="relative" w={72} h={72} style={{ flex: '0 0 auto' }}>
-      <Image src={url} alt={archivo.name} w={72} h={72} radius="sm" fit="cover" style={{ border: '1px solid var(--sm-borde)' }} />
+      {url ? (
+        <Image src={url} alt={archivo.name} w={72} h={72} radius="sm" fit="cover" style={{ border: '1px solid var(--sm-borde)' }} />
+      ) : (
+        <Box w={72} h={72} style={{ borderRadius: 'var(--mantine-radius-sm)', border: '1px solid var(--sm-borde)' }} />
+      )}
       {onSacar && (
         <ActionIcon
           size="sm"
