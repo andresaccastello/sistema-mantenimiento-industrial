@@ -72,6 +72,7 @@ const TABLAS_CONTROL = [
   'maquina_documentos',
   'intentos_ingreso',
   'intervencion_fotos',
+  'solicitudes_compra',
 ];
 
 async function contarFilas() {

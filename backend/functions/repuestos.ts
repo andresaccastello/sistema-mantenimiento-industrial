@@ -14,6 +14,7 @@ import {
 import { moverStock, cambiarCosto } from './repuestos/stock.ts';
 import { revisarStockBajo } from './repuestos/avisoStock.ts';
 import { parseEnteroTexto } from './validations.ts';
+import { textoOpcional } from './preventivos/validaciones.ts';
 
 const repuestosApp = new Hono();
 
@@ -48,6 +49,7 @@ function armarFilaRepuesto(row: any, tienePermisoCostos: boolean) {
   return {
     id: Number(row.id),
     codigo: row.codigo || null,
+    codigo_externo: row.codigo_externo || null,
     nombre: row.nombre,
     unidad: row.unidad || 'unidad',
     lleva_stock: llevaStock,
@@ -65,6 +67,40 @@ function armarFilaRepuesto(row: any, tienePermisoCostos: boolean) {
     ubicacion: row.ubicacion || null,
     activo: Boolean(row.activo),
   };
+}
+
+/** CO1, 3.2: el código del repuesto en el sistema contable, con las reglas del de proveedores. */
+function validarCodigoExterno(val: unknown): string | null {
+  return textoOpcional(val, 'codigo_externo', 40);
+}
+
+function codigoExternoDuplicado(): ErrorNegocio {
+  return new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un repuesto con ese código en el sistema contable', {
+    campo: 'codigo_externo',
+  });
+}
+
+async function hayCodigoExternoRepetido(
+  db: { query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> },
+  codigo: string,
+  exceptoId: number | null
+): Promise<boolean> {
+  const res = await db.query(
+    `SELECT 1 FROM repuestos
+     WHERE codigo_externo IS NOT NULL AND upper(trim(codigo_externo)) = upper(trim($1))
+       AND ($2::bigint IS NULL OR id <> $2)`,
+    [codigo, exceptoId]
+  );
+  return res.rows.length > 0;
+}
+
+/** Un único repetido de repuestos: el código del sistema contable o el código propio. */
+function traducirUnicoRepuesto(dbErr: any): unknown {
+  if (dbErr?.code === '23505' && dbErr.constraint === 'uq_repuestos_codigo_externo') return codigoExternoDuplicado();
+  if (dbErr?.code === '23505' || dbErr?.constraint === 'uq_repuestos_codigo') {
+    return new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un repuesto con ese código');
+  }
+  return dbErr;
 }
 
 // 1. GET /opciones (declarado antes de /:id)
@@ -280,6 +316,12 @@ repuestosApp.post('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'La descripción no puede superar los 1000 caracteres');
     }
 
+    // CO1, 3.2: el código en el sistema contable
+    const codigoExterno = validarCodigoExterno(body.codigo_externo);
+    if (codigoExterno !== null && (await hayCodigoExternoRepetido(pool, codigoExterno, null))) {
+      throw codigoExternoDuplicado();
+    }
+
     // 10. Validar código duplicado
     if (codigo !== null) {
       const dup = await pool.query(
@@ -305,8 +347,9 @@ repuestosApp.post('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
       insRep = await client.query(
         `INSERT INTO repuestos (
            nombre, codigo, unidad, lleva_stock, cantidad_disponible, stock_minimo,
-           costo_unitario, proveedor_id, proveedor, ubicacion, descripcion, activo, creado_en, actualizado_en
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10, TRUE, NOW(), NOW())
+           costo_unitario, proveedor_id, proveedor, ubicacion, descripcion, activo, creado_en, actualizado_en,
+           codigo_externo
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10, TRUE, NOW(), NOW(), $11)
          RETURNING id`,
         [
           nombreRaw,
@@ -319,13 +362,11 @@ repuestosApp.post('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
           proveedorId,
           ubicacion,
           descripcion,
+          codigoExterno,
         ]
       );
     } catch (dbErr: any) {
-      if (dbErr.code === '23505' || dbErr.constraint === 'uq_repuestos_codigo') {
-        throw new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un repuesto con ese código');
-      }
-      throw dbErr;
+      throw traducirUnicoRepuesto(dbErr);
     }
     const repuestoId = Number(insRep.rows[0].id);
 
@@ -440,6 +481,15 @@ repuestosApp.put('/:id', requirePermission('REPUESTOS_GESTIONAR'), async (c) => 
       }
     }
 
+    // CO1, 3.2: el código en el sistema contable
+    let codigoExterno = actual.codigo_externo;
+    if (body.codigo_externo !== undefined) {
+      codigoExterno = validarCodigoExterno(body.codigo_externo);
+      if (codigoExterno !== null && (await hayCodigoExternoRepetido(client, codigoExterno, id))) {
+        throw codigoExternoDuplicado();
+      }
+    }
+
     // unidad
     let unidad = actual.unidad;
     if (body.unidad !== undefined) {
@@ -533,24 +583,23 @@ repuestosApp.put('/:id', requirePermission('REPUESTOS_GESTIONAR'), async (c) => 
         await client.query(
           `UPDATE repuestos
            SET nombre = $1, codigo = $2, unidad = $3, lleva_stock = $4, stock_minimo = $5,
-               proveedor_id = $6, proveedor = NULL, ubicacion = $7, descripcion = $8, activo = $9, actualizado_en = NOW()
+               proveedor_id = $6, proveedor = NULL, ubicacion = $7, descripcion = $8, activo = $9, actualizado_en = NOW(),
+               codigo_externo = $11
            WHERE id = $10`,
-          [nombre, codigo, unidad, llevaStock, stockMinimo, proveedorId, ubicacion, descripcion, activo, id]
+          [nombre, codigo, unidad, llevaStock, stockMinimo, proveedorId, ubicacion, descripcion, activo, id, codigoExterno]
         );
       } else {
         await client.query(
           `UPDATE repuestos
            SET nombre = $1, codigo = $2, unidad = $3, lleva_stock = $4, stock_minimo = $5,
-               proveedor_id = $6, ubicacion = $7, descripcion = $8, activo = $9, actualizado_en = NOW()
+               proveedor_id = $6, ubicacion = $7, descripcion = $8, activo = $9, actualizado_en = NOW(),
+               codigo_externo = $11
            WHERE id = $10`,
-          [nombre, codigo, unidad, llevaStock, stockMinimo, proveedorId, ubicacion, descripcion, activo, id]
+          [nombre, codigo, unidad, llevaStock, stockMinimo, proveedorId, ubicacion, descripcion, activo, id, codigoExterno]
         );
       }
     } catch (dbErr: any) {
-      if (dbErr.code === '23505' || dbErr.constraint === 'uq_repuestos_codigo') {
-        throw new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un repuesto con ese código');
-      }
-      throw dbErr;
+      throw traducirUnicoRepuesto(dbErr);
     }
 
     // AV1, 3: si cambia el mínimo, la marca vuelve a NULL; si el stock ya está en el mínimo nuevo o

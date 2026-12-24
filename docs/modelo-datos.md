@@ -81,7 +81,7 @@ Registra los cambios de estado de una intervención.
 Catálogo unificado de proveedores para compra de repuestos y servicios externos.
 
 ### repuestos
-Catálogo y disponibilidad de repuestos, con control de stock opcional y proveedor habitual.
+Catálogo y disponibilidad de repuestos, con control de stock opcional y proveedor habitual. `codigo_externo` (`VARCHAR(40)`, nulo, migración 034) es el código del artículo en el sistema contable: único sin distinguir mayúsculas ni espacios de los costados, como el de `proveedores`.
 
 ### repuesto_costos
 Historial de costos unitarios de cada repuesto según alta, edición, ingreso o consumo.
@@ -100,7 +100,19 @@ Renglones de costo de una intervención que no son repuestos: mano de obra, serv
 Un `MANO_OBRA` tiene horas y exactamente uno de `usuario_id` o `proveedor_id`. Un `AJUSTE` tiene importe distinto de 0 y motivo.
 
 ### pedidos_repuesto
-Seguimiento de pedidos de repuestos asociados a una intervención, con estados de compra y recepción.
+Seguimiento de pedidos de repuestos asociados a una intervención, con estados de compra y recepción. Desde la migración 034 (D-046):
+
+- `tipo`: `MATERIAL` o `SERVICIO`, no nulo, por omisión `MATERIAL`. Un `SERVICIO` es texto libre: `repuesto_id`, `movimiento_id` y `consumo_id` van en nulo.
+- `solicitud_id`: la solicitud de compra en que se mandó (FK nula a `solicitudes_compra`, con índice). Un pedido va en una sola solicitud.
+
+### solicitudes_compra
+Las solicitudes de compra que salen por mail a compras (D-046, migración 034). El `id` es el número de solicitud.
+
+- `intervencion_id` (FK, con índice) y `creado_por_usuario_id` (FK), `creado_en`.
+- `destino`: el email de compras del último envío; `responder_a` (nulo): el email de quien la pidió.
+- `asunto`, `texto`, `html` y `csv` (no nulos): lo que se mandó, guardado al crearla; todo reenvío manda lo mismo.
+- `observacion` (nula, hasta 500).
+- `estado_envio`: `PENDIENTE`, `ENVIADO` o `ERROR`, por omisión `PENDIENTE`; `intentos` (0 o más, cuenta los intentos fallidos), `ultimo_error`, `proximo_intento_en` y `enviado_en` (no nulo si es `ENVIADO`). Un índice parcial sobre las pendientes sirve al disparador.
 
 ### movimientos_stock
 Trazabilidad de ingresos, egresos, ajustes y devoluciones de stock, historizando el delta y el stock resultante.
@@ -140,6 +152,9 @@ Las lecturas acumuladas de un medidor: `medidor_id`, `valor` (`numeric(14,2)`, m
 ### intervencion_fotos
 Las fotos de una intervención (D-044, migración 033), en el almacenamiento de objetos: `intervencion_id` (con índice), `clave` (única, `intervenciones/<intervencion_id>/<uuid>.<ext>`), `nombre_archivo`, `tipo_mime` (`image/jpeg`, `image/png` o `image/webp`), `tamano_bytes` (mayor que 0), `estado` (`PENDIENTE` hasta que se confirma la subida, después `LISTO`), `creado_por_usuario_id` y `creado_en`. Hasta 5 por intervención, contando las pendientes. No van en la auditoría.
 
+### configuracion_sistema
+La configuración de la instalación, en una sola fila (`id` = 1). `compras_email` (`VARCHAR(150)`, nulo, migración 034) es el buzón al que llegan las solicitudes de compra, con el mismo formato que `proveedores.email`; vacío, la función queda apagada (D-046).
+
 ### documentos
 Metadatos de documentación asociada a máquinas o intervenciones.
 
@@ -164,7 +179,8 @@ PLANTAS ──< SECTORES ──< MAQUINAS >── CRITICIDADES
                                         ├──< HISTORIAL_ESTADOS_INTERVENCION
                                         ├──< INTERVENCION_REPUESTOS
                                         ├──< INTERVENCION_COSTOS
-                                        ├──< PEDIDOS_REPUESTO
+                                        ├──< PEDIDOS_REPUESTO >── SOLICITUDES_COMPRA
+                                        ├──< SOLICITUDES_COMPRA
                                         ├──< INTERVENCION_TAREAS
                                         └──< DOCUMENTOS
 

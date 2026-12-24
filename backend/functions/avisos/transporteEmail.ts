@@ -1,10 +1,21 @@
 import nodemailer from 'nodemailer';
 
+/** CO1, 3.7: un archivo adjunto. */
+export interface AdjuntoEmail {
+  nombre: string;
+  contenido: Buffer;
+  tipo: string;
+}
+
 export interface MensajeEmail {
   para: string;
   asunto: string;
   texto: string;
   html: string;
+  /** CO1, 3.7: a quién le llega la respuesta, si no es al remitente. */
+  responderA?: string;
+  /** CO1, 3.7: los archivos adjuntos. */
+  adjuntos?: AdjuntoEmail[];
 }
 
 export interface TransporteEmail {
@@ -171,6 +182,16 @@ export function obtenerTransporteEmail(tiempos: TiemposSmtp = TIEMPOS_SMTP): Tra
           subject: m.asunto,
           text: m.texto,
           html: m.html,
+          ...(m.responderA ? { replyTo: m.responderA } : {}),
+          ...(m.adjuntos && m.adjuntos.length > 0
+            ? {
+                attachments: m.adjuntos.map((a) => ({
+                  filename: a.nombre,
+                  content: a.contenido,
+                  contentType: a.tipo,
+                })),
+              }
+            : {}),
         });
       },
     };

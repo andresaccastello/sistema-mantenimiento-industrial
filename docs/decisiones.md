@@ -612,3 +612,21 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 8. **El Worker se llama `sistema-mantenimiento-industrial`**, igual que el `name` de `frontend/wrangler.jsonc`. Su dirección `workers.dev` es provisoria: Vercel sigue siendo la dirección oficial, y el corte (`APP_URL_PUBLICA` y `CORS_ORIGIN`) queda en espera de un dominio propio.
 
 **Motivo:** publicar el front de una empresa en un plan gratis que lo permite, sin mover la API ni la base.
+
+## D-046 — Solicitud de compra por mail
+
+**Estado:** Aceptada
+
+1. **Por qué por mail.** Compras no entra al sistema, y el sistema contable es de escritorio, en una red local y sin API: no hay a dónde mandarle los datos más que a un buzón. Por eso la solicitud llega por mail, con un texto que se lee sin abrir nada y un CSV que el sistema contable importa (`docs/formatos-compras.md`). El número de intervención viaja en el CSV y es lo que después une la factura con el trabajo.
+2. **La solicitud agrupa pedidos** de una misma intervención. No reemplaza al pedido: cada renglón es un pedido de `pedidos_repuesto`, y un pedido va en una sola solicitud.
+3. **Está habilitada** si hay email de compras configurado (Configuración → Compras) y el correo está configurado. No depende del canal EMAIL de los avisos: la solicitud no es un aviso. Sin email de compras, todo funciona como antes.
+4. **Quién la manda:** quien puede gestionar los pedidos de la intervención, con la intervención EN_PROCESO o EN_ESPERA_REPUESTOS. Sin permisos nuevos.
+5. **Qué se pide:** materiales, del catálogo o en texto libre, y servicios de un tercero. Un servicio es siempre texto libre: nunca entra al stock ni se carga como repuesto usado.
+6. **El proveedor es una sugerencia;** lo elige compras.
+7. **Al enviarla,** cada pedido pasa a PEDIDO con la fecha de hoy de la instalación y queda unido a la solicitud.
+8. **Lo enviado no se cambia.** En un pedido ya solicitado solo se editan la fecha esperada y la observación; lo demás da 409 `PEDIDO_YA_SOLICITADO`. Para corregirlo, se cancela y se pide de nuevo. Cancelarlo no manda otro mail: el diálogo avisa que hay que decirle a compras que no lo compre.
+9. **Lo que se mandó queda guardado:** el asunto, el texto, el HTML y el CSV se guardan al crear la solicitud, y todo reenvío manda exactamente lo mismo, con el mismo número, aunque después cambie un repuesto o un proveedor. Cada envío va al email de compras configurado en ese momento, y `destino` guarda el último usado. La respuesta del mail le llega a quien la pidió.
+10. **El envío** sale después de guardar y antes de responder, con los tiempos cortos de un pedido. Si el correo falla, la solicitud queda creada y PENDIENTE, y el disparador la reintenta con la misma espera que los avisos; a los 5 intentos queda en ERROR. No vence. Un error de las solicitudes no frena el resto del disparador.
+11. **Reenviar** lo puede quien la puede mandar, también con la intervención FINALIZADA. No se puede con la intervención CANCELADA o eliminada, ni si todos sus pedidos están cancelados (409 `SOLICITUD_CANCELADA`; eliminada, 404). En esos casos el disparador tampoco la manda: si estaba PENDIENTE, pasa a ERROR con "Cancelada antes de enviarse".
+
+**Motivo:** que compras se entere de lo que necesita mantenimiento, con el número de intervención en el archivo que carga en el sistema contable, sin entrar al sistema ni depender de una integración que el sistema contable no tiene.

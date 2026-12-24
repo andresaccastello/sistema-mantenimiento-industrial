@@ -3,6 +3,9 @@ import type { Context } from 'hono';
 import { pool } from './db.ts';
 import { jwtVerify, dbVerify, requirePermission } from './middleware.ts';
 import { estadoAlmacenamiento } from './archivos/almacenamiento.ts';
+import { ErrorNegocio, responderError } from './intervenciones/errores.ts';
+import { validarEmail } from './repuestos/validaciones.ts';
+import { estadoCompras } from './compras/comun.ts';
 
 const configuracionApp = new Hono();
 
@@ -197,6 +200,51 @@ configuracionApp.delete('/logo', ...gestiona, async (c) => {
   } catch (error) {
     console.error('Error quitando el logo:', error);
     return c.json({ error: 'Error interno del servidor', codigo: 'ERROR_INTERNO' }, 500);
+  }
+});
+
+/**
+ * CO1, 3.1: el email de compras. `{ email }`, y el GET suma `correo_configurado`.
+ * Vacío o null: la función queda apagada. El cambio queda en el log, como la identidad.
+ */
+async function configuracionCompras() {
+  const estado = await estadoCompras();
+  return { email: estado.email, correo_configurado: estado.correo_configurado };
+}
+
+configuracionApp.get('/compras', ...gestiona, async (c) => {
+  try {
+    return c.json(await configuracionCompras());
+  } catch (error) {
+    return responderError(c, error);
+  }
+});
+
+configuracionApp.put('/compras', ...gestiona, async (c) => {
+  try {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return invalido(c, 'El cuerpo de la solicitud debe ser un objeto JSON');
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return invalido(c, 'El cuerpo de la solicitud debe ser un objeto JSON');
+    }
+    const b = body as Record<string, unknown>;
+    const desconocidos = Object.keys(b).filter((k) => k !== 'email');
+    if (desconocidos.length > 0) return invalido(c, `Campo desconocido: ${desconocidos.join(', ')}`);
+    if (!('email' in b)) return invalido(c, 'Falta el campo email');
+
+    const email = validarEmail(b.email);
+    if (email !== null && email.length > 150) {
+      throw new ErrorNegocio(422, 'EMAIL_INVALIDO', 'El email no puede superar los 150 caracteres');
+    }
+    await pool.query('UPDATE configuracion_sistema SET compras_email = $1, actualizado_en = NOW() WHERE id = 1', [email]);
+    registrarCambio(c, `Compras: email ${email === null ? 'borrado (función apagada)' : `"${email}"`}`);
+    return c.json(await configuracionCompras());
+  } catch (error) {
+    return responderError(c, error);
   }
 });
 

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { pool } from './db.ts';
 import { jwtVerify, dbVerify, requirePermission } from './middleware.ts';
 import { ErrorNegocio, responderError } from './intervenciones/errores.ts';
+import { solicitudDePedido } from './compras/comun.ts';
 
 const pedidosRepuestoApp = new Hono();
 
@@ -40,7 +41,9 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
         m.codigo AS maquina_codigo,
         m.nombre AS maquina_nombre,
         s.id AS sector_id,
-        s.nombre AS sector_nombre
+        s.nombre AS sector_nombre,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       JOIN intervenciones i ON i.id = pr.intervencion_id
       JOIN maquinas m ON m.id = i.maquina_id
@@ -48,6 +51,7 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE i.eliminado_en IS NULL
       ${estadoClause}
       ORDER BY pr.esperado_para ASC NULLS LAST, pr.id ASC
@@ -57,6 +61,7 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
     const lista = res.rows.map((row) => ({
       id: Number(row.id),
       intervencion_id: Number(row.intervencion_id),
+      tipo: row.tipo as 'MATERIAL' | 'SERVICIO',
       repuesto: row.repuesto_id
         ? {
             id: Number(row.repuesto_id),
@@ -81,6 +86,7 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
       observacion: row.observacion || null,
       motivo_cancelacion: row.motivo_cancelacion || null,
       ingreso_stock: row.movimiento_id !== null,
+      solicitud: solicitudDePedido(row),
       creado_por: row.creador_id
         ? {
             id: Number(row.creador_id),

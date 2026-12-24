@@ -20,6 +20,7 @@ import {
   registrarConsumo,
   anularConsumo,
 } from './repuestos/consumos.ts';
+import { solicitudDePedido } from './compras/comun.ts';
 
 const intervencionRepuestosApp = new Hono();
 
@@ -110,6 +111,15 @@ export function permisosPedidos(
   return { puede_crear, puede_gestionar };
 }
 
+/** CO1, 3.3: `MATERIAL` (si no viene) o `SERVICIO`. */
+function validarTipoPedido(val: unknown): 'MATERIAL' | 'SERVICIO' {
+  if (val === undefined || val === null) return 'MATERIAL';
+  if (val !== 'MATERIAL' && val !== 'SERVICIO') {
+    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El tipo del pedido debe ser MATERIAL o SERVICIO');
+  }
+  return val;
+}
+
 function validarFechaYYYYMMDD(fechaStr: unknown, campo: string): string {
   if (typeof fechaStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) {
     throw new ErrorNegocio(422, 'DATOS_INVALIDOS', `El campo ${campo} debe tener formato YYYY-MM-DD`);
@@ -183,11 +193,15 @@ function armarConsumoRespuesta(row: any, tienePermisoCostos: boolean) {
   };
 }
 
-/** Un pedido de la intervención. PC1, 4: suma costo_unitario (solo con permiso de costos), comprobante y consumo_id. */
-function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
+/**
+ * Un pedido de la intervención. PC1, 4: suma costo_unitario (solo con permiso de costos), comprobante y consumo_id.
+ * CO1, 3.3: suma tipo y solicitud (las columnas solicitud_estado_envio y solicitud_enviado_en, de solicitudes_compra).
+ */
+export function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
   return {
     id: Number(row.id),
     intervencion_id: Number(row.intervencion_id),
+    tipo: row.tipo as 'MATERIAL' | 'SERVICIO',
     repuesto: row.repuesto_id
       ? {
           id: Number(row.repuesto_id),
@@ -218,6 +232,7 @@ function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
         : null,
     comprobante: row.comprobante || null,
     consumo_id: row.consumo_id ? Number(row.consumo_id) : null,
+    solicitud: solicitudDePedido(row),
     creado_por: row.creador_id
       ? {
           id: Number(row.creador_id),
@@ -468,11 +483,14 @@ intervencionRepuestosApp.get('/:id/pedidos', requirePermission('INTERVENCIONES_V
         p.nombre AS proveedor_nombre,
         u.nombre AS creador_nombre,
         u.apellido AS creador_apellido,
-        u.id AS creador_id
+        u.id AS creador_id,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE pr.intervencion_id = $1
       ORDER BY
         CASE WHEN pr.estado IN ('PENDIENTE', 'PEDIDO') THEN 0 ELSE 1 END ASC,
@@ -523,9 +541,15 @@ intervencionRepuestosApp.post('/:id/pedidos', async (c) => {
       throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite crear pedidos');
     }
 
+    // CO1, 3.3: material o servicio de un tercero. Un servicio es siempre texto libre.
+    const tipo = validarTipoPedido(body.tipo);
+
     // Validar repuesto_id y descripción
     let repuestoId: number | null = null;
     if (body.repuesto_id !== undefined && body.repuesto_id !== null) {
+      if (tipo === 'SERVICIO') {
+        throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Un servicio de un tercero no lleva repuesto del catálogo');
+      }
       repuestoId = validarIdCuerpo(body.repuesto_id, 'REPUESTO_INVALIDO', 'repuesto_id');
       const repRes = await client.query('SELECT id, activo FROM repuestos WHERE id = $1 FOR SHARE', [repuestoId]);
       if (repRes.rows.length === 0 || !repRes.rows[0].activo) {
@@ -589,8 +613,8 @@ intervencionRepuestosApp.post('/:id/pedidos', async (c) => {
       `INSERT INTO pedidos_repuesto (
          intervencion_id, repuesto_id, descripcion, cantidad, proveedor_id, estado,
          pedido_en, esperado_para, observacion, creado_por_usuario_id, actualizado_por_usuario_id,
-         creado_en, actualizado_en
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, NOW(), NOW())
+         creado_en, actualizado_en, tipo
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, NOW(), NOW(), $11)
        RETURNING id`,
       [
         id,
@@ -603,6 +627,7 @@ intervencionRepuestosApp.post('/:id/pedidos', async (c) => {
         esperadoPara,
         observacion,
         usuario.id,
+        tipo,
       ]
     );
     const pedidoId = Number(ins.rows[0].id);
@@ -621,11 +646,14 @@ intervencionRepuestosApp.post('/:id/pedidos', async (c) => {
         p.nombre AS proveedor_nombre,
         u.nombre AS creador_nombre,
         u.apellido AS creador_apellido,
-        u.id AS creador_id
+        u.id AS creador_id,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE pr.id = $1
     `;
     const resDet = await pool.query(sqlDet, [pedidoId]);
@@ -676,6 +704,24 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
 
     if (actual.estado === 'RECIBIDO' || actual.estado === 'CANCELADO') {
       throw new ErrorNegocio(409, 'PEDIDO_CERRADO', 'No se puede modificar un pedido cerrado');
+    }
+
+    const yaSolicitado = actual.solicitud_id !== null;
+    const errorYaSolicitado = () =>
+      new ErrorNegocio(
+        409,
+        'PEDIDO_YA_SOLICITADO',
+        'Este pedido ya se mandó a compras: solo se pueden cambiar la fecha esperada y la observación. Para corregirlo, cancelalo y pedilo de nuevo.'
+      );
+
+    // CO1, 3.3: el tipo no se cambia
+    if (body.tipo !== undefined && body.tipo !== actual.tipo) {
+      if (yaSolicitado) throw errorYaSolicitado();
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'No se puede cambiar el tipo del pedido');
+    }
+    if (actual.tipo === 'SERVICIO' && body.repuesto_id !== undefined && body.repuesto_id !== null) {
+      if (yaSolicitado) throw errorYaSolicitado();
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Un servicio de un tercero no lleva repuesto del catálogo');
     }
 
     let repuestoId = actual.repuesto_id;
@@ -767,6 +813,18 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
       }
     }
 
+    // CO1, 1.7: lo enviado no se cambia. En un pedido ya solicitado, solo la fecha esperada y la observación.
+    if (yaSolicitado) {
+      const idONulo = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+      const cambia =
+        idONulo(repuestoId) !== idONulo(actual.repuesto_id) ||
+        (descripcion ?? null) !== (actual.descripcion ?? null) ||
+        Math.abs(cantidad - Number(actual.cantidad)) > 1e-9 ||
+        idONulo(proveedorId) !== idONulo(actual.proveedor_id) ||
+        (pedidoEn ?? null) !== (actual.pedido_en_str ?? null);
+      if (cambia) throw errorYaSolicitado();
+    }
+
     await client.query(
       `UPDATE pedidos_repuesto
        SET repuesto_id = $1, descripcion = $2, cantidad = $3, proveedor_id = $4,
@@ -801,11 +859,14 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
         p.nombre AS proveedor_nombre,
         u.nombre AS creador_nombre,
         u.apellido AS creador_apellido,
-        u.id AS creador_id
+        u.id AS creador_id,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE pr.id = $1
     `;
     const resDet = await pool.query(sqlDet, [pedidoId]);
@@ -856,6 +917,19 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
 
     if (pedido.estado === 'RECIBIDO' || pedido.estado === 'CANCELADO') {
       throw new ErrorNegocio(409, 'PEDIDO_CERRADO', 'No se puede recibir un pedido cerrado');
+    }
+
+    // CO1, 3.3: un servicio se recibe solo con fecha, comprobante y costo: nunca entra al stock ni se usa
+    if (pedido.tipo === 'SERVICIO') {
+      if (body.ingresar_stock !== undefined && validarBooleano(body.ingresar_stock, 'ingresar_stock')) {
+        throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Un servicio de un tercero no entra al stock');
+      }
+      if (body.usar !== undefined && body.usar !== null) {
+        throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Un servicio de un tercero no se carga como repuesto usado');
+      }
+      if (body.repuesto_id !== undefined && body.repuesto_id !== null) {
+        throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Un servicio de un tercero no lleva repuesto del catálogo');
+      }
     }
 
     let recibidoEn: string = new Date().toISOString();
@@ -1054,11 +1128,14 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
         p.nombre AS proveedor_nombre,
         u.nombre AS creador_nombre,
         u.apellido AS creador_apellido,
-        u.id AS creador_id
+        u.id AS creador_id,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE pr.id = $1
     `;
     const resDet = await pool.query(sqlDet, [pedidoId]);
@@ -1142,11 +1219,14 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/cancelar', async (c) => {
         p.nombre AS proveedor_nombre,
         u.nombre AS creador_nombre,
         u.apellido AS creador_apellido,
-        u.id AS creador_id
+        u.id AS creador_id,
+        sc.estado_envio AS solicitud_estado_envio,
+        sc.enviado_en AS solicitud_enviado_en
       FROM pedidos_repuesto pr
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
       WHERE pr.id = $1
     `;
     const resDet = await pool.query(sqlDet, [pedidoId]);

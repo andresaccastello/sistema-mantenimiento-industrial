@@ -5,6 +5,7 @@ import { estadoEmail, obtenerTransporteEmail, sanitizarError } from './transport
 import { procesarEnvios } from './procesarEnvios.ts';
 import { procesarVencimientos, ResultadoVencimientos } from '../preventivos/vencimientos.ts';
 import { procesarRutinasNoHechas } from '../rutinas/avisos.ts';
+import { procesarSolicitudesPendientes } from '../compras/envio.ts';
 import { REGLAS_EVENTOS_NOTIFICACION } from '../intervenciones/notificaciones.ts';
 import { parseEnteroTexto } from '../validations.ts';
 
@@ -45,6 +46,14 @@ avisosTriggerApp.post('/procesar', async (c) => {
     await procesarRutinasNoHechas();
   } catch (err) {
     console.error('Error al revisar las tareas de rutina sin hacer:', err);
+  }
+
+  // CO1, 3.7: las solicitudes de compra pendientes, con los mismos tiempos entre intentos que los avisos.
+  // Si esta parte falla, los avisos se procesan igual y la respuesta no cambia de forma.
+  try {
+    await procesarSolicitudesPendientes();
+  } catch (err) {
+    console.error('Error al procesar las solicitudes de compra pendientes:', err);
   }
 
   const envios = await procesarEnvios();

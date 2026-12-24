@@ -13,13 +13,13 @@ proveedoresApp.use('*', jwtVerify, dbVerify);
 /** Los permisos de /opciones: también dan la ficha (MQ1, 3). */
 const PERMISOS_OPCIONES = ['REPUESTOS_GESTIONAR', 'INTERVENCIONES_CAMBIAR_ESTADO', 'COSTOS_REGISTRAR', 'PLANES_GESTIONAR'];
 
-/** MQ1, 3: el código del proveedor en SAE. Vacío o null: null. */
+/** MQ1, 3: el código del proveedor en el sistema contable. Vacío o null: null. */
 function validarCodigoExterno(val: unknown): string | null {
   return textoOpcional(val, 'codigo_externo', 40);
 }
 
 function codigoDuplicado(): ErrorNegocio {
-  return new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un proveedor con ese código en SAE');
+  return new ErrorNegocio(409, 'CODIGO_DUPLICADO', 'Ya existe un proveedor con ese código en el sistema contable');
 }
 
 /** Un único repetido: según el índice, nombre o código. */

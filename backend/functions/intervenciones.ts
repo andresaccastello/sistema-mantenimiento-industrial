@@ -1155,5 +1155,8 @@ import intervencionTareasApp from './intervencionTareas.ts';
 intervencionesApp.route('/', intervencionTareasApp);
 import intervencionFotosApp from './intervencionFotos.ts';
 intervencionesApp.route('/', intervencionFotosApp);
+// CO1 (D-046): las solicitudes de compra de una intervención
+import solicitudesCompraApp from './compras/solicitudes.ts';
+intervencionesApp.route('/', solicitudesCompraApp);
 
 export default intervencionesApp;
