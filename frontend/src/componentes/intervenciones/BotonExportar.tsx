@@ -13,7 +13,7 @@ interface Props {
 }
 
 /** El archivo tal cual llega (con su BOM), con el nombre que manda el servidor. */
-function guardarArchivo(nombre: string, archivo: Blob) {
+export function guardarArchivo(nombre: string, archivo: Blob) {
   const url = URL.createObjectURL(archivo);
   const enlace = document.createElement('a');
   enlace.href = url;

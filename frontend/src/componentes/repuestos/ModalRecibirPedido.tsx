@@ -27,6 +27,8 @@ export interface ModalRecibirPedidoProps {
   usoEnIntervencion?: { estado: string; puedeRegistrar: boolean };
   /** PC1, 6.3: la respuesta de la recepción, para ofrecer "Reanudar". */
   onRecibido?: (respuesta: RecepcionPedidoRespuesta) => void;
+  /** CO1, 4.6: con compras habilitado, el costo y el comprobante los carga compras. */
+  ocultarCostoYComprobante?: boolean;
 }
 
 export function ModalRecibirPedido({
@@ -36,13 +38,19 @@ export function ModalRecibirPedido({
   onExito,
   usoEnIntervencion,
   onRecibido,
+  ocultarCostoYComprobante = false,
 }: ModalRecibirPedidoProps) {
   const queryClient = useQueryClient();
   const { tienePermiso } = useAuth();
-  const puedeCargarCostos = tienePermiso('COSTOS_REGISTRAR') || tienePermiso('REPUESTOS_GESTIONAR');
+  // CO1, 4.6: un servicio solo pide la fecha; nunca entra al stock ni se usa
+  const esServicio = pedido?.tipo === 'SERVICIO';
+  const muestraCostoYComprobante = !ocultarCostoYComprobante && !esServicio;
+  const puedeCargarCostos =
+    muestraCostoYComprobante && (tienePermiso('COSTOS_REGISTRAR') || tienePermiso('REPUESTOS_GESTIONAR'));
   const puedeCrearRepuesto = tienePermiso('REPUESTOS_GESTIONAR');
 
   const ofreceUsar = Boolean(
+    !esServicio &&
     usoEnIntervencion && usoEnIntervencion.puedeRegistrar && permiteUsarAlRecibir(usoEnIntervencion.estado)
   );
 
@@ -148,10 +156,8 @@ export function ModalRecibirPedido({
 
     setGuardando(true);
     try {
-      const payload: CuerpoRecepcion = {
-        ingresar_stock: ingresarEfectivo,
-        comprobante: comprobante.trim() ? comprobante.trim() : null,
-      };
+      const payload: CuerpoRecepcion = { ingresar_stock: ingresarEfectivo };
+      if (muestraCostoYComprobante) payload.comprobante = comprobante.trim() ? comprobante.trim() : null;
       const iso = momentoAIso(momento);
       if (iso) payload.recibido_en = iso;
       if (costoNumero !== null) payload.costo_unitario = costoNumero;
@@ -165,7 +171,10 @@ export function ModalRecibirPedido({
         payload
       );
 
-      notifications.show({ message: 'Pedido marcado como recibido.', color: 'green' });
+      notifications.show({
+        message: esServicio ? 'Servicio marcado como realizado.' : 'Pedido marcado como recibido.',
+        color: 'green',
+      });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
       queryClient.invalidateQueries({ queryKey: ['intervencion', pedido.intervencion_id] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
@@ -190,18 +199,24 @@ export function ModalRecibirPedido({
   }));
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title="Recibir pedido de repuesto">
+    <Modal opened={abierto} onClose={onCerrar} title={esServicio ? 'Marcar el servicio como realizado' : 'Recibir pedido de repuesto'}>
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
-          <SelectorMomento label="¿Cuándo llegó el repuesto?" value={momento} onChange={setMomento} />
-
-          <TextInput
-            label="Comprobante (factura o remito)"
-            placeholder="Ej. A-0001-00012345"
-            maxLength={60}
-            value={comprobante}
-            onChange={(e) => setComprobante(e.currentTarget.value)}
+          <SelectorMomento
+            label={esServicio ? '¿Cuándo se hizo?' : '¿Cuándo llegó el repuesto?'}
+            value={momento}
+            onChange={setMomento}
           />
+
+          {muestraCostoYComprobante && (
+            <TextInput
+              label="Comprobante (factura o remito)"
+              placeholder="Ej. A-0001-00012345"
+              maxLength={60}
+              value={comprobante}
+              onChange={(e) => setComprobante(e.currentTarget.value)}
+            />
+          )}
 
           {puedeCargarCostos && (
             <CampoNumero
@@ -273,16 +288,18 @@ export function ModalRecibirPedido({
             />
           )}
 
-          <Text size="sm" c="dimmed">
-            {resumen}
-          </Text>
+          {!esServicio && (
+            <Text size="sm" c="dimmed">
+              {resumen}
+            </Text>
+          )}
 
           <Group justify="flex-end" mt="md">
             <Button variant="default" onClick={onCerrar} disabled={guardando}>
               Cancelar
             </Button>
             <Button type="submit" color="marca" loading={guardando}>
-              Confirmar recepción
+              {esServicio ? 'Marcar como realizado' : 'Confirmar recepción'}
             </Button>
           </Group>
         </Stack>

@@ -93,7 +93,7 @@ export function TabProveedores({ filtros, onCambiarFiltros }: TabProveedoresProp
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Nombre</Table.Th>
-                  <Table.Th>Código en SAE</Table.Th>
+                  <Table.Th>Código en el sistema contable</Table.Th>
                   <Table.Th>Contacto</Table.Th>
                   <Table.Th>Teléfono</Table.Th>
                   <Table.Th>Email</Table.Th>

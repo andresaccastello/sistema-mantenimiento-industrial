@@ -157,6 +157,11 @@ export function DetalleRepuesto() {
                   Código: {repuesto.codigo}
                 </Text>
               )}
+              {repuesto.codigo_externo && (
+                <Text size="sm" c="dimmed">
+                  Código en el sistema contable: {repuesto.codigo_externo}
+                </Text>
+              )}
               <Badge color={badgeColorStock(infoStock.color)} variant="light" size="sm">
                 {infoStock.etiqueta}
               </Badge>

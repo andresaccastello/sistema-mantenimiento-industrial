@@ -8,6 +8,8 @@ import {
   Select,
   Group,
   Button,
+  SegmentedControl,
+  Text,
 } from '@mantine/core';
 import { DatePickerInput, DateStringValue } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
@@ -17,9 +19,11 @@ import {
   PedidoIntervencionItem,
   RepuestoOpcion,
   ProveedorOpcion,
+  TipoPedido,
 } from '../../api/tipos';
 import { mensajeError } from '../../lib/errores';
 import { hoyLocal, validarCantidad } from '../../lib/repuestos';
+import { pedidoYaSolicitado } from '../../lib/solicitudesCompra';
 import { CampoNumero } from '../CampoNumero';
 import { EnlaceAltaRapida, ModalAltaRapidaRepuesto } from './ModalAltaRapidaRepuesto';
 
@@ -31,6 +35,11 @@ export interface ModalPedidoProps {
   onExito?: () => void;
   /** PC1, 6.1: después de crear un pedido, con el pedido creado. */
   onCreado?: (pedido: PedidoIntervencionItem) => void;
+  /**
+   * CO1, 4.4: con compras habilitado se elige material o servicio, el proveedor es una
+   * sugerencia y la fecha del pedido la pone el envío.
+   */
+  compras?: boolean;
 }
 
 /**
@@ -48,9 +57,15 @@ export function ModalPedido({
   pedido,
   onExito,
   onCreado,
+  compras = false,
 }: ModalPedidoProps) {
   const queryClient = useQueryClient();
   const esEdicion = Boolean(pedido);
+  // CO1, 1.7: lo ya mandado a compras solo cambia la fecha esperada y la observación
+  const solicitado = pedidoYaSolicitado(pedido);
+  const [tipo, setTipo] = useState<TipoPedido>('MATERIAL');
+  const esServicio = (pedido ? pedido.tipo : tipo) === 'SERVICIO';
+  const muestraFechaPedido = !compras && !solicitado;
 
   const [repuestoId, setRepuestoId] = useState<string | null>(null);
   const [descripcion, setDescripcion] = useState('');
@@ -95,6 +110,7 @@ export function ModalPedido({
       setErrorDescripcion(null);
       setErrorCantidad(null);
       setErrorFechas(null);
+      setTipo('MATERIAL');
       if (pedido) {
         setRepuestoId(pedido.repuesto ? String(pedido.repuesto.id) : null);
         setDescripcion(pedido.descripcion || '');
@@ -125,19 +141,19 @@ export function ModalPedido({
     setErrorCantidad(null);
     setErrorFechas(null);
 
-    if (!repuestoId && (!descripcion.trim() || descripcion.trim().length < 3)) {
+    if (!solicitado && !repuestoId && (!descripcion.trim() || descripcion.trim().length < 3)) {
       setErrorDescripcion('Indicá una descripción de al menos 3 caracteres si no elegís un repuesto.');
       return;
     }
 
-    const errCant = validarCantidad(cantidad);
+    const errCant = solicitado ? null : validarCantidad(cantidad);
     if (errCant) {
       setErrorCantidad(errCant);
       return;
     }
     const cantNum = Number(cantidad);
 
-    const pedidoEnStr = diaValido(pedidoEn);
+    const pedidoEnStr = muestraFechaPedido ? diaValido(pedidoEn) : null;
     const esperadoParaStr = diaValido(esperadoPara);
 
     const hoy = hoyLocal();
@@ -155,14 +171,23 @@ export function ModalPedido({
 
     try {
       const payload: CuerpoPedido = {
-        repuesto_id: repuestoId ? Number(repuestoId) : null,
+        repuesto_id: repuestoId && !esServicio ? Number(repuestoId) : null,
         descripcion: descripcion.trim() ? descripcion.trim() : null,
         cantidad: cantNum,
         proveedor_id: proveedorId ? Number(proveedorId) : null,
-        pedido_en: pedidoEnStr,
         esperado_para: esperadoParaStr,
         observacion: observacion.trim() ? observacion.trim() : null,
       };
+      // Con compras, la fecha del pedido la pone el envío: no se manda (CO1, 1.6)
+      if (muestraFechaPedido) payload.pedido_en = pedidoEnStr;
+      if (compras && !esEdicion) payload.tipo = tipo;
+      if (solicitado) {
+        // CO1, 1.7: solo lo que se puede cambiar
+        delete payload.repuesto_id;
+        delete payload.descripcion;
+        delete payload.proveedor_id;
+        payload.cantidad = pedido ? pedido.cantidad : cantNum;
+      }
 
       let creado: PedidoIntervencionItem | null = null;
       if (esEdicion && pedido) {
@@ -190,28 +215,55 @@ export function ModalPedido({
     <Modal
       opened={abierto}
       onClose={onCerrar}
-      title={esEdicion ? 'Editar pedido de repuesto' : 'Agregar pedido de repuesto'}
+      title={esEdicion ? 'Editar pedido de repuesto' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
       size="md"
     >
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
-          <Select
-            label="Repuesto del catálogo"
-            placeholder="Elegir repuesto (opcional)"
-            data={selectRepuestos}
-            value={repuestoId}
-            onChange={handleRepuestoChange}
-            clearable
-            searchable
-          />
-          {/* MQ1, 4.5: el repuesto nuevo queda elegido */}
-          <EnlaceAltaRapida onClick={() => setAltaRapida(true)} />
+          {compras && !esEdicion && (
+            <Stack gap={4}>
+              <Text size="sm" fw={500}>
+                ¿Qué necesitás?
+              </Text>
+              <SegmentedControl
+                fullWidth
+                value={tipo}
+                onChange={(v) => setTipo(v as TipoPedido)}
+                data={[
+                  { value: 'MATERIAL', label: 'Repuesto o material' },
+                  { value: 'SERVICIO', label: 'Servicio de un tercero' },
+                ]}
+              />
+            </Stack>
+          )}
+          {solicitado && (
+            <Text size="sm" c="dimmed">
+              Ya se mandó a compras: solo se cambian la fecha esperada y la observación.
+            </Text>
+          )}
+          {!esServicio && (
+            <>
+              <Select
+                label="Repuesto del catálogo"
+                placeholder="Elegir repuesto (opcional)"
+                data={selectRepuestos}
+                value={repuestoId}
+                onChange={handleRepuestoChange}
+                clearable
+                searchable
+                disabled={solicitado}
+              />
+              {/* MQ1, 4.5: el repuesto nuevo queda elegido */}
+              {!solicitado && <EnlaceAltaRapida onClick={() => setAltaRapida(true)} />}
+            </>
+          )}
 
-          {!repuestoId && (
+          {(!repuestoId || esServicio) && (
             <TextInput
-              label="Descripción de lo que se pide"
-              placeholder="Ej. Correa dentada 150 XL 037"
+              label={esServicio ? 'Qué servicio se necesita' : 'Descripción de lo que se pide'}
+              placeholder={esServicio ? 'Ej. Rebobinado del motor principal' : 'Ej. Correa dentada 150 XL 037'}
               required
+              disabled={solicitado}
               value={descripcion}
               onChange={(e) => {
                 setDescripcion(e.currentTarget.value);
@@ -229,9 +281,11 @@ export function ModalPedido({
               value={cantidad}
               onChange={setCantidad}
               error={errorCantidad}
+              disabled={solicitado}
             />
             <Select
-              label="Proveedor"
+              label={compras || solicitado ? 'Proveedor sugerido' : 'Proveedor'}
+              disabled={solicitado}
               placeholder="Opcional"
               data={selectProveedores}
               value={proveedorId}
@@ -242,17 +296,19 @@ export function ModalPedido({
           </Group>
 
           <Group grow align="flex-start">
-            <DatePickerInput
-              label="Fecha del pedido"
-              placeholder="Hoy o fecha pasada"
-              value={pedidoEn}
-              onChange={(d: DateStringValue | null) => {
-                setPedidoEn(d);
-                if (errorFechas) setErrorFechas(null);
-              }}
-              maxDate={new Date()}
-              clearable
-            />
+            {muestraFechaPedido && (
+              <DatePickerInput
+                label="Fecha del pedido"
+                placeholder="Hoy o fecha pasada"
+                value={pedidoEn}
+                onChange={(d: DateStringValue | null) => {
+                  setPedidoEn(d);
+                  if (errorFechas) setErrorFechas(null);
+                }}
+                maxDate={new Date()}
+                clearable
+              />
+            )}
             <DatePickerInput
               label="Se espera para"
               placeholder="Fecha estimada"
@@ -261,7 +317,7 @@ export function ModalPedido({
                 setEsperadoPara(d);
                 if (errorFechas) setErrorFechas(null);
               }}
-              minDate={pedidoEn || undefined}
+              minDate={muestraFechaPedido ? pedidoEn || undefined : new Date()}
               clearable
             />
           </Group>

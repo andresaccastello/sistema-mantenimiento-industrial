@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Group, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconAlertCircle } from '@tabler/icons-react';
+import { clienteApi } from '../../api/cliente';
+import type { ConfiguracionCompras } from '../../api/tipos';
+import { mensajeError } from '../../lib/errores';
+
+/** CO1, 4.1: el email al que llegan las solicitudes de compra. */
+export function TarjetaCompras() {
+  const queryClient = useQueryClient();
+  const { data, isLoading, error } = useQuery<ConfiguracionCompras>({
+    queryKey: ['configuracion', 'compras'],
+    queryFn: () => clienteApi.get<ConfiguracionCompras>('/api/configuracion/compras'),
+  });
+  const [email, setEmail] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (data) setEmail(data.email ?? '');
+  }, [data]);
+
+  if (isLoading) return <Skeleton height={160} />;
+  if (error || !data) {
+    return (
+      <Alert color="red" icon={<IconAlertCircle size={16} />}>
+        {error ? mensajeError(error) : 'No se pudo cargar la configuración de compras.'}
+      </Alert>
+    );
+  }
+
+  const cambio = email.trim() !== (data.email ?? '');
+
+  const guardar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGuardando(true);
+    try {
+      const valor = email.trim();
+      await clienteApi.put<ConfiguracionCompras>('/api/configuracion/compras', { email: valor ? valor : null });
+      notifications.show({ message: 'Configuración guardada', color: 'green', autoClose: 2000 });
+      queryClient.invalidateQueries({ queryKey: ['configuracion', 'compras'] });
+      // Prende o apaga los pedidos a compras en las intervenciones
+      queryClient.invalidateQueries({ queryKey: ['intervencion'] });
+    } catch (err) {
+      notifications.show({ message: mensajeError(err), color: 'red' });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Card withBorder radius="sm" padding="lg" bg="var(--sm-superficie)">
+      <form onSubmit={guardar} noValidate>
+        <Stack gap="sm">
+          <Title order={4} c="var(--sm-titulo)">
+            Compras
+          </Title>
+          <Group align="flex-end" gap="sm" wrap="wrap">
+            <TextInput
+              label="Email de compras"
+              placeholder="compras@ejemplo.com"
+              type="email"
+              maxLength={150}
+              value={email}
+              onChange={(e) => setEmail(e.currentTarget.value)}
+              style={{ flex: '1 1 240px' }}
+            />
+            <Button type="submit" color="marca" loading={guardando} disabled={!cambio}>
+              Guardar
+            </Button>
+          </Group>
+          <Text size="sm" c="var(--sm-tenue)">
+            Ahí llegan las solicitudes de compra. Si lo dejás vacío, la función queda apagada.
+          </Text>
+          {!data.correo_configurado && (
+            <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
+              El correo del sistema no está configurado: hasta que lo esté, la función queda apagada aunque cargues el email.
+            </Alert>
+          )}
+        </Stack>
+      </form>
+    </Card>
+  );
+}

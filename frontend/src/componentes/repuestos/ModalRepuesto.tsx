@@ -44,6 +44,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
   const esEdicion = Boolean(repuesto);
 
   const [codigo, setCodigo] = useState('');
+  const [codigoExterno, setCodigoExterno] = useState('');
   const [nombre, setNombre] = useState('');
   const [unidad, setUnidad] = useState('unidad');
   const [llevaStock, setLlevaStock] = useState(true);
@@ -55,6 +56,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
   const [descripcion, setDescripcion] = useState('');
 
   const [errorCodigo, setErrorCodigo] = useState<string | null>(null);
+  const [errorCodigoExterno, setErrorCodigoExterno] = useState<string | null>(null);
   const [errorNombre, setErrorNombre] = useState<string | null>(null);
   const [errorStock, setErrorStock] = useState<string | null>(null);
   const [errorStockInicial, setErrorStockInicial] = useState<string | null>(null);
@@ -77,6 +79,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
   useEffect(() => {
     if (abierto) {
       setErrorCodigo(null);
+      setErrorCodigoExterno(null);
       setErrorNombre(null);
       setErrorStock(null);
       setErrorStockInicial(null);
@@ -84,6 +87,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
       setErrorCosto(null);
       if (repuesto) {
         setCodigo(repuesto.codigo || '');
+        setCodigoExterno(repuesto.codigo_externo || '');
         setNombre(repuesto.nombre);
         setUnidad(repuesto.unidad);
         setLlevaStock(repuesto.lleva_stock);
@@ -95,6 +99,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
         setDescripcion((repuesto as RepuestoDetalle).descripcion || '');
       } else {
         setCodigo('');
+        setCodigoExterno('');
         setNombre('');
         setUnidad('unidad');
         setLlevaStock(true);
@@ -111,6 +116,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorCodigo(null);
+    setErrorCodigoExterno(null);
     setErrorNombre(null);
     setErrorStock(null);
     setErrorStockInicial(null);
@@ -144,7 +150,7 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
     try {
       // Sin control de stock, stock_inicial no se manda: la API lo rechaza aunque sea 0
       const payload = cuerpoRepuesto(
-        { nombre: nomTrim, codigo, unidad, llevaStock, stockInicial, stockMinimo, costoUnitario, proveedorId, ubicacion, descripcion },
+        { nombre: nomTrim, codigo, codigoExterno, unidad, llevaStock, stockInicial, stockMinimo, costoUnitario, proveedorId, ubicacion, descripcion },
         !esEdicion
       );
 
@@ -165,6 +171,10 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         const cod = err.codigo;
+        if (cod === 'CODIGO_DUPLICADO' && err.datos?.campo === 'codigo_externo') {
+          setErrorCodigoExterno('Ya existe un repuesto con este código en el sistema contable.');
+          return;
+        }
         if (cod === 'CODIGO_DUPLICADO') {
           setErrorCodigo('Ya existe un repuesto con este código.');
           return;
@@ -212,6 +222,19 @@ export function ModalRepuesto({ abierto, onCerrar, repuesto, onExito }: ModalRep
               error={errorNombre}
             />
           </Group>
+
+          {/* CO1, 4.2 */}
+          <TextInput
+            label="Código en el sistema contable"
+            description="El del artículo, con los ceros adelante si los tiene"
+            maxLength={40}
+            value={codigoExterno}
+            onChange={(e) => {
+              setCodigoExterno(e.currentTarget.value);
+              if (errorCodigoExterno) setErrorCodigoExterno(null);
+            }}
+            error={errorCodigoExterno}
+          />
 
           <Group grow align="flex-start">
             <Autocomplete

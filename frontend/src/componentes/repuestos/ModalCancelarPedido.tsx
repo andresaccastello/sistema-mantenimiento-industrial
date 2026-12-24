@@ -7,11 +7,14 @@ import {
   Text,
   Group,
   Button,
+  Alert,
 } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { clienteApi } from '../../api/cliente';
 import { PedidoBase } from '../../api/tipos';
 import { ApiError, mensajeError } from '../../lib/errores';
+import { AVISO_CANCELAR_SOLICITADO, pedidoYaSolicitado } from '../../lib/solicitudesCompra';
 
 export interface ModalCancelarPedidoProps {
   abierto: boolean;
@@ -83,6 +86,13 @@ export function ModalCancelarPedido({
             <strong>{pedido.repuesto?.nombre || pedido.descripcion}</strong>. Esta acción no se
             puede deshacer.
           </Text>
+
+          {/* CO1, 1.8: cancelar no manda otro mail */}
+          {pedidoYaSolicitado(pedido) && (
+            <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
+              {AVISO_CANCELAR_SOLICITADO}
+            </Alert>
+          )}
 
           <Textarea
             label="Motivo de la cancelación"

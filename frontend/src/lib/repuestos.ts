@@ -233,6 +233,8 @@ export function escribirFiltrosRepuestos(filtros: FiltrosRepuestos): URLSearchPa
 export interface RepuestoFiltrable {
   id: number;
   codigo?: string | null;
+  /** CO1: el código del sistema contable. */
+  codigo_externo?: string | null;
   nombre: string;
   ubicacion?: string | null;
   activo?: boolean;
@@ -256,12 +258,13 @@ export function filtrarRepuestos<T extends RepuestoFiltrable>(
       return false;
     }
 
-    // 2. Texto: busca en código, nombre y ubicación
+    // 2. Texto: busca en código, código del sistema contable, nombre y ubicación
     if (normTexto.length > 0) {
       const enCodigo = r.codigo ? normalizarTexto(r.codigo).includes(normTexto) : false;
+      const enCodigoExterno = r.codigo_externo ? normalizarTexto(r.codigo_externo).includes(normTexto) : false;
       const enNombre = normalizarTexto(r.nombre).includes(normTexto);
       const enUbicacion = r.ubicacion ? normalizarTexto(r.ubicacion).includes(normTexto) : false;
-      if (!enCodigo && !enNombre && !enUbicacion) {
+      if (!enCodigo && !enCodigoExterno && !enNombre && !enUbicacion) {
         return false;
       }
     }
@@ -569,6 +572,8 @@ export function etiquetaOrigenCosto(origen: string): string {
 export interface FormularioRepuesto {
   nombre: string;
   codigo: string;
+  /** CO1: el código del sistema contable. Sin el campo, no se manda. */
+  codigoExterno?: string;
   unidad: string;
   llevaStock: boolean;
   stockInicial: number | string | null;
@@ -596,6 +601,9 @@ export function cuerpoRepuesto(f: FormularioRepuesto, esAlta: boolean): CuerpoRe
     ubicacion: f.ubicacion.trim() ? f.ubicacion.trim() : null,
     descripcion: f.descripcion.trim() ? f.descripcion.trim() : null,
   };
+  if (f.codigoExterno !== undefined) {
+    cuerpo.codigo_externo = f.codigoExterno.trim() ? f.codigoExterno.trim() : null;
+  }
   if (esAlta && f.llevaStock) {
     cuerpo.stock_inicial = lleno(f.stockInicial) ? Number(f.stockInicial) : 0;
   }

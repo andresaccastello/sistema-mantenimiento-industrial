@@ -22,6 +22,7 @@ import {
   IconX,
   IconAlertCircle,
   IconInfoCircle,
+  IconSend,
 } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { FichaProveedor } from './FichaProveedor';
@@ -30,6 +31,8 @@ import {
   IntervencionRepuestosRespuesta,
   PedidoIntervencionItem,
   RecepcionPedidoRespuesta,
+  SolicitudEnviadaRespuesta,
+  SolicitudesIntervencionRespuesta,
 } from '../../api/tipos';
 import { formatCantidad, formatMoneda } from '../../lib/formato';
 import { infoPedido, badgeColorStock } from '../../lib/repuestos';
@@ -39,6 +42,9 @@ import { ModalReanudar } from '../acciones/ModalReanudar';
 import { ModalPedido } from './ModalPedido';
 import { ModalRecibirPedido } from './ModalRecibirPedido';
 import { ModalCancelarPedido } from './ModalCancelarPedido';
+import { marcaSolicitudPedido, observacionEsperaSolicitud, tituloPedido } from '../../lib/solicitudesCompra';
+import { ModalPedirACompras } from '../compras/ModalPedirACompras';
+import { ListaSolicitudesCompra } from '../compras/ListaSolicitudesCompra';
 
 export interface BloquePedidosIntervencionProps {
   intervencionId: number;
@@ -62,11 +68,21 @@ export function BloquePedidosIntervencion({
   // PC1, 6.1 y 6.3: después de cargar un pedido, la espera; después de recibir, reanudar
   const [pedidoParaEsperar, setPedidoParaEsperar] = useState<PedidoIntervencionItem | null>(null);
   const [estadoParaReanudar, setEstadoParaReanudar] = useState<string | null>(null);
+  // CO1, 4.4 y 4.5: el diálogo "Pedir a compras" y la espera, una vez por solicitud
+  const [pedirAbierto, setPedirAbierto] = useState(false);
+  const [solicitudParaEsperar, setSolicitudParaEsperar] = useState<SolicitudEnviadaRespuesta | null>(null);
 
   const { data, isLoading, error } = useQuery<IntervencionPedidosRespuesta>({
     queryKey: ['intervencion', intervencionId, 'pedidos'],
     queryFn: () => clienteApi.get<IntervencionPedidosRespuesta>(`/api/intervenciones/${intervencionId}/pedidos`),
   });
+
+  // CO1: si compras está habilitado y las solicitudes ya mandadas
+  const { data: compras } = useQuery<SolicitudesIntervencionRespuesta>({
+    queryKey: ['intervencion', intervencionId, 'solicitudes'],
+    queryFn: () => clienteApi.get<SolicitudesIntervencionRespuesta>(`/api/intervenciones/${intervencionId}/solicitudes`),
+  });
+  const habilitado = Boolean(compras?.habilitado);
 
   // Los usos de la intervención: si el usuario puede cargarlos, y cuánto se usó de cada pedido
   const { data: repuestos } = useQuery<IntervencionRepuestosRespuesta>({
@@ -76,6 +92,9 @@ export function BloquePedidosIntervencion({
 
   const alCrear = (p: PedidoIntervencionItem) => {
     if (preguntarEspera(estadoIntervencion, acciones)) setPedidoParaEsperar(p);
+  };
+  const alEnviar = (s: SolicitudEnviadaRespuesta) => {
+    if (preguntarEspera(estadoIntervencion, acciones)) setSolicitudParaEsperar(s);
   };
   const alRecibir = (r: RecepcionPedidoRespuesta) => {
     if (ofrecerReanudar(r, acciones.includes('REANUDAR'))) setEstadoParaReanudar(r.intervencion_estado);
@@ -119,8 +138,19 @@ export function BloquePedidosIntervencion({
     <Paper p="md" withBorder>
       <Stack gap="md">
         <Group justify="space-between" align="center">
-          <Title order={4}>Pedidos de repuestos</Title>
-          {puede_crear && (
+          <Title order={4}>{habilitado ? 'Materiales y servicios' : 'Pedidos de repuestos'}</Title>
+          {habilitado && compras?.puede_solicitar && (
+            <Button
+              size="xs"
+              variant="light"
+              color="marca"
+              leftSection={<IconSend size={14} />}
+              onClick={() => setPedirAbierto(true)}
+            >
+              Pedir a compras
+            </Button>
+          )}
+          {!habilitado && puede_crear && (
             <Button
               size="xs"
               variant="light"
@@ -148,9 +178,12 @@ export function BloquePedidosIntervencion({
             {pedidos.map((p) => {
               const info = infoPedido(p);
               const estaAbierto = p.estado === 'PENDIENTE' || p.estado === 'PEDIDO';
-              const tituloPedido = p.repuesto
-                ? `${p.repuesto.nombre} × ${formatCantidad(p.cantidad)} ${p.repuesto.unidad}`
-                : `${p.descripcion} × ${formatCantidad(p.cantidad)}`;
+              const titulo = habilitado || p.tipo === 'SERVICIO'
+                ? tituloPedido(p, formatCantidad)
+                : p.repuesto
+                  ? `${p.repuesto.nombre} × ${formatCantidad(p.cantidad)} ${p.repuesto.unidad}`
+                  : `${p.descripcion} × ${formatCantidad(p.cantidad)}`;
+              const marca = marcaSolicitudPedido(p, habilitado);
 
               return (
                 <Paper
@@ -166,16 +199,21 @@ export function BloquePedidosIntervencion({
                     <Stack gap={2}>
                       <Group gap="xs" align="center">
                         <Text size="sm" fw={600}>
-                          {tituloPedido}
+                          {titulo}
                         </Text>
                         <Badge color={badgeColorStock(info.color)} variant="light" size="sm">
                           {info.etiqueta}
                         </Badge>
+                        {marca && (
+                          <Badge color={marca.color} variant="outline" size="sm">
+                            {marca.texto}
+                          </Badge>
+                        )}
                       </Group>
                       <Group gap="xs" align="center">
                         {p.proveedor && (
                           <Text size="xs" c="dimmed">
-                            Proveedor: <FichaProveedor proveedor={p.proveedor} size="xs" />
+                            {habilitado ? 'Proveedor sugerido' : 'Proveedor'}: <FichaProveedor proveedor={p.proveedor} size="xs" />
                           </Text>
                         )}
                         {info.plazo && (
@@ -240,7 +278,7 @@ export function BloquePedidosIntervencion({
                             leftSection={<IconCheck size={14} />}
                             onClick={() => setPedidoParaRecibir(p)}
                           >
-                            Recibir
+                            {p.tipo === 'SERVICIO' ? 'Marcar como realizado' : 'Recibir'}
                           </Menu.Item>
                           <Menu.Item
                             color="red"
@@ -258,6 +296,8 @@ export function BloquePedidosIntervencion({
             })}
           </Stack>
         )}
+
+        {compras && <ListaSolicitudesCompra intervencionId={intervencionId} solicitudes={compras.solicitudes} />}
       </Stack>
 
       {/* Modales */}
@@ -273,6 +313,15 @@ export function BloquePedidosIntervencion({
         onCerrar={() => setPedidoParaEditar(null)}
         intervencionId={intervencionId}
         pedido={pedidoParaEditar}
+        compras={habilitado}
+      />
+
+      <ModalPedirACompras
+        abierto={pedirAbierto}
+        onCerrar={() => setPedirAbierto(false)}
+        intervencionId={intervencionId}
+        emailCompras={compras?.email_compras ?? null}
+        onEnviada={alEnviar}
       />
 
       <ModalRecibirPedido
@@ -281,6 +330,7 @@ export function BloquePedidosIntervencion({
         pedido={pedidoParaRecibir}
         usoEnIntervencion={{ estado: estadoIntervencion, puedeRegistrar: Boolean(repuestos?.puede_registrar) }}
         onRecibido={alRecibir}
+        ocultarCostoYComprobante={habilitado}
       />
 
       <ModalEsperaRepuestos
@@ -291,6 +341,19 @@ export function BloquePedidosIntervencion({
         textoArriba="Cargaste un pedido. ¿La intervención queda esperando este repuesto?"
         avisoMaquina={maquinaDetenida ? 'La máquina va a figurar como Detenida mientras se espera' : undefined}
         observacionInicial={pedidoParaEsperar ? observacionEspera(pedidoParaEsperar) : undefined}
+        textoConfirmar="Sí, esperar"
+        textoCancelar="No, sigue en proceso"
+      />
+
+      {/* CO1, 4.5: una sola vez, después de enviar; "Sí, esperar" es el principal */}
+      <ModalEsperaRepuestos
+        abierto={Boolean(solicitudParaEsperar)}
+        onCerrar={() => setSolicitudParaEsperar(null)}
+        intervencionId={intervencionId}
+        estadoAlAbrir={estadoIntervencion}
+        textoArriba="Mandaste la solicitud a compras. ¿La intervención queda esperando lo pedido?"
+        avisoMaquina={maquinaDetenida ? 'La máquina va a figurar como Detenida mientras se espera' : undefined}
+        observacionInicial={solicitudParaEsperar ? observacionEsperaSolicitud(solicitudParaEsperar) : undefined}
         textoConfirmar="Sí, esperar"
         textoCancelar="No, sigue en proceso"
       />

@@ -11,6 +11,7 @@ import { TablaUltimosEnvios } from '../componentes/configuracion/TablaUltimosEnv
 import { TarjetaIdentidad } from '../componentes/configuracion/TarjetaIdentidad';
 import { TarjetaArchivos } from '../componentes/configuracion/TarjetaArchivos';
 import { TarjetaParadasCriticas } from '../componentes/configuracion/TarjetaParadasCriticas';
+import { TarjetaCompras } from '../componentes/configuracion/TarjetaCompras';
 import { mensajeError } from '../lib/errores';
 
 export function Configuracion() {
@@ -58,6 +59,8 @@ export function Configuracion() {
         <TarjetaIdentidad />
         {/* MQ2, 4: el espacio de los archivos */}
         <TarjetaArchivos />
+        {/* CO1, 4.1: el email de compras */}
+        <TarjetaCompras />
         <Skeleton height={200} />
         <Skeleton height={300} />
       </Stack>
@@ -72,6 +75,8 @@ export function Configuracion() {
         <TarjetaIdentidad />
         {/* MQ2, 4: el espacio de los archivos */}
         <TarjetaArchivos />
+        {/* CO1, 4.1: el email de compras */}
+        <TarjetaCompras />
         <Alert color="red" icon={<IconAlertCircle size={16} />}>
           {avisosQuery.error
             ? mensajeError(avisosQuery.error)
@@ -91,6 +96,8 @@ export function Configuracion() {
       <TarjetaIdentidad />
       {/* MQ2, 4: el espacio de los archivos */}
       <TarjetaArchivos />
+      {/* CO1, 4.1: el email de compras */}
+      <TarjetaCompras />
 
       {/* Bloque: Avisos por email */}
       <Stack gap="lg">

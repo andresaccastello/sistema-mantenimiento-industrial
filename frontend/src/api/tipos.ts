@@ -769,7 +769,7 @@ export interface ProveedorRepuesto {
 export interface ProveedorItem {
   id: number;
   nombre: string;
-  /** MQ1, 3: el código del proveedor en SAE. */
+  /** MQ1, 3: el código del proveedor en el sistema contable. */
   codigo_externo: string | null;
   contacto: string | null;
   telefono: string | null;
@@ -797,6 +797,8 @@ export type EstadoStockRepuesto = 'OK' | 'BAJO' | 'SIN_STOCK' | 'SIN_CONTROL';
 export interface RepuestoListaItem {
   id: number;
   codigo: string | null;
+  /** CO1, 3.2: el código del artículo en el sistema contable. */
+  codigo_externo: string | null;
   nombre: string;
   unidad: string;
   lleva_stock: boolean;
@@ -823,6 +825,8 @@ export interface RepuestoOpcion {
 export interface RepuestoDetalle {
   id: number;
   codigo: string | null;
+  /** CO1, 3.2: el código del artículo en el sistema contable. */
+  codigo_externo: string | null;
   nombre: string;
   unidad: string;
   lleva_stock: boolean;
@@ -920,10 +924,23 @@ export interface IntervencionRepuestosRespuesta {
 
 export type EstadoPedidoRepuesto = 'PENDIENTE' | 'PEDIDO' | 'RECIBIDO' | 'CANCELADO';
 
+/** CO1: un material (del catálogo o texto libre) o un servicio de un tercero. */
+export type TipoPedido = 'MATERIAL' | 'SERVICIO';
+
+export type EstadoEnvioSolicitud = 'PENDIENTE' | 'ENVIADO' | 'ERROR';
+
+/** CO1, 3.3: la solicitud de compra en que se mandó un pedido. */
+export interface SolicitudDePedido {
+  id: number;
+  estado_envio: EstadoEnvioSolicitud;
+  enviado_en: string | null;
+}
+
 /** Lo común a un pedido de la intervención y a uno de la lista general. */
 export interface PedidoBase {
   id: number;
   intervencion_id: number;
+  tipo: TipoPedido;
   repuesto: {
     id: number;
     codigo: string | null;
@@ -941,6 +958,8 @@ export interface PedidoBase {
   observacion: string | null;
   motivo_cancelacion: string | null;
   ingreso_stock: boolean;
+  /** CO1: null si todavía no se mandó a compras. */
+  solicitud: SolicitudDePedido | null;
   creado_por: { id: number; nombre: string; apellido: string | null } | null;
   creado_en: string;
   actualizado_en: string;
@@ -991,6 +1010,8 @@ export interface PedidoRepuestoItem extends PedidoBase {
 /** `POST /api/repuestos` y `PUT /api/repuestos/:id` (4.3). */
 export interface CuerpoRepuesto {
   codigo?: string | null;
+  /** CO1, 3.2. */
+  codigo_externo?: string | null;
   nombre: string;
   unidad?: string;
   lleva_stock?: boolean;
@@ -1030,6 +1051,8 @@ export interface CuerpoConsumo {
 
 /** `POST /api/intervenciones/:id/pedidos` y `PATCH …/pedidos/:pedidoId` (5.2). */
 export interface CuerpoPedido {
+  /** CO1: solo en el alta; no se cambia. */
+  tipo?: TipoPedido;
   repuesto_id?: number | null;
   descripcion?: string | null;
   cantidad: number;
@@ -1857,4 +1880,78 @@ export interface ReporteRutinas {
   hoy: string;
   resumen: ResumenRutinas;
   rutinas: RutinaReporte[];
+}
+
+// CO1 — Solicitud de compra por mail (D-046)
+
+/** `GET` y `PUT /api/configuracion/compras` (3.1). */
+export interface ConfiguracionCompras {
+  email: string | null;
+  /** Si el correo del sistema está configurado: sin eso, la función queda apagada. */
+  correo_configurado: boolean;
+}
+
+/** Una solicitud de `GET /api/intervenciones/:id/solicitudes`. */
+export interface SolicitudCompraItem {
+  id: number;
+  intervencion_id: number;
+  estado_envio: EstadoEnvioSolicitud;
+  intentos: number;
+  enviado_en: string | null;
+  /** El email de compras del último envío. */
+  destino: string;
+  observacion: string | null;
+  renglones: number;
+  /** La intervención está cancelada o eliminada, o todos sus pedidos están cancelados. */
+  cancelada: boolean;
+  puede_reenviar: boolean;
+  creado_por: { id: number; nombre: string; apellido: string | null };
+  creado_en: string;
+}
+
+export interface SolicitudesIntervencionRespuesta {
+  /** Hay email de compras y el correo está configurado. */
+  habilitado: boolean;
+  puede_solicitar: boolean;
+  /** Solo si está habilitado. */
+  email_compras: string | null;
+  solicitudes: SolicitudCompraItem[];
+}
+
+/** `POST /api/intervenciones/:id/solicitudes` y `…/:sid/reenviar`. */
+export interface SolicitudEnviadaRespuesta extends SolicitudCompraItem {
+  /** Si el mail salió en este pedido. */
+  enviado_ahora: boolean;
+}
+
+/** Un pedido sin enviar del borrador, con el código del sistema contable de su repuesto. */
+export interface PedidoBorrador extends PedidoIntervencionItem {
+  codigo_externo: string | null;
+}
+
+/** Lo que falta de los repuestos previstos de una preventiva. */
+export interface PrevistoBorrador {
+  repuesto: {
+    id: number;
+    codigo: string | null;
+    codigo_externo: string | null;
+    nombre: string;
+    unidad: string;
+    lleva_stock: boolean;
+  };
+  cantidad: number;
+  proveedor: ProveedorOpcion | null;
+}
+
+/** `GET /api/intervenciones/:id/solicitudes/borrador` (3.5). */
+export interface BorradorSolicitud {
+  pedidos: PedidoBorrador[];
+  previstos: PrevistoBorrador[];
+}
+
+/** `POST /api/intervenciones/:id/solicitudes` (3.6). */
+export interface CuerpoSolicitud {
+  pedido_ids: number[];
+  previstos: Array<{ repuesto_id: number; cantidad: number; proveedor_id: number | null }>;
+  observacion: string | null;
 }

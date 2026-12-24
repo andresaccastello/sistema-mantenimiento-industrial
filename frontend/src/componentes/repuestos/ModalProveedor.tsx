@@ -105,7 +105,7 @@ export function ModalProveedor({
           return;
         }
         if (err.codigo === 'CODIGO_DUPLICADO') {
-          setErrorCodigo('Ya existe un proveedor con este código en SAE.');
+          setErrorCodigo('Ya existe un proveedor con este código en el sistema contable.');
           return;
         }
         if (err.codigo === 'EMAIL_INVALIDO') {
@@ -140,7 +140,7 @@ export function ModalProveedor({
           />
 
           <TextInput
-            label="Código en SAE"
+            label="Código en el sistema contable"
             placeholder="Opcional"
             maxLength={40}
             value={codigoExterno}

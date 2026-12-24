@@ -52,7 +52,7 @@ function Contenido({ id }: { id: number }) {
           Inactivo
         </Badge>
       )}
-      <Dato etiqueta="Código en SAE">{data.codigo_externo || '—'}</Dato>
+      <Dato etiqueta="Código en el sistema contable">{data.codigo_externo || '—'}</Dato>
       <Dato etiqueta="Contacto">{data.contacto || '—'}</Dato>
       <Dato etiqueta="Teléfono">
         {data.telefono ? <Anchor href={`tel:${data.telefono.replace(/[^\d+]/g, '')}`}>{data.telefono}</Anchor> : '—'}
