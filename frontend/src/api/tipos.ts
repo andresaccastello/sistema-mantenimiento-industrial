@@ -1964,3 +1964,105 @@ export interface CuerpoSolicitud {
   previstos: Array<{ repuesto_id: number; cantidad: number; proveedor_id: number | null }>;
   observacion: string | null;
 }
+
+// ── Costos recibidos del sistema contable (CO2, D-047) ──────────────────────────────
+
+export type TipoComprobanteCosto = 'FC' | 'ND' | 'NC' | 'RI';
+export type EstadoImportacionCostos = 'IMPORTADA' | 'CON_ERRORES' | 'RECHAZADA';
+export type OrigenImportacionCostos = 'ARCHIVO' | 'MAIL';
+
+/** `POST /api/costos-recibidos/importaciones` (4.3); con `simular`, `id` es null y no se guardó nada. */
+export interface ResultadoImportacionCostos {
+  id: number | null;
+  simulada: boolean;
+  estado: EstadoImportacionCostos;
+  nuevos: number;
+  repetidos: number;
+  distintos: number;
+  con_error: number;
+  /** Los renglones de los comprobantes nuevos. */
+  renglones: number;
+  /** De esos, los que no tienen una intervención válida. */
+  sin_intervencion: number;
+  /** La suma de costo_total de los nuevos, en pesos sin IVA. */
+  total: number;
+  errores: string[];
+  advertencias: string[];
+}
+
+/** Un archivo de `GET /api/costos-recibidos/importaciones`. */
+export interface ImportacionCostosItem {
+  id: number;
+  origen: OrigenImportacionCostos;
+  nombre_archivo: string;
+  remitente: string | null;
+  estado: EstadoImportacionCostos;
+  nuevos: number;
+  repetidos: number;
+  distintos: number;
+  con_error: number;
+  renglones: number;
+  sin_intervencion: number;
+  total: number;
+  creado_en: string;
+  creado_por: { id: number; nombre: string; apellido: string } | null;
+}
+
+export interface ImportacionesCostosRespuesta {
+  total: number;
+  importaciones: ImportacionCostosItem[];
+}
+
+/** `GET /api/costos-recibidos/importaciones/:id`. */
+export interface ImportacionCostosDetalle extends ImportacionCostosItem {
+  huella: string;
+  errores: string[];
+  advertencias: string[];
+}
+
+export type EstadoIntervencionRenglon = 'VALIDA' | 'SIN_NUMERO' | 'NO_EXISTE' | 'ELIMINADA';
+
+export interface RenglonComprobanteCosto {
+  id: number;
+  orden: number;
+  /** El número como vino del sistema contable. */
+  intervencion_numero: number | null;
+  /** Solo si la intervención existe y no está eliminada. */
+  intervencion_id: number | null;
+  intervencion_estado: EstadoIntervencionRenglon;
+  requerimiento: number | null;
+  repuesto: { id: number; codigo: string | null; nombre: string } | null;
+  articulo_codigo: string | null;
+  descripcion: string;
+  cantidad: number;
+  costo_unitario: number;
+  costo_total: number;
+}
+
+export interface ComprobanteCostoItem {
+  id: number;
+  importacion_id: number;
+  tipo: TipoComprobanteCosto;
+  letra: string | null;
+  punto_venta: number;
+  numero: number;
+  /** YYYY-MM-DD */
+  fecha: string;
+  proveedor: { id: number; nombre: string } | null;
+  proveedor_codigo: string | null;
+  proveedor_cuit: string | null;
+  proveedor_nombre: string | null;
+  total: number;
+  /** Las intervenciones válidas de sus renglones. */
+  intervenciones: number[];
+  /** Si algún renglón no tiene una intervención válida. */
+  sin_intervencion: boolean;
+  renglones: RenglonComprobanteCosto[];
+  creado_en: string;
+}
+
+/** `GET /api/costos-recibidos/comprobantes`. */
+export interface ComprobantesCostoRespuesta {
+  total: number;
+  comprobantes: ComprobanteCostoItem[];
+}

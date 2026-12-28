@@ -134,7 +134,18 @@ export function validarCosto(valor: unknown): string | null {
   return null;
 }
 
-export type VistaRepuestos = 'repuestos' | 'pedidos' | 'proveedores';
+/** `costos`: la pestaña "Costos recibidos" (CO2, 5.1), solo con la función habilitada. */
+export type VistaRepuestos = 'repuestos' | 'pedidos' | 'proveedores' | 'costos';
+
+/** Una vista válida, o 'repuestos'. */
+export function vistaRepuestos(valor: string | null | undefined): VistaRepuestos {
+  return valor === 'pedidos' || valor === 'proveedores' || valor === 'costos' ? valor : 'repuestos';
+}
+
+/** CO2, 5.1: con la función apagada, "Costos recibidos" no existe y se ve la lista de repuestos. */
+export function vistaRepuestosVisible(vista: VistaRepuestos, comprasHabilitado: boolean): VistaRepuestos {
+  return vista === 'costos' && !comprasHabilitado ? 'repuestos' : vista;
+}
 export type EstadoStockFiltro = 'todos' | 'OK' | 'BAJO' | 'SIN_STOCK' | 'SIN_CONTROL';
 
 export interface FiltrosRepuestos {
@@ -166,8 +177,7 @@ export function leerFiltrosRepuestos(input?: URLSearchParams | string | null): F
       : input ?? new URLSearchParams();
 
   const rawVista = params.get('vista');
-  const vista: VistaRepuestos =
-    rawVista === 'pedidos' || rawVista === 'proveedores' ? rawVista : 'repuestos';
+  const vista = vistaRepuestos(rawVista);
 
   const rawQ = params.get('q');
   const q = rawQ ? rawQ.trim() : '';

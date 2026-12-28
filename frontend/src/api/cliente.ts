@@ -149,6 +149,11 @@ export const clienteApi = {
     return request<T>(path, { ...options, method: 'PUT', body: formulario });
   },
 
+  /** CO2, 5.5: un POST con `multipart/form-data`, como `putFormulario`. */
+  postFormulario<T>(path: string, formulario: FormData, options?: RequestOptions): Promise<T> {
+    return request<T>(path, { ...options, method: 'POST', body: formulario });
+  },
+
   delete<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
     return request<T>(path, {
       ...options,
