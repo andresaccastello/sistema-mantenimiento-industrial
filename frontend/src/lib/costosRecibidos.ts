@@ -2,14 +2,22 @@
  * Etapa CO2 (D-047): los textos y la lógica de la pestaña "Costos recibidos", sin React.
  */
 import type {
+  AsignacionCosto,
   ComprobanteCostoItem,
+  ConsumoIntervencionItem,
+  CostoRecibidoItem,
+  CuerpoDecisionCosto,
+  DecisionCostoRespuesta,
   EstadoImportacionCostos,
+  MotivoOpcionCosto,
+  MotivoPendienteCosto,
   OrigenImportacionCostos,
   RenglonComprobanteCosto,
   ResultadoImportacionCostos,
   TipoComprobanteCosto,
+  TipoGastoRecibido,
 } from '../api/tipos';
-import { parsearId } from './formato';
+import { formatMoneda, parsearId } from './formato';
 
 export const TIPOS_COMPROBANTE_COSTO: TipoComprobanteCosto[] = ['FC', 'NC', 'ND', 'RI'];
 
@@ -101,6 +109,8 @@ export interface FiltrosCostos {
   /** Lo que se escribió; solo cuenta si es un número de intervención. */
   intervencion: string;
   soloSinIntervencion: boolean;
+  /** CO3, 6.3: lo que espera la decisión de una persona. */
+  soloPorRevisar?: boolean;
 }
 
 export const FILTROS_COSTOS_POR_DEFECTO: FiltrosCostos = {
@@ -122,9 +132,202 @@ export function paramsComprobantes(f: FiltrosCostos, pagina: number, tamano: num
   const intervencion = parsearId(f.intervencion);
   if (intervencion !== null) params.intervencion = intervencion;
   if (f.soloSinIntervencion) params.sin_intervencion = true;
+  if (f.soloPorRevisar) params.estado = 'PENDIENTE';
   return params;
 }
 
 export function hayFiltrosCostos(f: FiltrosCostos): boolean {
-  return Boolean(f.desde || f.hasta || f.tipo || parsearId(f.intervencion) !== null || f.soloSinIntervencion);
+  return Boolean(f.desde || f.hasta || f.tipo || parsearId(f.intervencion) !== null || f.soloSinIntervencion || f.soloPorRevisar);
+}
+
+// ── CO3 (D-048): cada costo, a su intervención ──────────────────────────────────────
+
+/** "Factura A 0003-00001542". */
+export function textoComprobante(c: Pick<ComprobanteCostoItem, 'tipo' | 'letra' | 'punto_venta' | 'numero'>): string {
+  return `${textoTipoComprobante(c.tipo)} ${numeroComprobante(c)}`;
+}
+
+export const TIPOS_GASTO_RECIBIDO: TipoGastoRecibido[] = ['REPUESTOS', 'SERVICIO_EXTERNO', 'TRANSPORTE', 'OTRO'];
+
+const NOMBRE_GASTO: Record<TipoGastoRecibido, string> = {
+  REPUESTOS: 'Repuestos',
+  SERVICIO_EXTERNO: 'Servicio externo',
+  TRANSPORTE: 'Transporte',
+  OTRO: 'Otro',
+};
+
+export function textoTipoGasto(tipo: TipoGastoRecibido): string {
+  return NOMBRE_GASTO[tipo] ?? tipo;
+}
+
+const MOTIVO_PENDIENTE: Record<MotivoPendienteCosto, string> = {
+  SIN_PROCESAR: 'llegó antes de que los costos se asignaran',
+  SIN_INTERVENCION: 'no tiene intervención',
+  FACTURA_Y_REMITO: 'hay una factura y un remito de lo mismo',
+  POSIBLE_REPETIDO: 'puede estar cargado a mano',
+  ESPERA_FACTURA: 'espera su factura',
+};
+
+/** 6.3: a dónde fue un renglón: "Intervención N.º 57", "Por revisar: no tiene intervención", "Al stock" o "No corresponde". */
+export function textoEstadoRenglon(a: Pick<AsignacionCosto, 'estado' | 'motivo_pendiente' | 'intervencion'>): string {
+  if (a.estado === 'ASIGNADO') return a.intervencion ? `Intervención N.º ${a.intervencion.id}` : 'Asignado';
+  if (a.estado === 'STOCK') return 'Al stock';
+  if (a.estado === 'DESCARTADO') return 'No corresponde';
+  return a.motivo_pendiente ? `Por revisar: ${MOTIVO_PENDIENTE[a.motivo_pendiente]}` : 'Por revisar';
+}
+
+export function colorEstadoRenglon(estado: AsignacionCosto['estado']): string {
+  return { ASIGNADO: 'green', PENDIENTE: 'orange', STOCK: 'blue', DESCARTADO: 'gray' }[estado];
+}
+
+/** 6.6: el número que vino, cuando no sirve: "N.º 58: eliminada" o "N.º 999: no existe". Si no, null. */
+export function textoNumeroRecibido(
+  r: Pick<RenglonComprobanteCosto, 'intervencion_estado' | 'intervencion_numero'>
+): string | null {
+  if (r.intervencion_numero === null) return null;
+  if (r.intervencion_estado === 'ELIMINADA') return `N.º ${r.intervencion_numero}: eliminada`;
+  if (r.intervencion_estado === 'NO_EXISTE') return `N.º ${r.intervencion_numero}: no existe`;
+  return null;
+}
+
+/** Las intervenciones en las que suma algún renglón del comprobante, y cuántos están por revisar. */
+export function resumenAsignaciones(renglones: Array<Pick<RenglonComprobanteCosto, 'asignacion'>>): {
+  intervenciones: number[];
+  porRevisar: number;
+} {
+  const ids = renglones.flatMap(({ asignacion: a }) => (a.estado === 'ASIGNADO' && a.intervencion ? [a.intervencion.id] : []));
+  return {
+    intervenciones: [...new Set(ids)].sort((a, b) => a - b),
+    porRevisar: renglones.filter((r) => r.asignacion.estado === 'PENDIENTE').length,
+  };
+}
+
+/** 6.2: "Faltan llegar los costos de 2 repuestos"; vacío si no falta ninguno. */
+export function textoCostosPendientes(n: number): string {
+  if (n <= 0) return '';
+  return n === 1 ? 'Falta llegar el costo de 1 repuesto' : `Faltan llegar los costos de ${n} repuestos`;
+}
+
+/** 6.5: el mismo aviso en los reportes; vacío si no falta ninguno. */
+export function textoCostosPendientesReporte(n: number): string {
+  if (n <= 0) return '';
+  return n === 1
+    ? 'Falta llegar el costo de 1 repuesto usado: el total puede subir.'
+    : `Faltan llegar los costos de ${n} repuestos usados: el total puede subir.`;
+}
+
+/** 6.2: "Hay 1 costo por revisar ($ 6.000,00), que no está sumado"; vacío si no hay. */
+export function textoPorRevisar(recibidos: Array<Pick<CostoRecibidoItem, 'estado' | 'importe'>>): string {
+  const pendientes = recibidos.filter((r) => r.estado === 'PENDIENTE');
+  if (pendientes.length === 0) return '';
+  const importe = monedaEnTexto(sumar(pendientes.map((r) => r.importe)));
+  return pendientes.length === 1
+    ? `Hay 1 costo por revisar (${importe}), que no está sumado`
+    : `Hay ${pendientes.length} costos por revisar (${importe}), que no están sumados`;
+}
+
+/** El importe dentro de una frase: el "$" no queda solo al final de un renglón. */
+const monedaEnTexto = (n: number) => formatMoneda(n).replace(/ /g, '\u00a0');
+
+/** En centavos, sin errores de coma flotante. */
+function sumar(importes: Array<number | null>): number {
+  return importes.reduce<number>((s, i) => s + Math.round((i ?? 0) * 100), 0) / 100;
+}
+
+/**
+ * 6.2: el costo de un uso. Sin el circuito, su importe, como siempre. Con el circuito: "Sin costo"
+ * si mantenimiento ya lo tenía, el importe que llegó, o "Costo pendiente". Si el mismo repuesto se
+ * usó más de una vez, lo que llegó es de todos esos usos: "$ 34.000,00 entre 2 usos".
+ */
+export function textoCostoUso(
+  uso: ConsumoIntervencionItem,
+  consumos: ConsumoIntervencionItem[],
+  recibidos: CostoRecibidoItem[]
+): string {
+  if (!uso.costo_por_recibir) return formatMoneda(uso.importe);
+  if (uso.anulado) return '—';
+  if (!uso.costo_recibido) return uso.motivo_sin_pedido === 'YA_DISPONIBLE' ? 'Sin costo' : 'Costo pendiente';
+  const importe = formatMoneda(
+    sumar(recibidos.filter((r) => r.estado === 'ASIGNADO' && r.repuesto?.id === uso.repuesto.id).map((r) => r.importe))
+  );
+  const usos = consumos.filter((c) => c.costo_por_recibir && !c.anulado && c.repuesto.id === uso.repuesto.id).length;
+  return usos > 1 ? `${importe} entre ${usos} usos` : importe;
+}
+
+const MOTIVO_OPCION: Record<MotivoOpcionCosto, string> = {
+  COMPROBANTE: 'Vino en el comprobante',
+  REPUESTO: 'Usó o pidió el mismo repuesto',
+  PROVEEDOR: 'Tiene algo del mismo proveedor',
+};
+
+/** 6.4: por qué se sugiere: "Vino en el comprobante · Tiene algo del mismo proveedor". */
+export function textoMotivosOpcion(motivos: MotivoOpcionCosto[]): string {
+  return motivos.map((m) => MOTIVO_OPCION[m]).join(' · ');
+}
+
+/** 6.4: "Intervención N.º 57: de $ 52.000,00 a $ 55.000,00". Sin ver los costos, solo la intervención. */
+export function textoCambioTotal(i: DecisionCostoRespuesta['intervenciones'][number]): string {
+  if (i.total_antes === null || i.total_despues === null) return `Intervención N.º ${i.id}`;
+  if (i.total_antes === i.total_despues) return `Intervención N.º ${i.id}: sigue en ${monedaEnTexto(i.total_antes)}`;
+  return `Intervención N.º ${i.id}: de ${monedaEnTexto(i.total_antes)} a ${monedaEnTexto(i.total_despues)}`;
+}
+
+/** "3 a su intervención, 1 al stock y 1 por revisar"; vacío sin renglones nuevos. */
+export function textoReparto(
+  r: Pick<ResultadoImportacionCostos, 'asignados' | 'por_revisar' | 'al_stock'>
+): string {
+  const partes: string[] = [];
+  if (r.asignados > 0) partes.push(`${r.asignados} a su intervención`);
+  if (r.al_stock > 0) partes.push(`${r.al_stock} al stock`);
+  if (r.por_revisar > 0) partes.push(`${r.por_revisar} por revisar`);
+  if (partes.length === 0) return '';
+  return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;
+}
+
+/** 6.4: lo que se va eligiendo en "Revisar". */
+export interface BorradorDecision {
+  decision: 'ASIGNAR' | 'DESCARTAR' | 'AUTOMATICO';
+  /** La sugerida elegida. */
+  intervencionId: number | null;
+  /** Buscando por número: lo que se escribió. */
+  otra: boolean;
+  numero: string;
+  tipoGasto: TipoGastoRecibido;
+  repuestoId: number | null;
+  guardarCodigo: boolean;
+  motivo: string;
+}
+
+/** Al abrir "Revisar": lo que el renglón ya tiene. */
+export function decisionInicial(r: Pick<RenglonComprobanteCosto, 'asignacion' | 'intervencion_id'>): BorradorDecision {
+  const a = r.asignacion;
+  const propia = a.intervencion && !a.intervencion.eliminada ? a.intervencion.id : r.intervencion_id;
+  return {
+    decision: 'ASIGNAR',
+    intervencionId: propia,
+    otra: false,
+    numero: '',
+    tipoGasto: a.tipo_gasto,
+    repuestoId: a.repuesto?.id ?? null,
+    guardarCodigo: true,
+    motivo: '',
+  };
+}
+
+/** El cuerpo del PUT, o null si todavía falta algo (o si se vuelve a automático, que no lleva cuerpo). */
+export function cuerpoDecision(b: BorradorDecision): CuerpoDecisionCosto | null {
+  if (b.decision === 'AUTOMATICO') return null;
+  if (b.decision === 'DESCARTAR') {
+    const motivo = b.motivo.trim();
+    return motivo.length >= 5 ? { decision: 'DESCARTAR', motivo } : null;
+  }
+  const intervencionId = b.otra ? parsearId(b.numero) : b.intervencionId;
+  if (intervencionId === null) return null;
+  return {
+    decision: 'ASIGNAR',
+    intervencion_id: intervencionId,
+    tipo_gasto: b.tipoGasto,
+    repuesto_id: b.repuestoId,
+    ...(b.guardarCodigo && b.repuestoId !== null ? { guardar_codigo: true } : {}),
+  };
 }

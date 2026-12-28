@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -17,7 +18,13 @@ import {
 import { DatePickerInput, type DateStringValue } from '@mantine/dates';
 import { IconAlertCircle, IconAlertTriangle, IconFiles, IconFileUpload, IconReceipt } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { ComprobantesCostoRespuesta, ImportacionesCostosRespuesta, TipoComprobanteCosto } from '../../api/tipos';
+import type {
+  ComprobanteCostoItem,
+  ComprobantesCostoRespuesta,
+  ImportacionesCostosRespuesta,
+  RenglonComprobanteCosto,
+  TipoComprobanteCosto,
+} from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import { formatFechaHora } from '../../lib/formato';
 import {
@@ -33,6 +40,7 @@ import {
 } from '../../lib/costosRecibidos';
 import { ListaComprobantesCosto } from './ListaComprobantesCosto';
 import { ModalArchivosCostos } from './ModalArchivosCostos';
+import { ModalRevisarCosto } from './ModalRevisarCosto';
 import { ModalSubirCostos } from './ModalSubirCostos';
 
 const POR_PAGINA = 20;
@@ -75,12 +83,32 @@ function UltimoArchivo({ onVerDetalle }: { onVerDetalle: (id: number) => void })
   );
 }
 
-/** CO2, 5: la pestaña "Costos recibidos" de Repuestos: lo que llegó del sistema contable, sin cambiar ningún costo. */
+/**
+ * CO2, 5: la pestaña "Costos recibidos" de Repuestos: lo que llegó del sistema contable.
+ * CO3, 6.3 y 6.4 (D-048): a dónde fue cada renglón, y "Revisar" para decidirlo.
+ */
 export function TabCostosRecibidos() {
   const { tienePermiso } = useAuth();
   const puedeSubir = tienePermiso('CONFIGURACION_GESTIONAR');
-  const [filtros, setFiltros] = useState<FiltrosCostos>(FILTROS_COSTOS_POR_DEFECTO);
+  // El API pide los dos; ver la pestaña ya pide REPUESTOS_GESTIONAR
+  const puedeRevisar = tienePermiso('COSTOS_REGISTRAR') && tienePermiso('REPUESTOS_GESTIONAR');
+  // Desde "Ver los costos por revisar" de una intervención
+  const [url] = useSearchParams();
+  const [filtros, setFiltros] = useState<FiltrosCostos>(() => ({
+    ...FILTROS_COSTOS_POR_DEFECTO,
+    intervencion: url.get('intervencion') ?? '',
+    soloPorRevisar: url.get('por_revisar') === '1',
+  }));
+  // Al cerrar queda el renglón: si no, el diálogo se vacía mientras se va
+  const [revisando, setRevisando] = useState<{ r: RenglonComprobanteCosto; c: ComprobanteCostoItem } | null>(null);
+  const [revisarAbierto, setRevisarAbierto] = useState(false);
   const [pagina, setPagina] = useState(1);
+
+  const abrirRevisar = (r: RenglonComprobanteCosto, c: ComprobanteCostoItem) => {
+    setRevisando({ r, c });
+    setRevisarAbierto(true);
+  };
+
   const [subirAbierto, setSubirAbierto] = useState(false);
   const [archivos, setArchivos] = useState<{ abierto: boolean; detalle: number | null }>({ abierto: false, detalle: null });
 
@@ -111,6 +139,11 @@ export function TabCostosRecibidos() {
         )}
       </Group>
 
+      <Switch
+        label="Por revisar"
+        checked={filtros.soloPorRevisar === true}
+        onChange={(e) => cambiar({ soloPorRevisar: e.currentTarget.checked })}
+      />
       <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }} spacing="sm">
         <DatePickerInput
           label="Desde"
@@ -151,7 +184,7 @@ export function TabCostosRecibidos() {
           onChange={(e) => cambiar({ soloSinIntervencion: e.currentTarget.checked })}
         />
         {hayFiltrosCostos(filtros) && (
-          <Button variant="subtle" size="xs" onClick={() => cambiar(FILTROS_COSTOS_POR_DEFECTO)}>
+          <Button variant="subtle" size="xs" onClick={() => cambiar({ ...FILTROS_COSTOS_POR_DEFECTO, soloPorRevisar: false })}>
             Sacar los filtros
           </Button>
         )}
@@ -176,7 +209,12 @@ export function TabCostosRecibidos() {
         </Paper>
       ) : (
         <>
-          <ListaComprobantesCosto comprobantes={data.comprobantes} />
+          <ListaComprobantesCosto
+            key={String(filtros.soloPorRevisar)}
+            comprobantes={data.comprobantes}
+            abiertosAlEmpezar={filtros.soloPorRevisar}
+            onRevisar={puedeRevisar ? abrirRevisar : undefined}
+          />
           <Group justify="space-between" gap="xs">
             <Text size="sm" c="dimmed">
               {data.total} {data.total === 1 ? 'comprobante' : 'comprobantes'} · importes en pesos, sin IVA
@@ -187,6 +225,9 @@ export function TabCostosRecibidos() {
       )}
 
       {puedeSubir && <ModalSubirCostos abierto={subirAbierto} onCerrar={() => setSubirAbierto(false)} />}
+      {revisando && (
+        <ModalRevisarCosto abierto={revisarAbierto} renglon={revisando.r} comprobante={revisando.c} onCerrar={() => setRevisarAbierto(false)} />
+      )}
       <ModalArchivosCostos
         abierto={archivos.abierto}
         detalleInicial={archivos.detalle}

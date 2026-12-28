@@ -1095,7 +1095,8 @@ export interface CuerpoRecepcion {
 export interface CompraFila {
   /** El día local del ingreso o de la recepción. */
   fecha: string;
-  proveedor: { id: number; nombre: string } | null;
+  /** Con id nulo, uno del sistema contable que no está en Proveedores (CO3). */
+  proveedor: ProveedorCompra | null;
   comprobante: string | null;
   repuesto: { id: number; codigo: string | null; nombre: string } | null;
   /** La de un pedido de texto libre. */
@@ -1112,6 +1113,11 @@ export interface CompraFila {
   };
 }
 
+export interface ProveedorCompra {
+  id: number | null;
+  nombre: string;
+}
+
 /** `GET /api/reportes/compras?desde=&hasta=&proveedor_id=` (PC1, 5). */
 export interface ReporteComprasRespuesta {
   desde: string;
@@ -1121,7 +1127,7 @@ export interface ReporteComprasRespuesta {
   sin_costo: number;
   ingresos_sin_proveedor: number;
   /** De mayor a menor importe; proveedor null es "Sin proveedor". */
-  por_proveedor: Array<{ proveedor: { id: number; nombre: string } | null; compras: number; importe: number }>;
+  por_proveedor: Array<{ proveedor: ProveedorCompra | null; compras: number; importe: number }>;
   filas: CompraFila[];
 }
 
@@ -1132,13 +1138,16 @@ export interface ReporteRepuestosRespuesta {
   consumos: number;
   intervenciones: number;
   importe_total: number | null;
+  /** CO3 (D-048): los usos de la selección que esperan su costo del sistema contable. */
+  costos_pendientes: number;
   por_repuesto: Array<{
+    /** null: lo recibido del sistema contable que no está en Repuestos. */
     repuesto: {
       id: number;
       codigo: string | null;
       nombre: string;
       unidad: string;
-    };
+    } | null;
     cantidad: number;
     consumos: number;
     intervenciones: number;
@@ -1996,6 +2005,10 @@ export interface ResultadoImportacionCostos {
   renglones: number;
   /** De esos, los que no tienen una intervención válida. */
   sin_intervencion: number;
+  /** CO3 (D-048): de los renglones nuevos, los que sumaron, los que quedaron por revisar y los del stock. */
+  asignados: number;
+  por_revisar: number;
+  al_stock: number;
   /** La suma de costo_total de los nuevos, en pesos sin IVA. */
   total: number;
   errores: string[];
@@ -2015,6 +2028,9 @@ export interface ImportacionCostosItem {
   con_error: number;
   renglones: number;
   sin_intervencion: number;
+  asignados: number;
+  por_revisar: number;
+  al_stock: number;
   total: number;
   creado_en: string;
   creado_por: { id: number; nombre: string; apellido: string } | null;
@@ -2049,6 +2065,8 @@ export interface RenglonComprobanteCosto {
   cantidad: number;
   costo_unitario: number;
   costo_total: number;
+  /** CO3 (D-048): a dónde fue. */
+  asignacion: AsignacionCosto;
 }
 
 export interface ComprobanteCostoItem {
@@ -2117,4 +2135,61 @@ export interface CostoRecibidoItem {
   manual: boolean;
   /** `null` sin `COSTOS_VER`. */
   importe: number | null;
+}
+
+/** A dónde fue un renglón recibido, en `GET /api/costos-recibidos/comprobantes`. */
+export interface AsignacionCosto {
+  estado: EstadoAsignacionCosto;
+  motivo_pendiente: MotivoPendienteCosto | null;
+  intervencion: { id: number; eliminada: boolean } | null;
+  repuesto: { id: number; codigo: string | null; nombre: string; lleva_stock: boolean; codigo_externo: string | null } | null;
+  tipo_gasto: TipoGastoRecibido;
+  manual: boolean;
+  /** El del descarte. */
+  motivo: string | null;
+  /** Quién lo decidió; null si es automático. */
+  usuario: PersonaResumen | null;
+  actualizado_en: string;
+}
+
+/** `GET /api/costos-recibidos/por-revisar`. */
+export interface CostosPorRevisarRespuesta {
+  cantidad: number;
+  importe: number;
+}
+
+/** Por qué se sugiere una intervención. */
+export type MotivoOpcionCosto = 'COMPROBANTE' | 'REPUESTO' | 'PROVEEDOR';
+
+/** `GET /api/costos-recibidos/renglones/:id/opciones`. */
+export interface OpcionesRenglonRespuesta {
+  opciones: Array<{
+    id: number;
+    descripcion: string;
+    estado: string;
+    maquina: { id: number; codigo: string | null; nombre: string };
+    motivos: MotivoOpcionCosto[];
+    /** `null` sin `COSTOS_VER`. */
+    total: number | null;
+  }>;
+}
+
+/** `PUT /api/costos-recibidos/renglones/:id/asignacion`. */
+export type CuerpoDecisionCosto =
+  | {
+      decision: 'ASIGNAR';
+      intervencion_id: number;
+      tipo_gasto?: TipoGastoRecibido;
+      repuesto_id?: number | null;
+      guardar_codigo?: boolean;
+    }
+  | { decision: 'DESCARTAR'; motivo: string };
+
+/** La del `PUT` y la del `DELETE`; con `simular`, no se guardó nada. */
+export interface DecisionCostoRespuesta {
+  renglon_id: number;
+  simulada: boolean;
+  asignacion: AsignacionCosto;
+  /** Los totales, `null` sin `COSTOS_VER`. */
+  intervenciones: Array<{ id: number; total_antes: number | null; total_despues: number | null }>;
 }

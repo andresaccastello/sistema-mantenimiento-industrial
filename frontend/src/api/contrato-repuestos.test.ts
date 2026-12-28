@@ -140,7 +140,7 @@ const pedidoRepuestoItem: PedidoRepuestoItem = {
 
 const reporteRepuestos: ReporteRepuestosRespuesta = {
   "desde": "2026-10-07T11:36:01.182Z", "hasta": "2026-11-06T11:36:01.182Z", "ve_costos": true,
-  "consumos": 1, "intervenciones": 1, "importe_total": 2469,
+  "consumos": 1, "intervenciones": 1, "importe_total": 2469, "costos_pendientes": 0,
   "por_repuesto": [
     {
       "repuesto": { "id": 187, "codigo": "ZZR1-001", "nombre": "ZZR1 Rodamiento de prueba", "unidad": "unidad" },

@@ -566,6 +566,7 @@ const ETIQUETAS_ORIGEN_COSTO: Record<string, string> = {
   EDICION: 'Edición',
   INGRESO: 'Ingreso',
   CONSUMO: 'Consumo',
+  COMPROBANTE: 'Comprobante',
 };
 
 /**

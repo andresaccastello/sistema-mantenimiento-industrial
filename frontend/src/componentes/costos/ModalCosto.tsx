@@ -47,10 +47,14 @@ export interface ModalCostoProps {
   onCerrar: () => void;
   intervencionId: number;
   estadoIntervencion: string;
+  /** CO3 (D-048): con el circuito activado, "Agregar horas" (MANO_OBRA) o "Agregar ajuste" (AJUSTE), sin pestañas. */
+  soloTipo?: TipoCosto;
 }
 
 type Borradores = Record<TipoCosto, BorradorCosto>;
 type Errores = Record<TipoCosto, ErroresBorradorCosto>;
+
+const TITULOS: Partial<Record<TipoCosto, string>> = { MANO_OBRA: 'Agregar horas', AJUSTE: 'Agregar ajuste' };
 
 function borradoresVacios(): Borradores {
   return {
@@ -78,16 +82,18 @@ function erroresVisibles(
   tipo: TipoCosto,
   b: BorradorCosto,
   e: ErroresBorradorCosto,
-  finalizada: boolean
+  finalizada: boolean,
+  circuito: boolean
 ): ErroresBorradorCosto {
   const esManoObra = tipo === 'MANO_OBRA';
+  const manoObra = camposManoObra(b.externa, circuito);
   const visible: Record<CampoBorradorCosto, boolean> = {
     persona: esManoObra && !b.externa,
     proveedor: llevaProveedor(tipo, b),
     horas: esManoObra,
     // AJ1 (D-040): la interna no muestra valor hora ni importe
-    valorHora: esManoObra && camposManoObra(b.externa).valorHora,
-    importe: !conValorHora(tipo, b) && (!esManoObra || camposManoObra(b.externa).importe),
+    valorHora: esManoObra && manoObra.valorHora,
+    importe: !conValorHora(tipo, b) && (!esManoObra || manoObra.importe),
     descripcion: true,
     motivo: tipo === 'AJUSTE' && !finalizada,
   };
@@ -127,10 +133,12 @@ function EtiquetaPestana({ tipo, empezada, errores }: { tipo: TipoCosto; empezad
  * Diálogo "Agregar costos" (C1.2): una pestaña por tipo, cada una con su borrador,
  * y un solo guardado para todas las empezadas.
  */
-export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervencion }: ModalCostoProps) {
+export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervencion, soloTipo }: ModalCostoProps) {
   const queryClient = useQueryClient();
   const angosto = useMediaQuery('(max-width: 48em)');
   const finalizada = estadoIntervencion === 'FINALIZADA';
+  // Las horas de un externo, sin importe: su costo llega del sistema contable
+  const circuito = soloTipo !== undefined;
 
   const [tipo, setTipo] = useState<TipoCosto>('MANO_OBRA');
   const [borradores, setBorradores] = useState<Borradores>(borradoresVacios);
@@ -165,14 +173,14 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
   // Al abrir, todo vacío
   useEffect(() => {
     if (abierto) {
-      setTipo('MANO_OBRA');
+      setTipo(soloTipo ?? 'MANO_OBRA');
       setBorradores(borradoresVacios());
       setErrores(erroresVacios());
       setMotivoCorreccion('');
       setErrorMotivoCorreccion(null);
       setConfirmandoCierre(false);
     }
-  }, [abierto]);
+  }, [abierto, soloTipo]);
 
   const cambiar = (cambios: Partial<BorradorCosto>, limpiar: CampoBorradorCosto[]) => {
     setBorradores((prev) => ({ ...prev, [tipo]: { ...prev[tipo], ...cambios } }));
@@ -206,7 +214,7 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
 
   const errorDeApi = (err: unknown, tiposEnviados: TipoCosto[]) => {
     if (err instanceof ApiError) {
-      if (err.codigo === 'TOTAL_NEGATIVO') {
+      if (err.codigo === 'TOTAL_NEGATIVO' && soloTipo !== 'MANO_OBRA') {
         setTipo('AJUSTE');
         setErrores((prev) => ({
           ...prev,
@@ -250,19 +258,19 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
     // Sin pestañas empezadas, se valida la visible; si no, todas las empezadas
     const aValidar = empezadas.length === 0 ? [tipo] : empezadas;
     const nuevos = { ...errores };
-    for (const t of aValidar) nuevos[t] = validarBorrador(t, borradores[t], { finalizada });
+    for (const t of aValidar) nuevos[t] = validarBorrador(t, borradores[t], { finalizada, circuito });
     const errMotivo = finalizada ? validarMotivoCosto(motivoCorreccion) : null;
     setErrores(nuevos);
     setErrorMotivoCorreccion(errMotivo);
 
-    const conProblemas = aValidar.filter((t) => conErrores(erroresVisibles(t, borradores[t], nuevos[t], finalizada)));
+    const conProblemas = aValidar.filter((t) => conErrores(erroresVisibles(t, borradores[t], nuevos[t], finalizada, circuito)));
     if (conProblemas.length > 0 || errMotivo) {
       if (conProblemas.length > 0 && !conProblemas.includes(tipo)) setTipo(conProblemas[0]);
       return;
     }
     if (empezadas.length === 0) return;
 
-    const cuerpo: CuerpoLoteCostos = { renglones: cuerposLote(borradores, { finalizada, motivoCorreccion }) };
+    const cuerpo: CuerpoLoteCostos = { renglones: cuerposLote(borradores, { finalizada, motivoCorreccion, circuito }) };
     const tiposEnviados = cuerpo.renglones.map((r) => r.tipo);
 
     setGuardando(true);
@@ -283,30 +291,32 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
   };
 
   return (
-    <Modal opened={abierto} onClose={intentarCerrar} title="Agregar costos" size="lg">
+    <Modal opened={abierto} onClose={intentarCerrar} title={(soloTipo && TITULOS[soloTipo]) ?? 'Agregar costos'} size="lg">
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
-          <SegmentedControl
-            fullWidth
-            orientation={angosto ? 'vertical' : 'horizontal'}
-            value={tipo}
-            onChange={(v) => {
-              const t = TIPOS_COSTO.find((x) => x === v);
-              if (t) setTipo(t);
-            }}
-            data={TIPOS_COSTO.map((t) => ({
-              value: t,
-              label: (
-                <EtiquetaPestana
-                  tipo={t}
-                  empezada={empezadas.includes(t)}
-                  errores={conErrores(erroresVisibles(t, borradores[t], errores[t], finalizada))}
-                />
-              ),
-            }))}
-          />
+          {!soloTipo && (
+            <SegmentedControl
+              fullWidth
+              orientation={angosto ? 'vertical' : 'horizontal'}
+              value={tipo}
+              onChange={(v) => {
+                const t = TIPOS_COSTO.find((x) => x === v);
+                if (t) setTipo(t);
+              }}
+              data={TIPOS_COSTO.map((t) => ({
+                value: t,
+                label: (
+                  <EtiquetaPestana
+                    tipo={t}
+                    empezada={empezadas.includes(t)}
+                    errores={conErrores(erroresVisibles(t, borradores[t], errores[t], finalizada, circuito))}
+                  />
+                ),
+              }))}
+            />
+          )}
 
-          {borradorEmpezado(borrador) && (
+          {!soloTipo && borradorEmpezado(borrador) && (
             <Group justify="flex-end">
               <Button size="compact-xs" variant="subtle" color="gray" onClick={vaciarPestana}>
                 Vaciar pestaña
@@ -319,6 +329,7 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
             borrador={borrador}
             errores={errores[tipo]}
             finalizada={finalizada}
+            circuito={circuito}
             personas={personas}
             proveedores={proveedores}
             onCambio={cambiar}
@@ -363,7 +374,7 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
                 Cancelar
               </Button>
               <Button type="submit" color="marca" loading={guardando}>
-                {textoBotonAgregar(empezadas.length)}
+                {soloTipo ? 'Agregar' : textoBotonAgregar(empezadas.length)}
               </Button>
             </Group>
           )}

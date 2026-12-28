@@ -297,6 +297,10 @@ export function eventosHistorial(detalle: {
           const v = a.valor_nuevo || '';
           const sep = v.endsWith('.') ? ' ' : '. ';
           detalleTexto = a.motivo ? (v ? `${v}${sep}Motivo: ${a.motivo}` : `Motivo: ${a.motivo}`) : (v || null);
+        } else if (a.campo_modificado === 'costo_recibido') {
+          // CO3 (D-048): lo que llegó del sistema contable, o lo que alguien decidió sobre eso
+          titulo = 'Costo del sistema contable';
+          detalleTexto = [a.valor_nuevo, a.motivo ? `Motivo: ${a.motivo}` : null].filter(Boolean).join('. ') || null;
         }
       }
 

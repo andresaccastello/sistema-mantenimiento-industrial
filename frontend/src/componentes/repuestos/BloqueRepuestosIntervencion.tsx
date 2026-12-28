@@ -31,6 +31,7 @@ import { ModalConsumo } from './ModalConsumo';
 import { ModalAnularConsumo, ConsumoParaAnular } from './ModalAnularConsumo';
 import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 import { pideMotivoSinPedido, textoMotivoSinPedido } from '../../lib/solicitudesCompra';
+import { textoCostosPendientes, textoCostoUso } from '../../lib/costosRecibidos';
 
 export interface BloqueRepuestosIntervencionProps {
   intervencionId: number;
@@ -80,6 +81,7 @@ export function BloqueRepuestosIntervencion({
   const { consumos, total_repuestos, ve_costos, puede_registrar, puede_anular } = data;
   const tieneConsumosVigentes = consumos.some((c) => !c.anulado);
   const esCancelada = estadoIntervencion === 'CANCELADA';
+  const pendientes = textoCostosPendientes(data.costos_pendientes);
   const notaPrevistos = textoPrevistosSinConfirmar(tareas?.resumen.previstos_sin_confirmar ?? 0);
 
   return (
@@ -137,13 +139,13 @@ export function BloqueRepuestosIntervencion({
                     </Text>
                     {ve_costos && (
                       <Text size="sm" fw={600} td={c.anulado ? 'line-through' : undefined} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-                        {formatMoneda(c.importe)}
+                        {textoCostoUso(c, consumos, data.recibidos)}
                       </Text>
                     )}
                   </Group>
                   <Text size="sm" c="dimmed">
                     {formatCantidad(c.cantidad)} {c.repuesto.unidad}
-                    {ve_costos ? ` × ${formatMoneda(c.costo_unitario_aplicado)}` : ''}
+                    {ve_costos && !c.costo_por_recibir ? ` × ${formatMoneda(c.costo_unitario_aplicado)}` : ''}
                   </Text>
                   {c.motivo_sin_pedido && (
                     <Group gap={6} wrap="wrap">
@@ -255,13 +257,13 @@ export function BloqueRepuestosIntervencion({
 
                       {ve_costos && (
                         <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                          <Text size="sm">{formatMoneda(c.costo_unitario_aplicado)}</Text>
+                          <Text size="sm">{c.costo_por_recibir ? '—' : formatMoneda(c.costo_unitario_aplicado)}</Text>
                         </Table.Td>
                       )}
 
                       {ve_costos && (
                         <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                          <Text size="sm">{formatMoneda(c.importe)}</Text>
+                          <Text size="sm">{textoCostoUso(c, consumos, data.recibidos)}</Text>
                         </Table.Td>
                       )}
 
@@ -314,7 +316,12 @@ export function BloqueRepuestosIntervencion({
         )}
 
         {ve_costos && (
-          <Group justify="flex-end" pt="xs" style={{ borderTop: '1px solid var(--sm-linea)' }}>
+          <Group justify={pendientes ? 'space-between' : 'flex-end'} gap="xs" pt="xs" style={{ borderTop: '1px solid var(--sm-linea)' }}>
+            {pendientes && (
+              <Text size="sm" c="var(--mantine-color-yellow-light-color)">
+                {pendientes}.
+              </Text>
+            )}
             <Text size="sm" fw={700}>
               Total en repuestos: {formatMoneda(total_repuestos)}
             </Text>

@@ -9,6 +9,7 @@ import type { ResultadoImportacionCostos as Resultado } from '../../api/tipos';
 import { mensajeError } from '../../lib/errores';
 import { puedeImportar, resumenImportacion } from '../../lib/costosRecibidos';
 import { ResultadoImportacionCostos } from './ResultadoImportacionCostos';
+import { CLAVES_COSTOS } from './clavesCostos';
 
 type Props = {
   abierto: boolean;
@@ -72,7 +73,8 @@ export function ModalSubirCostos({ abierto, onCerrar }: Props) {
       setError(mensajeError(err));
     } finally {
       setImportando(false);
-      queryClient.invalidateQueries({ queryKey: ['costos-recibidos'] });
+      // CO3 (D-048): importar cambia los costos de las intervenciones y el último costo de los repuestos
+      for (const clave of CLAVES_COSTOS) queryClient.invalidateQueries({ queryKey: [clave] });
     }
   };
 

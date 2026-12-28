@@ -543,12 +543,21 @@ export function formatFechaCorta(fecha?: string | Date | null): string {
 export interface DatosReporteRepuestos {
   ve_costos?: boolean;
   por_repuesto?: Array<{
-    repuesto: { id?: number; codigo?: string | null; nombre: string; unidad: string };
+    repuesto: { id?: number; codigo?: string | null; nombre: string; unidad: string } | null;
     cantidad: number;
     consumos: number;
     intervenciones: number;
     importe?: number | null;
   }>;
+}
+
+/** CO3 (D-048): lo que llegó del sistema contable y no está en Repuestos. */
+export const SIN_REPUESTO = 'Fuera del catálogo';
+
+/** "RUL-6204 · Rulemán 6204", o "Fuera del catálogo". */
+export function nombreRepuestoReporte(r: { codigo?: string | null; nombre: string } | null): string {
+  if (!r) return SIN_REPUESTO;
+  return r.codigo ? `${r.codigo} · ${r.nombre}` : r.nombre;
 }
 
 /**
@@ -567,8 +576,9 @@ export function filasReporteRepuestos(datos?: DatosReporteRepuestos | null): {
   const items = datos?.por_repuesto || [];
   const filas = items.map((item) => {
     const r = item.repuesto;
-    const nombre = r.codigo ? `${r.codigo} · ${r.nombre}` : r.nombre;
-    const base: any[] = [nombre, item.cantidad, r.unidad, item.consumos, item.intervenciones];
+    const nombre = nombreRepuestoReporte(r);
+    // Sin repuesto no hay una cantidad: son artículos distintos
+    const base: any[] = [nombre, r ? item.cantidad : '', r?.unidad ?? '', item.consumos, item.intervenciones];
     if (veCostos) {
       base.push(item.importe ?? null);
     }

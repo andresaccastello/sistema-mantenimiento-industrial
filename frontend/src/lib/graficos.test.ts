@@ -304,6 +304,7 @@ describe('FE-191: los datos de los gráficos de cada pestaña (GR1, 4)', () => {
         { repuesto: { id: 2, codigo: null, nombre: 'Correa', unidad: 'u' }, cantidad: 4, consumos: 2, intervenciones: 1, importe: veCostos ? 500 : null },
       ],
       por_maquina: [],
+      costos_pendientes: 0,
     });
     const con = rankingRepuestos(datos(true), 10);
     assert.equal(con.porImporte, true);

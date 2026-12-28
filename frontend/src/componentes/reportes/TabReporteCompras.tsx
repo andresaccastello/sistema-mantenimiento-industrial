@@ -88,8 +88,8 @@ export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporte
   const opcionesProveedor = useMemo(
     () =>
       (base.data?.por_proveedor ?? [])
-        .filter((g) => g.proveedor !== null)
-        .map((g) => ({ value: String(g.proveedor!.id), label: g.proveedor!.nombre })),
+        // CO3: uno que llegó del sistema contable y no está en Proveedores no se puede elegir
+        .flatMap((g) => (g.proveedor && g.proveedor.id !== null ? [{ value: String(g.proveedor.id), label: g.proveedor.nombre }] : [])),
     [base.data]
   );
   const csv = useMemo(() => filasCsvCompras(datos), [datos]);
@@ -191,7 +191,7 @@ export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporte
                   </Table.Thead>
                   <Table.Tbody>
                     {datos.por_proveedor.map((g) => (
-                      <Table.Tr key={g.proveedor?.id ?? 'sin'}>
+                      <Table.Tr key={g.proveedor ? (g.proveedor.id ?? `nombre:${g.proveedor.nombre}`) : 'sin'}>
                         <Table.Td>
                           <Text size="sm" fw={500} c={g.proveedor ? undefined : 'dimmed'}>
                             {nombreProveedor(g.proveedor)}
@@ -227,7 +227,7 @@ export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporte
                     <Table.Tr>
                       <Table.Th style={sinCorte}>Fecha</Table.Th>
                       <Table.Th>Proveedor</Table.Th>
-                      <Table.Th style={sinCorte}>Comprobante</Table.Th>
+                      <Table.Th>Comprobante</Table.Th>
                       <Table.Th>Repuesto o descripción</Table.Th>
                       <Table.Th style={sinCorte}>Cantidad</Table.Th>
                       <Table.Th style={sinCorte}>Costo unitario</Table.Th>
@@ -246,7 +246,7 @@ export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporte
                             {nombreProveedor(f.proveedor)}
                           </Text>
                         </Table.Td>
-                        <Table.Td style={sinCorte}>
+                        <Table.Td>
                           <Text size="sm" c={f.comprobante ? undefined : 'dimmed'}>
                             {f.comprobante ?? '—'}
                           </Text>
@@ -267,7 +267,7 @@ export function TabReporteCompras({ desde, hasta, maquinaId = null }: TabReporte
                             {formatMoneda(f.importe)}
                           </Text>
                         </Table.Td>
-                        <Table.Td style={sinCorte}>
+                        <Table.Td>
                           {f.origen.tipo === 'INTERVENCION' && f.origen.intervencion ? (
                             <Anchor component={Link} to={`/intervenciones/${f.origen.intervencion.id}`} size="sm">
                               {textoOrigenCompra(f)}

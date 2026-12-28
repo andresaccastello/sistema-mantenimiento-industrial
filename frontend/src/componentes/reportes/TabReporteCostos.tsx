@@ -19,6 +19,7 @@ import { formatMoneda } from '../../lib/formato';
 import { nombreCompleto } from '../../lib/personas';
 import { formatHoras } from '../../lib/costos';
 import { aCsv, descargarCsv, nombreArchivoReporte, filasReporteCostos } from '../../lib/reportes';
+import { AvisoCostosPendientes } from './AvisoCostosPendientes';
 
 export interface TabReporteCostosProps {
   datos?: ReporteCostosRespuesta | null;
@@ -51,12 +52,15 @@ export function TabReporteCostos({ datos, evolucion, cargandoEvolucion = false, 
 
   if (!datos || datos.intervenciones === 0) {
     return (
-      <Paper p="xl" withBorder style={{ textAlign: 'center' }}>
-        <IconReceipt size={48} color="gray" style={{ marginBottom: 12, opacity: 0.5 }} />
-        <Text size="md" c="dimmed">
-          No hay costos registrados para este período y estos filtros.
-        </Text>
-      </Paper>
+      <Stack gap="lg">
+        <AvisoCostosPendientes cantidad={datos?.costos_pendientes ?? 0} />
+        <Paper p="xl" withBorder style={{ textAlign: 'center' }}>
+          <IconReceipt size={48} color="gray" style={{ marginBottom: 12, opacity: 0.5 }} />
+          <Text size="md" c="dimmed">
+            No hay costos registrados para este período y estos filtros.
+          </Text>
+        </Paper>
+      </Stack>
     );
   }
 
@@ -71,6 +75,8 @@ export function TabReporteCostos({ datos, evolucion, cargandoEvolucion = false, 
 
   return (
     <Stack gap="lg">
+      <AvisoCostosPendientes cantidad={datos.costos_pendientes} />
+
       <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="md">
         <Tarjeta titulo="Total" importe={datos.total} />
         <Tarjeta titulo="Repuestos" importe={por_tipo.repuestos} />

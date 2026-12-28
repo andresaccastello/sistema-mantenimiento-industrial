@@ -24,7 +24,9 @@ import {
   descargarCsv,
   nombreArchivoReporte,
   filasReporteRepuestos,
+  nombreRepuestoReporte,
 } from '../../lib/reportes';
+import { AvisoCostosPendientes } from './AvisoCostosPendientes';
 
 export type ReporteRepuestosData = ReporteRepuestosRespuesta;
 
@@ -34,7 +36,8 @@ export interface TabReporteRepuestosProps {
 
 export function TabReporteRepuestos({ datos }: TabReporteRepuestosProps) {
   const celular = useEsCelular();
-  const sinDatos = !datos || datos.consumos === 0;
+  // CO3 (D-048): lo que llegó del sistema contable puede no tener un uso
+  const sinDatos = !datos || datos.por_repuesto.length === 0;
 
   const { columnas, filas } = useMemo(() => {
     return filasReporteRepuestos(datos);
@@ -62,6 +65,8 @@ export function TabReporteRepuestos({ datos }: TabReporteRepuestosProps) {
 
   return (
     <Stack gap="lg">
+      <AvisoCostosPendientes cantidad={datos.costos_pendientes} />
+
       {/* Tarjetas de métricas principales */}
       <SimpleGrid cols={{ base: 1, sm: ve_costos ? 3 : 2 }} spacing="md">
         {ve_costos && (
@@ -146,9 +151,7 @@ export function TabReporteRepuestos({ datos }: TabReporteRepuestosProps) {
               </Table.Thead>
               <Table.Tbody>
                 {por_repuesto.map((item, idx) => {
-                  const nombre = item.repuesto.codigo
-                    ? `${item.repuesto.codigo} · ${item.repuesto.nombre}`
-                    : item.repuesto.nombre;
+                  const nombre = nombreRepuestoReporte(item.repuesto);
 
                   return (
                     <Table.Tr key={idx}>
@@ -158,10 +161,10 @@ export function TabReporteRepuestos({ datos }: TabReporteRepuestosProps) {
                         </Text>
                       </Table.Td>
                       <Table.Td>
-                        <Text size="sm">{formatCantidad(item.cantidad)}</Text>
+                        <Text size="sm">{item.repuesto ? formatCantidad(item.cantidad) : '—'}</Text>
                       </Table.Td>
                       <Table.Td>
-                        <Text size="sm">{item.repuesto.unidad}</Text>
+                        <Text size="sm">{item.repuesto?.unidad ?? '—'}</Text>
                       </Table.Td>
                       <Table.Td>
                         <Text size="sm">{item.consumos}</Text>

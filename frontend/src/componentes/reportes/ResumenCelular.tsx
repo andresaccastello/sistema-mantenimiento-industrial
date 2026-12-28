@@ -26,6 +26,7 @@ import {
   rankingInactividad,
   tituloFallasSemana,
 } from '../../lib/graficosReportes';
+import { AvisoCostosPendientes } from './AvisoCostosPendientes';
 
 export function ResumenCelular() {
   const { usuario, tienePermiso } = useAuth();
@@ -135,6 +136,8 @@ export function ResumenCelular() {
 
   return (
     <Stack gap="md">
+      {/* CO3, 6.5 (D-048) */}
+      <AvisoCostosPendientes cantidad={queryCostos.data?.costos_pendientes ?? 0} />
       <SegmentedControl
         fullWidth
         value={periodo}

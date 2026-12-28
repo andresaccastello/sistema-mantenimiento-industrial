@@ -162,7 +162,7 @@ export function nombreProveedor(p: { nombre: string } | null): string {
 export function textoOrigenCompra(f: Pick<CompraFila, 'origen'>): string {
   if (f.origen.tipo === 'STOCK') return 'Stock';
   const i = f.origen.intervencion;
-  if (!i) return 'Intervención';
+  if (!i) return 'Sin intervención'; // CO3: un costo recibido, todavía por revisar
   return i.maquina.codigo ? `Intervención N.º ${i.id} · ${i.maquina.codigo}` : `Intervención N.º ${i.id}`;
 }
 

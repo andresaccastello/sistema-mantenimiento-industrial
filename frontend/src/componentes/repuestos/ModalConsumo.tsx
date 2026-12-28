@@ -21,6 +21,7 @@ import { ApiError, mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
 import { validarCantidad, validarCosto } from '../../lib/repuestos';
 import { CampoNumero } from '../CampoNumero';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 import { EnlaceAltaRapida, ModalAltaRapidaRepuesto } from './ModalAltaRapidaRepuesto';
 
 export interface ModalConsumoProps {
@@ -44,7 +45,10 @@ export function ModalConsumo({
   const queryClient = useQueryClient();
   const { usuario } = useAuth();
 
+  // CO3 (D-048): con el circuito activado, el costo llega del sistema contable
+  const circuito = useComprasHabilitado();
   const puedeCargarCostos = Boolean(
+    !circuito &&
     usuario?.permisos &&
       (Array.isArray(usuario.permisos)
         ? usuario.permisos.includes('COSTOS_REGISTRAR')
@@ -259,6 +263,11 @@ export function ModalConsumo({
               onChange={setCostoUnitario}
               error={errorCosto}
             />
+          )}
+          {circuito && repuestoElegido && !repuestoElegido.lleva_stock && (
+            <Text size="sm" c="dimmed">
+              El costo llega después, del sistema contable.
+            </Text>
           )}
 
           {pideMotivoSinPedido && (

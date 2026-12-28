@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import { Stack, Title, Tabs } from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
+import { Badge, Stack, Title, Tabs } from '@mantine/core';
+import { clienteApi } from '../api/cliente';
+import type { CostosPorRevisarRespuesta } from '../api/tipos';
 import {
   FiltrosRepuestos,
   leerFiltrosRepuestos,
@@ -34,6 +37,12 @@ export function Repuestos() {
     handleCambiarFiltros({ vista: vistaRepuestos(val) });
   };
   const vista = vistaRepuestosVisible(filtros.vista, comprasHabilitado);
+  // CO3, 6.3: cuántos costos esperan una decisión
+  const { data: porRevisar } = useQuery<CostosPorRevisarRespuesta>({
+    queryKey: ['costos-recibidos', 'por-revisar'],
+    queryFn: () => clienteApi.get<CostosPorRevisarRespuesta>('/api/costos-recibidos/por-revisar'),
+    enabled: comprasHabilitado,
+  });
 
   return (
     <Stack gap="lg">
@@ -44,7 +53,20 @@ export function Repuestos() {
           <Tabs.Tab value="repuestos">Repuestos</Tabs.Tab>
           <Tabs.Tab value="pedidos">Pedidos</Tabs.Tab>
           <Tabs.Tab value="proveedores">Proveedores</Tabs.Tab>
-          {comprasHabilitado && <Tabs.Tab value="costos">Costos recibidos</Tabs.Tab>}
+          {comprasHabilitado && (
+            <Tabs.Tab
+              value="costos"
+              rightSection={
+                porRevisar && porRevisar.cantidad > 0 ? (
+                  <Badge color="orange" variant="filled" size="sm" aria-label={`${porRevisar.cantidad} por revisar`}>
+                    {porRevisar.cantidad}
+                  </Badge>
+                ) : null
+              }
+            >
+              Costos recibidos
+            </Tabs.Tab>
+          )}
         </Tabs.List>
 
         <Tabs.Panel value="repuestos">

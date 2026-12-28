@@ -11,6 +11,7 @@ import type {
   ReporteRepuestosRespuesta,
   TiemposAgrupadosFila,
 } from '../api/tipos';
+import { SIN_REPUESTO } from './reportes';
 import {
   AgrupacionEvolucion,
   COLOR_CORRECTIVO,
@@ -160,14 +161,14 @@ export function tituloTiempos(agrupar: AgrupacionTiempos): string {
  * que se usó cada uno.
  */
 export function rankingRepuestos(
-  datos: ReporteRepuestosRespuesta,
+  datos: Pick<ReporteRepuestosRespuesta, 've_costos' | 'por_repuesto'>,
   n: number
 ): { items: ItemRanking[]; titulo: string; porImporte: boolean } {
   const porImporte = datos.ve_costos;
   const todos = datos.por_repuesto
     .map((r) => ({
-      clave: String(r.repuesto.id),
-      etiqueta: r.repuesto.codigo && r.repuesto.codigo.trim() !== '' ? r.repuesto.codigo : r.repuesto.nombre,
+      clave: String(r.repuesto?.id ?? 'sin'),
+      etiqueta: r.repuesto ? (r.repuesto.codigo?.trim() ? r.repuesto.codigo : r.repuesto.nombre) : SIN_REPUESTO,
       valor: porImporte ? (r.importe ?? 0) : r.consumos,
     }))
     .filter((i) => i.valor > 0);

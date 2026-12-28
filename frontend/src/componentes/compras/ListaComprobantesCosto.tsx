@@ -7,34 +7,68 @@ import type { ComprobanteCostoItem, RenglonComprobanteCosto } from '../../api/ti
 import { formatCantidad, formatMoneda } from '../../lib/formato';
 import { fechaCompra } from '../../lib/compras';
 import {
+  colorEstadoRenglon,
   numeroComprobante,
-  textoIntervencionRenglon,
+  resumenAsignaciones,
+  textoEstadoRenglon,
+  textoNumeroRecibido,
   textoProveedorComprobante,
   textoTipoComprobante,
+  textoTipoGasto,
 } from '../../lib/costosRecibidos';
 
 type Props = {
   comprobantes: ComprobanteCostoItem[];
+  /** CO3, 6.3: con el filtro "Por revisar", los renglones ya vienen a la vista. */
+  abiertosAlEmpezar?: boolean;
+  /** Sin permiso para decidir, no viene y no se muestra "Revisar". */
+  onRevisar?: (r: RenglonComprobanteCosto, c: ComprobanteCostoItem) => void;
 };
 
 const ajuste = { overflowWrap: 'anywhere' as const };
 const enlace = { color: 'inherit', textDecoration: 'underline' };
 
-function IntervencionRenglon({ r }: { r: RenglonComprobanteCosto }) {
-  const texto = textoIntervencionRenglon(r);
-  if (r.intervencion_id !== null) {
-    return (
-      <Link to={`/intervenciones/${r.intervencion_id}`} style={enlace}>
-        <Text size="sm" span>
-          {texto}
-        </Text>
-      </Link>
-    );
-  }
+/** CO3, 6.3 y 6.6: a dónde fue el renglón, y el número que vino cuando no sirve. */
+function EstadoRenglon({ r }: { r: RenglonComprobanteCosto }) {
+  const a = r.asignacion;
+  const numero = textoNumeroRecibido(r);
+  const color = colorEstadoRenglon(a.estado);
   return (
-    <Text size="sm" span c="orange">
-      {texto}
-    </Text>
+    <Stack gap={2} align="flex-start">
+      {a.estado === 'ASIGNADO' && a.intervencion && !a.intervencion.eliminada ? (
+        <Link to={`/intervenciones/${a.intervencion.id}`} style={enlace}>
+          <Text size="sm" span>
+            {textoEstadoRenglon(a)}
+          </Text>
+        </Link>
+      ) : (
+        <Badge color={color} variant="light" size="sm" tt="none" h="auto" py={2} radius="md" styles={{ label: { whiteSpace: 'normal', overflow: 'visible' } }}>
+          {textoEstadoRenglon(a)}
+        </Badge>
+      )}
+      {numero && (
+        <Text size="xs" c="dimmed">
+          {numero}
+        </Text>
+      )}
+      {a.estado === 'PENDIENTE' && a.intervencion && !a.intervencion.eliminada && (
+        <Link to={`/intervenciones/${a.intervencion.id}`} style={enlace}>
+          <Text size="xs" span>
+            Vino para la intervención N.º {a.intervencion.id}
+          </Text>
+        </Link>
+      )}
+      {a.estado === 'DESCARTADO' && a.motivo && (
+        <Text size="xs" c="dimmed" style={ajuste}>
+          {a.motivo}
+        </Text>
+      )}
+      {a.manual && a.usuario && (
+        <Text size="xs" c="dimmed">
+          Lo decidió {a.usuario.nombre} {a.usuario.apellido ?? ''}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -65,18 +99,19 @@ function ArticuloRenglon({ r }: { r: RenglonComprobanteCosto }) {
 }
 
 function Intervenciones({ c }: { c: ComprobanteCostoItem }) {
+  const { intervenciones, porRevisar } = resumenAsignaciones(c.renglones);
   return (
     <Group gap={6} wrap="wrap">
-      {c.intervenciones.map((id) => (
+      {intervenciones.map((id) => (
         <Link key={id} to={`/intervenciones/${id}`} style={enlace}>
           <Text size="sm" span>
             N.º {id}
           </Text>
         </Link>
       ))}
-      {c.sin_intervencion && (
-        <Badge color="orange" variant="light" size="sm">
-          Sin intervención
+      {porRevisar > 0 && (
+        <Badge color="orange" variant="light" size="sm" tt="none">
+          {porRevisar} por revisar
         </Badge>
       )}
     </Group>
@@ -84,7 +119,7 @@ function Intervenciones({ c }: { c: ComprobanteCostoItem }) {
 }
 
 /** Los renglones de un comprobante, en tarjetas: se leen igual en el celular. */
-function Renglones({ c }: { c: ComprobanteCostoItem }) {
+function Renglones({ c, onRevisar }: { c: ComprobanteCostoItem; onRevisar?: Props['onRevisar'] }) {
   return (
     <Stack gap={6}>
       {c.renglones.map((r) => (
@@ -94,9 +129,20 @@ function Renglones({ c }: { c: ComprobanteCostoItem }) {
               <ArticuloRenglon r={r} />
               <Text size="xs" c="dimmed">
                 {formatCantidad(r.cantidad)} × {formatMoneda(r.costo_unitario)}
-                {r.requerimiento !== null ? ` · Requerimiento N.º ${r.requerimiento}` : ''}
+                {r.requerimiento !== null ? ` · Requerimiento N.º ${r.requerimiento}` : ''} · {textoTipoGasto(r.asignacion.tipo_gasto)}
               </Text>
-              <IntervencionRenglon r={r} />
+              <EstadoRenglon r={r} />
+              {onRevisar && (
+                <Button
+                  size="xs"
+                  mt={4}
+                  variant={r.asignacion.estado === 'PENDIENTE' ? 'light' : 'default'}
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => onRevisar(r, c)}
+                >
+                  {r.asignacion.estado === 'PENDIENTE' ? 'Revisar' : 'Cambiar'}
+                </Button>
+              )}
             </Stack>
             <Text size="sm" fw={600} style={{ flexShrink: 0 }}>
               {formatMoneda(r.costo_total)}
@@ -109,14 +155,16 @@ function Renglones({ c }: { c: ComprobanteCostoItem }) {
 }
 
 /** CO2, 5.3: los comprobantes recibidos; al abrir uno, sus renglones. */
-export function ListaComprobantesCosto({ comprobantes }: Props) {
+export function ListaComprobantesCosto({ comprobantes, abiertosAlEmpezar = false, onRevisar }: Props) {
   // Con el menú al costado, la tabla entra recién desde 62em; antes, tarjetas
   const esCelular = useMediaQuery('(max-width: 62em)');
   // En el celular, "Ver renglones" del tamaño de un dedo
   const esTactil = useMediaQuery('(max-width: 48em)');
-  const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
+  // Los que cambiaron respecto de cómo empiezan
+  const [alternados, setAlternados] = useState<Set<number>>(new Set());
+  const abierto = (id: number) => abiertosAlEmpezar !== alternados.has(id);
   const alternar = (id: number) =>
-    setAbiertos((prev) => {
+    setAlternados((prev) => {
       const nuevo = new Set(prev);
       if (nuevo.has(id)) nuevo.delete(id);
       else nuevo.add(id);
@@ -148,13 +196,13 @@ export function ListaComprobantesCosto({ comprobantes }: Props) {
                   size={esTactil ? 'sm' : 'compact-xs'}
                   variant="subtle"
                   px={esTactil ? 'xs' : undefined}
-                  leftSection={abiertos.has(c.id) ? <IconChevronDown size={esTactil ? 16 : 14} /> : <IconChevronRight size={esTactil ? 16 : 14} />}
+                  leftSection={abierto(c.id) ? <IconChevronDown size={esTactil ? 16 : 14} /> : <IconChevronRight size={esTactil ? 16 : 14} />}
                   onClick={() => alternar(c.id)}
                 >
-                  {abiertos.has(c.id) ? 'Ocultar renglones' : `Ver renglones (${c.renglones.length})`}
+                  {abierto(c.id) ? 'Ocultar renglones' : `Ver renglones (${c.renglones.length})`}
                 </Button>
               </Group>
-              {abiertos.has(c.id) && <Renglones c={c} />}
+              {abierto(c.id) && <Renglones c={c} onRevisar={onRevisar} />}
             </Stack>
           </Paper>
         ))}
@@ -186,9 +234,9 @@ export function ListaComprobantesCosto({ comprobantes }: Props) {
                   <ActionIcon
                     variant="subtle"
                     onClick={() => alternar(c.id)}
-                    aria-label={abiertos.has(c.id) ? 'Ocultar renglones' : 'Ver renglones'}
+                    aria-label={abierto(c.id) ? 'Ocultar renglones' : 'Ver renglones'}
                   >
-                    {abiertos.has(c.id) ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                    {abierto(c.id) ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                   </ActionIcon>
                 </Table.Td>
                 <Table.Td>
@@ -214,11 +262,11 @@ export function ListaComprobantesCosto({ comprobantes }: Props) {
                   </Text>
                 </Table.Td>
               </Table.Tr>
-              {abiertos.has(c.id) && (
+              {abierto(c.id) && (
                 <Table.Tr>
                   <Table.Td />
                   <Table.Td colSpan={6}>
-                    <Renglones c={c} />
+                    <Renglones c={c} onRevisar={onRevisar} />
                   </Table.Td>
                 </Table.Tr>
               )}

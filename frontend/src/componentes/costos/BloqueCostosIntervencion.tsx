@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   Paper,
@@ -15,12 +16,17 @@ import {
 } from '@mantine/core';
 import { IconPlus, IconDotsVertical, IconBan, IconAlertCircle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import { IntervencionCostosRespuesta, RenglonCosto } from '../../api/tipos';
+import { IntervencionCostosRespuesta, RenglonCosto, TipoCosto } from '../../api/tipos';
+import { useAuth } from '../../auth/AuthContext';
 import { formatFechaHora, formatMoneda } from '../../lib/formato';
 import { nombreCompleto } from '../../lib/personas';
 import { etiquetaTipoCosto, filasResumenCostos, formatHoras, textoImporteRenglon } from '../../lib/costos';
+import { textoCostosPendientes, textoPorRevisar } from '../../lib/costosRecibidos';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
+import { CostosRecibidosIntervencion } from './CostosRecibidosIntervencion';
 import { ModalCosto } from './ModalCosto';
 import { ModalAnularCosto } from './ModalAnularCosto';
+import { TarjetasCostos } from './TarjetasCostos';
 import { FichaProveedor } from '../repuestos/FichaProveedor';
 
 export interface BloqueCostosIntervencionProps {
@@ -30,9 +36,14 @@ export interface BloqueCostosIntervencionProps {
 
 /**
  * R3: bloque "Costos". Solo se muestra con ve_costos.
+ * CO3, 6.2 (D-048): con el circuito activado, los costos llegan del sistema contable y a mano se
+ * cargan solo horas y ajustes.
  */
 export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }: BloqueCostosIntervencionProps) {
   const [modalCostoAbierto, setModalCostoAbierto] = useState(false);
+  const [soloTipo, setSoloTipo] = useState<TipoCosto | undefined>(undefined);
+  const circuito = useComprasHabilitado();
+  const { tienePermiso } = useAuth();
   const [renglonParaAnular, setRenglonParaAnular] = useState<RenglonCosto | null>(null);
 
   const { data, isLoading, error } = useQuery<IntervencionCostosRespuesta>({
@@ -64,6 +75,12 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
   }
 
   const sinCorte = { whiteSpace: 'nowrap' as const };
+  const pendientes = textoCostosPendientes(data.costos_pendientes);
+  const porRevisar = textoPorRevisar(data.recibidos);
+  const abrirCosto = (tipo?: TipoCosto) => {
+    setSoloTipo(tipo);
+    setModalCostoAbierto(true);
+  };
 
   return (
     <Paper p="md" withBorder>
@@ -98,13 +115,37 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
           </Text>
         )}
 
+        {pendientes && (
+          <Text size="sm" c="var(--mantine-color-yellow-light-color)">
+            {pendientes}.
+          </Text>
+        )}
+        {porRevisar && (
+          <Alert color="yellow" variant="light" icon={<IconAlertCircle size={16} />}>
+            {porRevisar}.{' '}
+            {circuito && tienePermiso('REPUESTOS_GESTIONAR') && (
+              <Link
+                to={`/repuestos?vista=costos&intervencion=${intervencionId}&por_revisar=1`}
+                style={{ color: 'inherit', textDecoration: 'underline', whiteSpace: 'nowrap' }}
+              >
+                Ver los costos por revisar
+              </Link>
+            )}
+          </Alert>
+        )}
+
+        <CostosRecibidosIntervencion recibidos={data.recibidos} />
+
         {/* Renglones */}
+        {circuito && renglones.length > 0 && (
+          <TarjetasCostos renglones={renglones} puedeAnular={puede_anular} onAnular={setRenglonParaAnular} />
+        )}
         {renglones.length === 0 ? (
           <Text size="sm" c="dimmed">
-            Todavía no se cargaron costos además de los repuestos.
+            {circuito ? 'Todavía no hay horas ni ajustes cargados.' : 'Todavía no se cargaron costos además de los repuestos.'}
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={640}>
+          <Table.ScrollContainer minWidth={640} visibleFrom={circuito ? 'sm' : undefined}>
             <Table verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
@@ -151,7 +192,7 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
                       <Table.Td style={{ ...sinCorte, textDecoration: r.anulado ? 'line-through' : 'none' }}>
                         <Text size="sm" style={sinCorte}>
                           {/* AJ1 (D-040): la mano de obra interna, "Sin costo" */}
-                          {textoImporteRenglon(r)}
+                          {textoImporteRenglon(r, circuito)}
                         </Text>
                       </Table.Td>
                       <Table.Td>
@@ -191,16 +232,20 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
           </Table.ScrollContainer>
         )}
 
-        {puede_registrar && (
+        {puede_registrar && !circuito && (
           <Group>
-            <Button
-              size="xs"
-              variant="light"
-              color="marca"
-              leftSection={<IconPlus size={14} />}
-              onClick={() => setModalCostoAbierto(true)}
-            >
+            <Button size="xs" variant="light" color="marca" leftSection={<IconPlus size={14} />} onClick={() => abrirCosto()}>
               Agregar costo
+            </Button>
+          </Group>
+        )}
+        {puede_registrar && circuito && (
+          <Group gap="xs">
+            <Button size="sm" variant="light" color="marca" leftSection={<IconPlus size={14} />} onClick={() => abrirCosto('MANO_OBRA')}>
+              Agregar horas
+            </Button>
+            <Button size="sm" variant="light" color="marca" leftSection={<IconPlus size={14} />} onClick={() => abrirCosto('AJUSTE')}>
+              Agregar ajuste
             </Button>
           </Group>
         )}
@@ -211,6 +256,7 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
         onCerrar={() => setModalCostoAbierto(false)}
         intervencionId={intervencionId}
         estadoIntervencion={estadoIntervencion}
+        soloTipo={soloTipo}
       />
 
       <ModalAnularCosto

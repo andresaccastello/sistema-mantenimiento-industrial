@@ -21,6 +21,8 @@ export interface CamposBorradorCostoProps {
   errores: ErroresBorradorCosto;
   /** Con la intervención finalizada, el motivo es uno para todas: el ajuste no muestra el suyo. */
   finalizada: boolean;
+  /** CO3 (D-048): la mano de obra externa, sin valor hora ni importe. */
+  circuito?: boolean;
   personas?: PersonaCostoOpcion[];
   proveedores?: ProveedorOpcion[];
   /** Cambia los campos de la pestaña y borra el error de los campos indicados. */
@@ -37,6 +39,7 @@ export function CamposBorradorCosto({
   borrador: b,
   errores,
   finalizada,
+  circuito = false,
   personas,
   proveedores,
   onCambio,
@@ -44,9 +47,9 @@ export function CamposBorradorCosto({
 }: CamposBorradorCostoProps) {
   const esManoObra = tipo === 'MANO_OBRA';
   const conProveedor = llevaProveedor(tipo, b);
-  const calculado = conValorHora(tipo, b);
   // AJ1 (D-040): la interna, solo horas
-  const manoObra = camposManoObra(b.externa);
+  const manoObra = camposManoObra(b.externa, circuito);
+  const calculado = manoObra.valorHora && conValorHora(tipo, b);
   const error = (campo: CampoBorradorCosto) => errores[campo] ?? null;
 
   // Importe calculado, como lo calcula la API
