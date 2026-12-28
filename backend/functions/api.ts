@@ -22,6 +22,7 @@ import planesApp from './planes.ts';
 import medidoresApp from './medidores.ts';
 import { maquinaRutinasApp, rutinasApp } from './rutinas/api.ts';
 import { maquinaDocumentosApp, documentosApp } from './documentos.ts';
+import costosRecibidosApp from './compras/costosRecibidos.ts';
 
 import { JWT_SECRET } from './config.ts';
 
@@ -58,6 +59,7 @@ app.route('/api/plantas', plantasApp);
 app.route('/api/proveedores', proveedoresApp);
 app.route('/api/repuestos', repuestosApp);
 app.route('/api/pedidos-repuesto', pedidosRepuestoApp);
+app.route('/api/costos-recibidos', costosRecibidosApp);
 app.route('/api/costos', costosApp);
 app.route('/api/planes', planesApp);
 app.route('/api/medidores', medidoresApp);

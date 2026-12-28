@@ -5,7 +5,7 @@ El sistema de mantenimiento y el sistema contable no se conectan entre sí: se p
 | N.º | Archivo | De → a | Estado |
 |---|---|---|---|
 | 1 | Requerimiento | Mantenimiento → sistema contable | Definido (etapa CO1) |
-| 2 | Facturas de compra | Sistema contable → mantenimiento | Se define en la etapa CO2 |
+| 2 | Costos | Sistema contable → mantenimiento | Definido (etapa CO2) |
 
 ## 1. Requerimiento
 
@@ -62,4 +62,52 @@ solicitud;fecha;intervencion;renglon;tipo;articulo_codigo;descripcion;cantidad;u
 12;28/12/2026;57;1;M;004512;Rulemán 6204;4;unidad;0031;Rodamientos Ejemplo;30/12/2026;PIN-01 Pintadora 1;Juan Pérez;Con doble blindaje;La máquina está parada
 12;28/12/2026;57;2;M;;Correa a medida según muestra;1;;;;30/12/2026;PIN-01 Pintadora 1;Juan Pérez;;La máquina está parada
 12;28/12/2026;57;3;S;;Rebobinado de motor;1;;0044;Bobinados Ejemplo;;PIN-01 Pintadora 1;Juan Pérez;;La máquina está parada
+```
+
+## 2. Costos
+
+Lo exporta el sistema contable, con las facturas de compra y los remitos internos de mantenimiento de un período. Nombre: `costos-AAAAMMDD-HHMM.csv`. **Una fila por renglón**, con los datos del comprobante repetidos.
+
+### Reglas del archivo
+
+Las mismas de la sección 1: Windows-1252, `;`, CRLF, sin comillas, fechas `DD/MM/AAAA`, coma decimal, sin separador de miles y códigos como texto. La regla del `'` adelante no se aplica.
+
+### Columnas
+
+| # | Columna | Obligatoria | Largo máx. | Qué es |
+|---|---|---|---|---|
+| 1 | `tipo` | Sí | 2 | `FC` factura, `ND` nota de débito, `NC` nota de crédito, `RI` remito interno |
+| 2 | `letra` | No | 1 | A, B, C. Vacía en un remito interno si no lleva |
+| 3 | `punto_venta` | Sí | entero | Punto de venta del comprobante. Si el remito no tiene, `0` |
+| 4 | `numero` | Sí | entero | Número del comprobante |
+| 5 | `fecha` | Sí | 10 | Fecha del comprobante |
+| 6 | `proveedor_codigo` | No | 40 | Código del proveedor en el sistema contable. Vacío en un remito interno |
+| 7 | `proveedor_cuit` | Sí en FC, ND y NC | 11 | Solo números, sin guiones. Vacío en un remito interno |
+| 8 | `proveedor_nombre` | Sí en FC, ND y NC | 150 | Razón social. Vacío en un remito interno |
+| 9 | `renglon` | Sí | entero | 1, 2, 3… dentro del comprobante |
+| 10 | `intervencion` | No | entero | **El número de intervención que vino en el requerimiento.** Si está vacío, mantenimiento la elige a mano |
+| 11 | `requerimiento` | No | entero | El número de `solicitud` del archivo 1, si se conserva |
+| 12 | `articulo_codigo` | No | 40 | Código del artículo en el sistema contable. Vacío si es un servicio o texto libre |
+| 13 | `descripcion` | Sí | 200 | Nombre del artículo o detalle del renglón |
+| 14 | `cantidad` | Sí | número | Negativa en una nota de crédito |
+| 15 | `costo_unitario` | Sí | 2 decimales | **En pesos y sin IVA.** En un remito interno, el costo del artículo al exportar |
+| 16 | `costo_total` | Sí | 2 decimales | Total del renglón, en pesos, sin IVA y con descuentos. Negativo en una nota de crédito |
+
+### Qué comprobantes van
+
+- Los que tienen número de intervención en algún renglón.
+- Si se puede reconocer que una compra es de mantenimiento aunque no tenga el número, también va, con `intervencion` vacía.
+- **Un mismo material va una sola vez:** si se compró con factura para una intervención y además se entregó con remito interno, va la factura y no el remito.
+- Los anulados no van.
+- Se puede repetir un período: lo que ya se leyó se saltea. La clave es `tipo` + `letra` + `punto_venta` + `numero` + `proveedor_cuit`.
+
+### Ejemplo
+
+```
+tipo;letra;punto_venta;numero;fecha;proveedor_codigo;proveedor_cuit;proveedor_nombre;renglon;intervencion;requerimiento;articulo_codigo;descripcion;cantidad;costo_unitario;costo_total
+FC;A;3;1542;21/12/2026;0031;30111111118;Rodamientos Ejemplo;1;57;12;004512;Rulemán 6204;4;8500,00;34000,00
+FC;A;3;1542;21/12/2026;0031;30111111118;Rodamientos Ejemplo;2;57;12;;Correa a medida según muestra;1;21000,00;21000,00
+FC;A;1;880;22/12/2026;0044;30222222223;Bobinados Ejemplo;1;57;12;;Rebobinado de motor;1;185000,00;185000,00
+RI;;0;215;22/12/2026;;;;1;57;12;000310;Grasa de litio;0,5;12000,00;6000,00
+NC;A;3;97;28/12/2026;0031;30111111118;Rodamientos Ejemplo;1;57;12;004512;Rulemán 6204;-1;8500,00;-8500,00
 ```

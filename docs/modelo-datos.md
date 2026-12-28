@@ -116,6 +116,31 @@ Las solicitudes de compra que salen por mail a compras (D-046, migración 034). 
 - `observacion` (nula, hasta 500).
 - `estado_envio`: `PENDIENTE`, `ENVIADO` o `ERROR`, por omisión `PENDIENTE`; `intentos` (0 o más, cuenta los intentos fallidos), `ultimo_error`, `proximo_intento_en` y `enviado_en` (no nulo si es `ENVIADO`). Un índice parcial sobre las pendientes sirve al disparador.
 
+### importaciones_costos
+Cada archivo de costos que llega del sistema contable (D-047, migración 035), también el rechazado.
+
+- `origen`: `ARCHIVO` (subido desde la pantalla) o `MAIL`; `nombre_archivo` (hasta 255) y `remitente` (nulo, hasta 254).
+- `huella`: SHA-256 del archivo, 64 caracteres hexadecimales; `contenido`: el archivo como texto (nulo si pasa de 1 MB).
+- `estado`: `IMPORTADA`, `CON_ERRORES` o `RECHAZADA`; las cantidades `nuevos`, `repetidos`, `distintos` y `con_error` (0 o más).
+- `detalle` (`jsonb`): `renglones`, `sin_intervencion` y `total` de los nuevos, `errores` y `advertencias`.
+- `creado_por_usuario_id` (FK nula: nulo si vino por mail) y `creado_en`, con índice.
+
+### comprobantes_costo
+Las facturas, notas de crédito y de débito y los remitos internos recibidos (D-047). No se editan ni se borran.
+
+- `importacion_id` (FK, con índice): el archivo con que entró.
+- `tipo` (`FC`, `ND`, `NC` o `RI`), `letra` (no nula, `''` por omisión), `punto_venta` y `numero` (0 o más), `fecha` (con índice).
+- `proveedor_id` (FK nula): el proveedor con ese `codigo_externo`, si hay; `proveedor_codigo`, `proveedor_cuit` (no nulo, `''` o 11 dígitos) y `proveedor_nombre`, como vinieron.
+- Clave única: `tipo` + `letra` + `punto_venta` + `numero` + `proveedor_cuit`.
+
+### comprobante_renglones
+Los renglones de un comprobante recibido (D-047).
+
+- `comprobante_id` (FK) y `orden` (1 o más, único en el comprobante).
+- `intervencion_numero` (nulo): el número como vino; `intervencion_id` (FK nula, con índice): solo si existe y no está eliminada.
+- `requerimiento` (nulo), `repuesto_id` (FK nula: el repuesto con ese `codigo_externo`, si hay), `articulo_codigo` (como vino) y `descripcion`.
+- `cantidad` (`numeric(14,3)`, distinta de 0), `costo_unitario` y `costo_total` (`numeric(14,2)`), en pesos y sin IVA.
+
 ### movimientos_stock
 Trazabilidad de ingresos, egresos, ajustes y devoluciones de stock, historizando el delta y el stock resultante.
 
@@ -196,6 +221,11 @@ MAQUINAS ──< MEDIDORES ──< LECTURAS_MEDIDOR
                  ├──< PLAN_TAREAS
                  └──< INTERVENCION_TAREAS
 MAQUINAS ──< DOCUMENTOS
+
+IMPORTACIONES_COSTOS ──< COMPROBANTES_COSTO >── PROVEEDORES
+                                │
+                                └──< COMPROBANTE_RENGLONES >── INTERVENCIONES
+                                                └──────────── REPUESTOS
 ```
 
 ## Decisiones que quedan abiertas

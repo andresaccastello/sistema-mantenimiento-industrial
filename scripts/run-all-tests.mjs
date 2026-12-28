@@ -74,6 +74,9 @@ const TABLAS_CONTROL = [
   'intentos_ingreso',
   'intervencion_fotos',
   'solicitudes_compra',
+  'importaciones_costos',
+  'comprobantes_costo',
+  'comprobante_renglones',
 ];
 
 async function contarFilas() {

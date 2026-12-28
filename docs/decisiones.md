@@ -634,3 +634,24 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 15. **Repuestos usados: el camino normal es el requerimiento** (8.3). El uso se carga al recibir o al marcar la tarea preventiva. Cargarlo a mano queda como excepción, con el motivo (`intervencion_repuestos.motivo_sin_pedido`: `YA_DISPONIBLE`, `COMPRA_URGENTE` u `OTRO`, este con la observación obligatoria): con la función habilitada y la intervención en proceso o esperando repuestos, sin motivo da 422 `MOTIVO_SIN_PEDIDO_REQUERIDO`. En una FINALIZADA no se pide, porque la corrección ya lleva su motivo; con la función apagada es opcional. Esos usos muestran "Sin requerimiento".
 
 **Motivo:** que compras se entere de lo que necesita mantenimiento, con el número de intervención en el archivo que carga en el sistema contable, sin entrar al sistema ni depender de una integración que el sistema contable no tiene.
+
+## D-047 — Los costos vienen del sistema contable
+
+**Estado:** Aceptada
+
+1. **Por qué.** Mantenimiento no carga facturas y administración no entra al sistema. El sistema contable exporta un archivo con las facturas de compra y los remitos internos de mantenimiento (`docs/formatos-compras.md`, sección 2), y el sistema lo lee y lo guarda como **costos recibidos**. Esta parte no cambia ningún costo: ni la intervención, ni el stock, ni los reportes.
+2. **Los importes están en pesos y sin IVA,** como los exporta el sistema contable.
+3. **Se habilita igual que la solicitud de compra** (D-046, punto 3). Apagada, no se ve nada y las rutas dan 409 `COMPRAS_NO_CONFIGURADO`.
+4. **Un solo motor de importación** (`compras/importarCostos.ts`): recibe los bytes, el nombre y el origen (`ARCHIVO` o `MAIL`), y no sabe cómo llegó el archivo. Lo que entre por mail va a usar el mismo.
+5. **Quién sube un archivo:** `CONFIGURACION_GESTIONAR`; es para probar y de respaldo, no el camino normal. **Quién ve lo recibido:** `REPUESTOS_GESTIONAR`. Sin permisos nuevos.
+6. **Un comprobante entra entero o no entra.** Si un renglón tiene un error, ese comprobante no se guarda y se informa; los demás del archivo sí. Una línea vacía en el medio o un renglón que no se puede asignar a un comprobante cuentan como un comprobante con error.
+7. **No se importa dos veces.** La clave es `tipo` + `letra` + `punto_venta` + `numero` + `proveedor_cuit`. Si ya existe con el mismo contenido, se cuenta como repetido; con otro contenido, no se cambia nada y va como advertencia: "ya estaba, con datos distintos".
+8. **El número de intervención se guarda como vino,** exista o no. Si no existe, está eliminada o viene vacío, el comprobante entra igual y va una advertencia por renglón; la intervención queda unida solo si existe y no está eliminada.
+9. **Repuesto y proveedor se buscan solo por su código del sistema contable** (`codigo_externo`), sin distinguir mayúsculas ni espacios de los bordes. Si no está, quedan vacíos y se conserva el texto que vino. No se crean ni se modifican repuestos ni proveedores. Los códigos sin coincidencia van en una advertencia por código, con la cantidad de renglones y la primera línea.
+10. **Lo recibido no se edita ni se borra.** Una corrección llega como nota de crédito.
+11. **El estado del archivo:** `RECHAZADA` si no se pudo leer entero (más de 1 MB o de 5.000 renglones, vacío, una columna que falta o repetida); `CON_ERRORES` si algún comprobante tuvo errores; si no, `IMPORTADA`. Los repetidos y los distintos solos no cambian el estado.
+12. **Cada archivo queda registrado,** también el rechazado y el que solo trae repetidos, con su huella SHA-256 y su contenido como texto. El de más de 1 MB se guarda sin el contenido. Subirlo responde 201 también si queda rechazado: el registro se creó. Con `simular`, se hace todo lo mismo y se revierte.
+13. **En la respuesta,** `renglones`, `sin_intervencion` y `total` cuentan solo los comprobantes nuevos. Hasta 200 errores y 200 advertencias, y después "y N más".
+14. **Una importación por vez:** todo va en una transacción con `pg_advisory_xact_lock`, así dos archivos iguales a la vez dejan los comprobantes una sola vez.
+
+**Motivo:** tener los costos reales de cada intervención sin que nadie los cargue dos veces, con lo que el sistema contable ya sabe exportar.
