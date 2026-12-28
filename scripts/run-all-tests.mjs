@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { apagarCompras } from './comprasApagadas.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -290,12 +291,57 @@ function runFile(testFile) {
   });
 }
 
+// compras_email se vacía durante la corrida y se restaura al final, también si algo falla o se
+// corta: las suites viejas que cargan usos a mano esperan la función de requerimientos apagada.
+let restaurarCompras = null;
+async function restaurarComprasYAvisar() {
+  if (!restaurarCompras) return;
+  const restaurar = restaurarCompras;
+  restaurarCompras = null;
+  try {
+    const r = await restaurar();
+    if (r.habia) {
+      const linea = `[test:todo] compras_email restaurado: ${r.restaurado ? 'sí' : 'NO'}\n`;
+      process.stdout.write(linea);
+      logStream.write(linea);
+    }
+  } catch (err) {
+    const linea = `[test:todo] No se pudo restaurar compras_email: ${sanitizarMensajeError(err)}\n`;
+    process.stdout.write(linea);
+    logStream.write(linea);
+  }
+}
+for (const senal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.once(senal, async () => {
+    await restaurarComprasYAvisar();
+    logStream.end(() => process.exit(1));
+  });
+}
+
 async function main() {
   let recInicial = null;
   try {
     recInicial = await contarFilas();
   } catch (err) {
     const errLine = `[test:todo] No se pudo controlar los datos que quedaron: ${sanitizarMensajeError(err)}\n`;
+    process.stdout.write(errLine);
+    logStream.write(errLine);
+    logStream.end(() => {
+      process.exit(1);
+    });
+    return;
+  }
+
+  try {
+    const compras = await apagarCompras();
+    restaurarCompras = compras.restaurar;
+    if (compras.habia) {
+      const linea = '[test:todo] compras_email vaciado durante la corrida\n';
+      process.stdout.write(linea);
+      logStream.write(linea);
+    }
+  } catch (err) {
+    const errLine = `[test:todo] No se pudo vaciar compras_email: ${sanitizarMensajeError(err)}\n`;
     process.stdout.write(errLine);
     logStream.write(errLine);
     logStream.end(() => {
@@ -345,6 +391,8 @@ async function main() {
     }
   }
 
+  await restaurarComprasYAvisar();
+
   const totalTests = migTests + stdTests;
   const totalPass = migPass + stdPass;
   const totalFail = migFail + stdFail;
@@ -389,7 +437,8 @@ async function main() {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error('[test:todo] Error fatal:', err);
+  await restaurarComprasYAvisar();
   process.exit(1);
 });
