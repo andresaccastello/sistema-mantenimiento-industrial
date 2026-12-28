@@ -1,16 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Modal, Stack, TextInput, Switch, Group, Button, Checkbox, Select, Text } from '@mantine/core';
+import { Modal, Stack, TextInput, Switch, Group, Button, Checkbox, Select, Text, Alert } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconPlus } from '@tabler/icons-react';
+import { IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { CuerpoRecepcion, PedidoBase, RecepcionPedidoRespuesta, RepuestoOpcion } from '../../api/tipos';
+import type {
+  CuerpoRecepcion,
+  IntervencionTareasRespuesta,
+  PedidoBase,
+  RecepcionPedidoRespuesta,
+  RepuestoOpcion,
+} from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import { mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
 import { Momento, momentoAIso } from '../../lib/fechas';
 import { validarCantidad, validarCosto } from '../../lib/repuestos';
 import { permiteUsarAlRecibir, textoResumenRecepcion } from '../../lib/compras';
+import { tareaConPrevisto, textoRepuestoPrevisto } from '../../lib/previstos';
 import { SelectorMomento } from '../SelectorMomento';
 import { CampoNumero } from '../CampoNumero';
 import { ModalRepuesto } from './ModalRepuesto';
@@ -49,10 +56,19 @@ export function ModalRecibirPedido({
     muestraCostoYComprobante && (tienePermiso('COSTOS_REGISTRAR') || tienePermiso('REPUESTOS_GESTIONAR'));
   const puedeCrearRepuesto = tienePermiso('REPUESTOS_GESTIONAR');
 
-  const ofreceUsar = Boolean(
+  const puedeUsar = Boolean(
     !esServicio &&
     usoEnIntervencion && usoEnIntervencion.puedeRegistrar && permiteUsarAlRecibir(usoEnIntervencion.estado)
   );
+
+  // CO1, 8.4: un repuesto previsto en una tarea sin hacer se usa al marcarla, no al recibirlo
+  const { data: tareas } = useQuery<IntervencionTareasRespuesta>({
+    queryKey: ['intervencion', pedido?.intervencion_id, 'tareas'],
+    queryFn: () => clienteApi.get<IntervencionTareasRespuesta>(`/api/intervenciones/${pedido?.intervencion_id}/tareas`),
+    enabled: abierto && puedeUsar && Boolean(pedido),
+  });
+  const tareaPrevistoPedido = tareaConPrevisto(tareas?.tareas, pedido?.repuesto?.id);
+  const ofreceUsar = puedeUsar && tareaPrevistoPedido === null;
 
   const [momento, setMomento] = useState<Momento>({ modo: 'ahora', fecha: null });
   const [ingresarStock, setIngresarStock] = useState(false);
@@ -81,6 +97,8 @@ export function ModalRecibirPedido({
   const repuesto: { id: number; lleva_stock: boolean } | null = pedido?.repuesto ?? (usar ? elegido : null);
   const llevaStock = Boolean(repuesto?.lleva_stock);
   const usarMarcado = ofreceUsar && usar;
+  // Un pedido de texto libre: el repuesto que se elige para usarlo también puede estar previsto
+  const tareaPrevistoElegido = usarMarcado && textoLibre ? tareaConPrevisto(tareas?.tareas, elegido?.id) : null;
   const stockObligatorio = usarMarcado && llevaStock;
   const ingresarEfectivo = llevaStock && (ingresarStock || stockObligatorio);
 
@@ -142,6 +160,7 @@ export function ModalRecibirPedido({
       setErrorRepuesto('Elegí el repuesto del catálogo para usarlo.');
       return;
     }
+    if (tareaPrevistoElegido !== null) return; // el Select ya lo dice
     if (usoListo && llevaStock) {
       const errU = validarCantidad(cantidadUso);
       if (errU) {
@@ -233,6 +252,12 @@ export function ModalRecibirPedido({
             />
           )}
 
+          {puedeUsar && tareaPrevistoPedido !== null && (
+            <Alert color="blue" variant="light" icon={<IconInfoCircle size={16} />}>
+              {textoRepuestoPrevisto(tareaPrevistoPedido)}
+            </Alert>
+          )}
+
           {ofreceUsar && (
             <Checkbox
               label="Usar en esta intervención"
@@ -251,7 +276,7 @@ export function ModalRecibirPedido({
                 onChange={setRepuestoElegido}
                 searchable
                 required
-                error={errorRepuesto}
+                error={errorRepuesto ?? (tareaPrevistoElegido !== null ? textoRepuestoPrevisto(tareaPrevistoElegido) : null)}
                 style={{ flex: 1 }}
               />
               {puedeCrearRepuesto && (

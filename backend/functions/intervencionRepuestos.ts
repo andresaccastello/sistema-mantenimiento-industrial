@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import pg from 'pg';
 import { pool } from './db.ts';
 import { requirePermission } from './middleware.ts';
 import { ErrorNegocio, responderError } from './intervenciones/errores.ts';
@@ -879,6 +880,28 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
   }
 });
 
+/**
+ * CO1, 8.4: la tarea sin hacer de la intervención que tiene previsto el repuesto (la primera, en su orden),
+ * o null. La intervención ya está bloqueada; las tareas se leen con FOR SHARE.
+ */
+async function tareaConPrevisto(client: pg.PoolClient, intervencionId: number, repuestoId: number): Promise<string | null> {
+  const r = await client.query(
+    `SELECT it.accion
+     FROM intervencion_tarea_repuestos itr
+     JOIN intervencion_tareas it ON it.id = itr.intervencion_tarea_id
+     WHERE it.intervencion_id = $1 AND itr.repuesto_id = $2 AND NOT it.hecha
+     ORDER BY it.orden, it.id
+     LIMIT 1
+     FOR SHARE OF it`,
+    [intervencionId, repuestoId]
+  );
+  return r.rows.length > 0 ? String(r.rows[0].accion) : null;
+}
+
+function textoRepuestoPrevisto(tarea: string): string {
+  return `Está previsto en la tarea «${tarea}»: se carga como usado cuando la marcás como hecha.`;
+}
+
 // POST /:id/pedidos/:pedidoId/recibir
 intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
   const client = await pool.connect();
@@ -1015,6 +1038,11 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
       ]);
       if (repUso.rows.length === 0) {
         throw new ErrorNegocio(422, 'REPUESTO_INVALIDO', 'El repuesto no existe');
+      }
+      // CO1, 8.4: si está previsto en una tarea sin hacer, el uso se carga al marcarla; si no, se cuenta dos veces
+      const tarea = await tareaConPrevisto(client, id, repuestoPedidoId);
+      if (tarea !== null) {
+        throw new ErrorNegocio(422, 'REPUESTO_PREVISTO', textoRepuestoPrevisto(tarea), { tarea });
       }
       // 4. La cantidad: con stock, de más de 0 a lo recibido; sin stock, todo lo recibido
       const cantidadPedido = Number(pedido.cantidad);

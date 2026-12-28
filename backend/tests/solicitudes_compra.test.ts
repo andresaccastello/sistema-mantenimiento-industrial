@@ -62,7 +62,7 @@ async function pedir(method: string, path: string, token: string | null, body?: 
 const TRIGGER_FALLA = 'trg_sc14_falla_solicitud';
 const FUNCION_FALLA = 'sc14_falla_solicitud';
 
-test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-16)', async (t) => {
+test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => {
   let client = await pool.connect();
 
   const suf = Date.now();
@@ -1004,6 +1004,111 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-16)', async (t) => 
       );
       const lista = await pedir('GET', `/api/intervenciones/${a.intId}/solicitudes`, R.token);
       assert.strictEqual(lista.cuerpo.solicitudes[0].puede_reenviar, false, 'En la pantalla no se ofrece Reenviar');
+    });
+
+    // =========================================================================
+    // SC-21 y SC-22 (8.4): un repuesto previsto no se cuenta dos veces
+    // =========================================================================
+    /** Una preventiva en proceso con sus tareas y previstos, como la genera un plan. */
+    async function crearPreventiva(tareasDef: Array<{ accion: string; hecha: boolean; previstos: Array<{ repuestoId: number; cantidad: number }> }>) {
+      const tipoPreventivo = Number((await client.query(`SELECT id FROM tipos_intervencion WHERE codigo = 'PREVENTIVO'`)).rows[0].id);
+      const planId = Number((await client.query(
+        'INSERT INTO planes_mantenimiento (maquina_id, nombre, creado_por_usuario_id) VALUES ($1, $2, $3) RETURNING id',
+        [mId, `Plan SC ${tareasDef[0].accion} ${suf}`, A.id]
+      )).rows[0].id);
+      const intId = Number((await client.query(
+        `INSERT INTO intervenciones (maquina_id, tipo_intervencion_id, creado_por_usuario_id, descripcion, estado, plan_mantenimiento_id)
+         VALUES ($1, $2, $3, 'Preventivo SC', 'PENDIENTE', $4) RETURNING id`,
+        [mId, tipoPreventivo, A.id, planId]
+      )).rows[0].id);
+      createdIntervencionIds.push(intId);
+      const ini = await pedir('POST', `/api/intervenciones/${intId}/iniciar`, R.token, { estado_esperado: 'PENDIENTE' });
+      assert.strictEqual(ini.status, 200, JSON.stringify(ini.cuerpo));
+      const tareas: Array<{ id: number; previstoIds: number[] }> = [];
+      for (const [i, def] of tareasDef.entries()) {
+        const planTarea = Number((await client.query(
+          `INSERT INTO plan_tareas (plan_id, orden, accion, frecuencia_valor, frecuencia_unidad, primera_fecha)
+           VALUES ($1, $2, $3, 1, 'MESES', hoy_instalacion()) RETURNING id`,
+          [planId, i + 1, def.accion]
+        )).rows[0].id);
+        const tareaId = Number((await client.query(
+          `INSERT INTO intervencion_tareas (intervencion_id, plan_tarea_id, orden, accion, fecha_programada, hecha, hecha_por_usuario_id, hecha_en)
+           VALUES ($1, $2, $3, $4, hoy_instalacion(), $5, CASE WHEN $5 THEN $6::bigint END, CASE WHEN $5 THEN NOW() END) RETURNING id`,
+          [intId, planTarea, i + 1, def.accion, def.hecha, A.id]
+        )).rows[0].id);
+        const previstoIds: number[] = [];
+        for (const [orden, p] of def.previstos.entries()) {
+          previstoIds.push(Number((await client.query(
+            'INSERT INTO intervencion_tarea_repuestos (intervencion_tarea_id, repuesto_id, cantidad_prevista, orden) VALUES ($1, $2, $3, $4) RETURNING id',
+            [tareaId, p.repuestoId, p.cantidad, orden + 1]
+          )).rows[0].id));
+        }
+        tareas.push({ id: tareaId, previstoIds });
+      }
+      return { intId, tareas };
+    }
+    const recibir = (intId: number, pid: number, body: unknown) =>
+      pedir('POST', `/api/intervenciones/${intId}/pedidos/${pid}/recibir`, R.token, body);
+    /** Los usos vigentes, los egresos de stock y el costo en repuestos de un repuesto en una intervención. */
+    const cuentas = async (intId: number, repuestoId: number) =>
+      (await client.query(
+        `SELECT
+           (SELECT count(*)::int FROM intervencion_repuestos WHERE intervencion_id = $1 AND repuesto_id = $2 AND anulado_en IS NULL) AS usos,
+           (SELECT count(*)::int FROM movimientos_stock WHERE intervencion_id = $1 AND repuesto_id = $2 AND tipo = 'EGRESO') AS egresos,
+           (SELECT costo_repuestos::float FROM intervenciones WHERE id = $1) AS costo`,
+        [intId, repuestoId]
+      )).rows[0];
+
+    await t.test('SC-21: Previsto pedido, recibido y tarea marcada: un solo uso, un egreso y el costo una vez; usar con el previsto pendiente, 422', async () => {
+      // Con la función apagada y prendida: la 8.4 vale en las dos
+      for (const email of [null, COMPRAS]) {
+        await ponerCompras(email);
+        const rep = await crearRepuesto({ llevaStock: true, stock: 5 }); // a $100
+        const accion = `Cambiar rodamiento SC21 ${email ? 'con' : 'sin'} compras`;
+        const { intId, tareas } = await crearPreventiva([{ accion, hecha: false, previstos: [{ repuestoId: rep.id, cantidad: 2 }] }]);
+        const pid = await crearPedido(intId, { repuesto_id: rep.id, cantidad: 2 });
+
+        // Recibir y usar en la intervención
+        const conUsar = await recibir(intId, pid, { ingresar_stock: true, usar: { cantidad: 2 } });
+        if (conUsar.status === 422) {
+          // No se recibió nada: el pedido sigue abierto y sin movimientos
+          const [p] = (await pedidosFila(intId)).filter((x) => x.id === pid);
+          assert.deepStrictEqual([p.estado, p.movimiento_id, p.consumo_id], ['PENDIENTE', null, null], 'No se recibe nada');
+          const sinUsar = await recibir(intId, pid, { ingresar_stock: true });
+          assert.strictEqual(sinUsar.status, 200, JSON.stringify(sinUsar.cuerpo));
+        }
+        // Marcar la tarea con su previsto
+        const marca = await pedir('PATCH', `/api/intervenciones/${intId}/tareas/${tareas[0].id}`, R.token, {
+          hecha: true, repuestos: [{ id: tareas[0].previstoIds[0], cantidad: 2 }],
+        });
+        assert.strictEqual(marca.status, 200, JSON.stringify(marca.cuerpo));
+
+        assert.deepStrictEqual(await cuentas(intId, rep.id), { usos: 1, egresos: 1, costo: 200 }, `Un solo uso (${accion})`);
+        assert.deepStrictEqual([conUsar.status, conUsar.cuerpo.codigo], [422, 'REPUESTO_PREVISTO'], JSON.stringify(conUsar.cuerpo));
+        assert.ok(String(conUsar.cuerpo.error).includes(`«${accion}»`), 'El error dice la tarea');
+        assert.strictEqual(conUsar.cuerpo.tarea, accion);
+        const stock = Number((await client.query('SELECT cantidad_disponible FROM repuestos WHERE id = $1', [rep.id])).rows[0].cantidad_disponible);
+        assert.strictEqual(stock, 5, 'Entran 2 y salen 2');
+      }
+    });
+
+    await t.test('SC-22: El mismo repuesto con su tarea ya hecha, o en una correctiva: usar funciona como hoy', async () => {
+      const rep = await crearRepuesto({ llevaStock: true, stock: 5 });
+      // Previsto en una tarea ya hecha
+      const { intId } = await crearPreventiva([{ accion: 'Engrase SC22', hecha: true, previstos: [{ repuestoId: rep.id, cantidad: 2 }] }]);
+      const pid = await crearPedido(intId, { repuesto_id: rep.id, cantidad: 2 });
+      const r1 = await recibir(intId, pid, { ingresar_stock: true, usar: { cantidad: 2 } });
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.cuerpo));
+      assert.ok(r1.cuerpo.consumo_id, 'Con el uso');
+      assert.deepStrictEqual(await cuentas(intId, rep.id), { usos: 1, egresos: 1, costo: 200 });
+
+      // En una correctiva, aunque esté previsto sin hacer en otra intervención
+      await crearPreventiva([{ accion: 'Revisión SC22', hecha: false, previstos: [{ repuestoId: rep.id, cantidad: 1 }] }]);
+      const corr = await crearIntervencion();
+      const pid2 = await crearPedido(corr, { repuesto_id: rep.id, cantidad: 1 });
+      const r2 = await recibir(corr, pid2, { ingresar_stock: true, usar: { cantidad: 1 } });
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.cuerpo));
+      assert.deepStrictEqual(await cuentas(corr, rep.id), { usos: 1, egresos: 1, costo: 100 });
     });
   } finally {
     client = await clienteSano(client);

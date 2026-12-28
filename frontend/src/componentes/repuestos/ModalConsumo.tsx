@@ -8,10 +8,13 @@ import {
   Text,
   Group,
   Button,
+  Alert,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { IconAlertTriangle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import { CuerpoConsumo, RepuestoOpcion } from '../../api/tipos';
+import { CuerpoConsumo, IntervencionTareasRespuesta, RepuestoOpcion } from '../../api/tipos';
+import { tareaConPrevisto, textoRepuestoPrevisto } from '../../lib/previstos';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError, mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
@@ -67,6 +70,14 @@ export function ModalConsumo({
   });
 
   const repuestoElegido = opcionesRepuestos?.find((r) => String(r.id) === repuestoId);
+
+  // CO1, 8.4: si está previsto en una tarea sin hacer, se avisa sin frenar: al marcarla se cuenta otra vez
+  const { data: tareas } = useQuery<IntervencionTareasRespuesta>({
+    queryKey: ['intervencion', intervencionId, 'tareas'],
+    queryFn: () => clienteApi.get<IntervencionTareasRespuesta>(`/api/intervenciones/${intervencionId}/tareas`),
+    enabled: abierto,
+  });
+  const tareaPrevisto = tareaConPrevisto(tareas?.tareas, repuestoElegido?.id);
 
   const selectRepuestos = (opcionesRepuestos || []).map((r) => {
     const prefijo = r.codigo ? `${r.codigo} · ${r.nombre}` : r.nombre;
@@ -200,6 +211,12 @@ export function ModalConsumo({
           />
           {/* MQ1, 4.5: el repuesto nuevo queda elegido */}
           <EnlaceAltaRapida onClick={() => setAltaRapida(true)} />
+
+          {tareaPrevisto !== null && (
+            <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={16} />}>
+              {textoRepuestoPrevisto(tareaPrevisto)}
+            </Alert>
+          )}
 
           {repuestoElegido && (
             <CampoNumero

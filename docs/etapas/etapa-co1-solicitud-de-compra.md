@@ -208,3 +208,78 @@ Dos commits en `feat/compras`, y cada uno pasa el typecheck:
 Push a `feat/compras`. **No se empuja a `main`, no se mezcla con `feat/base-neon` y no se despliega nada.** La migración 034 se aplica solo en la rama de pruebas.
 
 **Informe:** las salidas de cada suite tal cual, los hashes, **un mail simulado completo y su CSV pegados** (con datos genéricos), y los desvíos y dudas.
+
+## 8. Ajustes después de probarla (28/12)
+
+Salen de la prueba de Andrés. **Donde contradicen a las secciones anteriores, vale esta.** Salvo la 8.4, todo es solo con la función habilitada.
+
+### 8.1 Se piden materiales, no compras
+
+Lo que se pide puede salir del depósito de la empresa (remito interno) o comprarse. **Lo decide administración**, no mantenimiento, y el circuito es uno solo. Cambian los textos; no cambian los nombres del código, las rutas, la tabla ni el CSV.
+
+| Dónde | Decía | Dice |
+|---|---|---|
+| Botón del bloque y título del diálogo | Pedir a compras | **Pedir materiales o servicios** |
+| Botón del diálogo | Enviar a compras (3) | **Enviar requerimiento (3)** |
+| Marca del pedido y lista | Solicitud N.º 12 | **Requerimiento N.º 12** |
+| Asunto y título del mail | Solicitud de compra N.º 12 | **Requerimiento de materiales N.º 12** |
+| Instrucción del mail | Al cargar la orden de compra, anotá el número… | **Al cargarlo en el sistema contable, anotá el número de intervención: 57. Sirve para que el costo se asocie solo.** |
+| Tarjeta de Configuración | Compras | **Requerimientos de materiales**, con el campo "Email de administración o compras" |
+
+En los demás textos de pantalla que dicen "compras" como destinatario, "administración".
+
+### 8.2 Reenviar sin duplicar
+
+- **Si ya salió (`ENVIADO`), no se reenvía hasta 15 minutos después del último envío:** 409 `ENVIO_RECIENTE`, con `disponible_en`. En la pantalla, en lugar del botón, "Enviado a las 9:40 a …".
+- **Después de los 15 minutos,** "Reenviar" pide confirmación: "Ya se envió el 28/12 a las 9:40. Antes de repetirlo, preguntales si les llegó o si está en el correo no deseado."
+- **El reenvío se distingue** (cambia 1.9): el asunto empieza con `[Reenvío] ` y el texto y el HTML llevan arriba "Es el mismo requerimiento N.º 12 que ya te mandamos. Si ya lo cargaste, ignorá este mail." El resto, el número y el CSV son los guardados.
+- **Si nunca salió** (`PENDIENTE` o `ERROR`), el botón dice "Intentar ahora", no espera ni pide confirmación, y el mail va sin la marca de reenvío.
+
+### 8.3 Repuestos usados: el camino normal es el requerimiento
+
+- El uso se carga solo al recibir (marcado por omisión, como hoy) o al marcar la tarea preventiva.
+- **Cargarlo a mano queda como excepción.** El botón del bloque "Repuestos usados" pasa a **"Cargar sin requerimiento"**, en un estilo secundario, y pide el motivo:
+  - `YA_DISPONIBLE`: "Mantenimiento ya lo tenía";
+  - `COMPRA_URGENTE`: "Se compró de urgencia";
+  - `OTRO`: con la observación obligatoria.
+- **Base:** `intervencion_repuestos.motivo_sin_pedido`, `VARCHAR(14)` nula, con su `CHECK`. Se suma en la **034**, que todavía no está en producción.
+- **API:** `POST /:id/repuestos` acepta `motivo_sin_pedido`. Con la función habilitada y la intervención abierta es obligatorio: 422 `MOTIVO_SIN_PEDIDO_REQUERIDO`. En una FINALIZADA no se pide, porque la corrección ya lleva su motivo. Con la función apagada es opcional y todo sigue como hoy.
+- Los usos cargados así muestran la marca **"Sin requerimiento"**, con el motivo al pasar el mouse. El `GET` lo devuelve.
+
+### 8.4 Un repuesto previsto no se cuenta dos veces
+
+**El error, que ya existía y no depende de esta función:** en una preventiva, recibir un pedido con "Usar en esta intervención" registra el uso, y después marcar la tarea lo registra otra vez, porque el previsto sigue sin confirmar.
+
+- **Regla:** si el repuesto está previsto en una tarea **sin hacer** de esa intervención, recibirlo no registra el uso. Se carga al marcar la tarea.
+- **API:** `recibir` con `usar` en ese caso: 422 `REPUESTO_PREVISTO`, con el nombre de la tarea, y no se recibe nada. Sin `usar`, se recibe normalmente.
+- **Pantalla:** en lugar de "Usar en esta intervención", el diálogo dice "Está previsto en la tarea «…»: se carga como usado cuando la marcás como hecha."
+- **Al cargar un uso a mano** de un repuesto previsto en una tarea sin hacer, un aviso con el mismo texto, sin frenar.
+- **Vale con la función habilitada o apagada.** Primero escribir la prueba que muestra el doble uso, y después el arreglo.
+
+### 8.5 Pruebas
+
+En `solicitudes_compra.test.ts`:
+
+| ID | Caso |
+|---|---|
+| SC-17 | `compras_habilitado` da `true` con el email cargado y `false` sin él, y `/publica` nunca devuelve el email |
+| SC-18 | Reenviar: antes de los 15 minutos, 409; después, con la marca en asunto, texto y HTML, mismo número y mismo CSV |
+| SC-19 | "Intentar ahora" en `PENDIENTE` y `ERROR`: sin espera y sin la marca |
+| SC-20 | Uso sin requerimiento: sin motivo, 422; con cada motivo, bien; `OTRO` sin observación, 422; finalizada y función apagada, como hoy |
+| SC-21 | Previsto pedido, recibido y tarea marcada: **un solo uso**, un solo egreso de stock y el costo una vez. `usar` con el previsto pendiente, 422 |
+| SC-22 | El mismo repuesto con su tarea ya hecha, o en una correctiva: `usar` funciona como hoy |
+
+- **Se autoriza ajustar** SC-01 a SC-16, M34-01 a M34-04 y FE-214 a FE-219, solo en lo que cambia por esta sección.
+- **Las demás pruebas existentes no se modifican.** Si alguna falla por la 8.4, frenar y avisar.
+- Correr: `test:migration-034`, `test:solicitudes-compra`, `test:csv-solicitud`, `test:pedidos-compras`, `test:repuestos-intervenciones`, `test:preventivos`, `test:costos`, `test:front`, typecheck y build.
+- Sumar las reglas de la 8.1 a la 8.4 a la D-046, y las columnas a `docs/modelo-datos.md`.
+
+### 8.6 Entrega
+
+Tres commits en `feat/compras`:
+
+1. `fix(preventivos): un repuesto previsto no se cuenta dos veces al recibirlo`
+2. `feat(api): requerimientos sin duplicar y usos sin requerimiento`
+3. `feat(front): requerimientos de materiales`
+
+No se empuja a `main`, no se mezcla con `feat/base-neon` y no se despliega. Informe como en la sección 7.
