@@ -121,7 +121,7 @@ Asunto: `Solicitud de compra N.º 12 — Intervención N.º 57 — PIN-01`
 
 El texto, legible sin abrir el adjunto (y su versión HTML, con los renglones en una tabla y todo escapado):
 - quién la pide, la máquina (código y nombre) y el sector;
-- los renglones: qué, cantidad y unidad, código del sistema contable, tipo si es un servicio, proveedor sugerido y para cuándo;
+- los renglones: qué, cantidad y unidad (entre paréntesis: "4 (unidad)"; el CSV no cambia), código del sistema contable, tipo si es un servicio, proveedor sugerido y para cuándo;
 - la observación de cada renglón y la general;
 - "Al cargar la orden de compra, anotá el número de intervención: **57**. Sirve para que la factura se asocie sola.";
 - "El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.";
@@ -157,7 +157,7 @@ Es el formato de `docs/formatos-compras.md`, sección 1, al pie de la letra. Se 
 
 4.5. **La pregunta de la espera** (PC1, 6.1) no aparece al cargar cada renglón: aparece **una vez, después de enviar** la solicitud. Sigue siendo una pregunta, con "Sí, esperar" como botón principal: a veces se pide algo y se sigue trabajando.
 
-4.6. **Al recibir** no se muestran el costo ni el comprobante: mantenimiento no carga facturas, y ese dato lo trae la CO3. La API los sigue aceptando como opcionales. En un servicio, el diálogo muestra solo la fecha, y el botón dice "Marcar como realizado".
+4.6. **Al recibir** no se muestran el costo ni el comprobante: mantenimiento no carga facturas, y ese dato lo trae la CO3. Vale en el bloque de la intervención y también en Repuestos → Pedidos; para saberlo, `GET /api/configuracion/publica` suma `compras_habilitado`. Deshabilitada, los dos siguen como hoy. La API los sigue aceptando como opcionales. En un servicio, el diálogo muestra solo la fecha, y el botón dice "Marcar como realizado".
 
 4.7. A 390 px nada se corre de costado. En claro y en oscuro se lee bien. Lo nuevo va en componentes aparte.
 

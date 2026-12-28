@@ -73,6 +73,8 @@ export interface ConfiguracionPublica {
   actualizado_en?: string;
   /** MQ2: si se pueden subir archivos (si no, el front no muestra "Subir archivo"). */
   archivos_habilitados: boolean;
+  /** CO1: hay email de compras y el correo está configurado (al recibir no se muestran el costo ni el comprobante). */
+  compras_habilitado: boolean;
 }
 
 export type PrioridadNotificacion = 'ALTA' | 'NORMAL' | 'BAJA' | string;

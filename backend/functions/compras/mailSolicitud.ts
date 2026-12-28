@@ -51,7 +51,7 @@ export function textoMaquina(codigo: string | null, nombre: string): string {
 
 function cantidadConUnidad(r: RenglonMail): string {
   const cantidad = cantidadCsv(r.cantidad);
-  return r.unidad ? `${cantidad} ${r.unidad}` : cantidad;
+  return r.unidad ? `${cantidad} (${r.unidad})` : cantidad;
 }
 
 function que(r: RenglonMail): string {

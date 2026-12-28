@@ -16,7 +16,7 @@ import {
 import { IconAlertCircle, IconCheck, IconX, IconPackage } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { FichaProveedor } from './FichaProveedor';
-import { PedidoRepuestoItem } from '../../api/tipos';
+import type { ConfiguracionPublica, PedidoRepuestoItem } from '../../api/tipos';
 import { formatCantidad } from '../../lib/formato';
 import {
   FiltrosRepuestos,
@@ -43,6 +43,14 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
         params: filtros.cerrados ? { estado: 'TODOS' } : undefined,
       }),
   });
+
+  // CO1, 4.6: con compras habilitado, al recibir no se muestran el costo ni el comprobante
+  const { data: publica } = useQuery<ConfiguracionPublica>({
+    queryKey: ['configuracion-publica'],
+    queryFn: () => clienteApi.get<ConfiguracionPublica>('/api/configuracion/publica'),
+    staleTime: 1000 * 60 * 10,
+  });
+  const comprasHabilitado = publica?.compras_habilitado === true;
 
   return (
     <Stack gap="md">
@@ -200,6 +208,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
         abierto={Boolean(pedidoParaRecibir)}
         onCerrar={() => setPedidoParaRecibir(null)}
         pedido={pedidoParaRecibir}
+        ocultarCostoYComprobante={comprasHabilitado}
       />
 
       <ModalCancelarPedido

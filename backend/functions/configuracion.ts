@@ -24,6 +24,7 @@ async function identidadPublica() {
     tiene_logo: Boolean(row.tiene_logo),
     actualizado_en: row.actualizado_en instanceof Date ? row.actualizado_en.toISOString() : String(row.actualizado_en),
     archivos_habilitados: estadoAlmacenamiento().habilitado,
+    compras_habilitado: (await estadoCompras()).habilitado,
   };
 }
 
@@ -69,6 +70,7 @@ configuracionApp.get('/publica', async (c) => {
         tiene_logo: false,
         actualizado_en: new Date().toISOString(),
         archivos_habilitados: estadoAlmacenamiento().habilitado,
+        compras_habilitado: (await estadoCompras()).habilitado,
       });
     }
 
@@ -79,6 +81,7 @@ configuracionApp.get('/publica', async (c) => {
       tiene_logo: Boolean(row.tiene_logo),
       actualizado_en: row.actualizado_en instanceof Date ? row.actualizado_en.toISOString() : String(row.actualizado_en),
       archivos_habilitados: estadoAlmacenamiento().habilitado,
+      compras_habilitado: (await estadoCompras()).habilitado,
     });
   } catch (error) {
     console.error('Error obteniendo configuración pública:', error);

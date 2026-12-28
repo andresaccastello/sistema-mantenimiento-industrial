@@ -42,6 +42,8 @@ export function TarjetaCompras() {
       queryClient.invalidateQueries({ queryKey: ['configuracion', 'compras'] });
       // Prende o apaga los pedidos a compras en las intervenciones
       queryClient.invalidateQueries({ queryKey: ['intervencion'] });
+      // Y el costo y el comprobante al recibir en Repuestos → Pedidos (4.6)
+      queryClient.invalidateQueries({ queryKey: ['configuracion-publica'] });
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });
     } finally {
