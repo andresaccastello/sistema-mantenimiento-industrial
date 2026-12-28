@@ -1,0 +1,751 @@
+// Las pruebas nunca mandan un mail de verdad
+process.env.EMAIL_TRANSPORTE = 'simulado';
+// Timeout de bloqueo para la prueba de concurrencia
+process.env.LOCK_TIMEOUT = '15s';
+
+import { test } from 'node:test';
+import assert from 'node:assert';
+import bcrypt from 'bcryptjs';
+import { sign } from 'hono/jwt';
+import { pool } from '../functions/db.ts';
+import { clienteSano } from './conexion.ts';
+import app from '../functions/api.ts';
+import { JWT_SECRET } from '../functions/config.ts';
+import { aWindows1252 } from '../functions/compras/csvSolicitud.ts';
+import { COLUMNAS_COSTOS, type ColumnaCostos } from '../functions/compras/leerCostos.ts';
+
+// Identificación estricta de la rama de Neon
+const dbUrl = process.env.DATABASE_URL || '';
+const testBranchId = process.env.NEON_TEST_BRANCH_ID;
+
+if (!testBranchId || !dbUrl.includes(testBranchId) || dbUrl.includes('ep-broad-fog-b5p3znyl')) {
+  console.error('===============================================================');
+  console.error(' BLOQUEO DE SEGURIDAD (COSTOS ASIGNADOS TESTS)');
+  console.error('===============================================================');
+  console.error(' Solo está permitida la ejecución contra rama aislada de Neon.');
+  console.error('===============================================================');
+  process.exit(1);
+}
+
+async function tokenDe(u: { id: number; legajo: string }) {
+  return sign(
+    { sub: String(u.id), legajo: u.legajo, sv: 1, exp: Math.floor(Date.now() / 1000) + 3600 },
+    JWT_SECRET,
+    'HS256'
+  );
+}
+
+interface Respuesta {
+  status: number;
+  cuerpo: any;
+}
+
+async function pedir(method: string, path: string, token: string | null, body?: unknown): Promise<Respuesta> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await app.request(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const texto = await r.text();
+  let cuerpo: any = texto;
+  try {
+    cuerpo = JSON.parse(texto);
+  } catch {
+    // no es JSON
+  }
+  return { status: r.status, cuerpo };
+}
+
+type Fila = Partial<Record<ColumnaCostos, string>>;
+
+interface Renglon {
+  int?: number | null;
+  req?: number;
+  codigo?: string;
+  descripcion?: string;
+  cantidad?: number;
+  unitario: number;
+}
+interface Comprobante {
+  tipo?: 'FC' | 'ND' | 'NC' | 'RI';
+  numero: number;
+  /** Días atrás; por omisión, 1. */
+  hace?: number;
+  /** El del catálogo, o uno que no está. */
+  proveedor?: { codigo: string; cuit: string; nombre: string };
+  renglones: Renglon[];
+}
+
+test('Etapa CO3 — Cada costo a su intervención, por la API (CNC-01 a CNC-18 y CNC-31 a CNC-33)', async (t) => {
+  let client = await pool.connect();
+
+  const suf = Date.now();
+  const createdPlantaIds: number[] = [];
+  const createdSectorIds: number[] = [];
+  const createdMaquinaIds: number[] = [];
+  const createdUsuarioIds: number[] = [];
+  const createdProveedorIds: number[] = [];
+  const createdRepuestoIds: number[] = [];
+  const createdIntervencionIds: number[] = [];
+
+  const inicio = (await client.query(
+    'SELECT compras_email, actualizado_en FROM configuracion_sistema WHERE id = 1'
+  )).rows[0];
+
+  try {
+    const COMPRAS = `compras_${suf}@sistema.test`;
+    const ponerCompras = (email: string | null) =>
+      client.query('UPDATE configuracion_sistema SET compras_email = $1 WHERE id = 1', [email]);
+    /** Con el circuito apagado, y prendido otra vez al terminar. */
+    async function apagado<T>(hacer: () => Promise<T>): Promise<T> {
+      await ponerCompras(null);
+      try {
+        return await hacer();
+      } finally {
+        await ponerCompras(COMPRAS);
+      }
+    }
+    await ponerCompras(COMPRAS);
+
+    const passHash = await bcrypt.hash('pass123', 10);
+    const perfil = async (nombre: string) =>
+      Number((await client.query('SELECT id FROM perfiles WHERE nombre = $1', [nombre])).rows[0].id);
+    const hoy = String((await client.query(`SELECT to_char(hoy_instalacion(), 'YYYY-MM-DD') AS d`)).rows[0].d);
+    const haceDias = (n: number) => new Date(Date.parse(`${hoy}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+
+    const plId = Number((await client.query('INSERT INTO plantas (nombre, activo) VALUES ($1, TRUE) RETURNING id', [`CNC_PL_${suf}`])).rows[0].id);
+    createdPlantaIds.push(plId);
+    async function crearSector(nombre: string) {
+      const id = Number((await client.query(
+        'INSERT INTO sectores (nombre, planta_id, activo) VALUES ($1, $2, TRUE) RETURNING id', [`${nombre} ${suf}`, plId]
+      )).rows[0].id);
+      createdSectorIds.push(id);
+      const maquina = Number((await client.query(
+        'INSERT INTO maquinas (codigo, nombre, sector_id, activo) VALUES ($1, $2, $3, TRUE) RETURNING id',
+        [`CNC${id}-${suf}`, 'Máquina de prueba', id]
+      )).rows[0].id);
+      createdMaquinaIds.push(maquina);
+      return { id, maquina };
+    }
+    const S1 = await crearSector('Sector CNC');
+
+    async function crearUsuario(clave: string, perfilNombre: string) {
+      const legajo = `CNC_${clave}_${suf}`;
+      const id = Number((await client.query(
+        `INSERT INTO usuarios (legajo, nombre, apellido, password_hash, perfil_id, activo, sesion_version)
+         VALUES ($1, $2, 'Prueba', $3, $4, TRUE, 1) RETURNING id`,
+        [legajo, clave, passHash, await perfil(perfilNombre)]
+      )).rows[0].id);
+      createdUsuarioIds.push(id);
+      await client.query('INSERT INTO usuario_sector (usuario_id, sector_id) VALUES ($1, $2)', [id, S1.id]);
+      return { id, legajo, token: await tokenDe({ id, legajo }) };
+    }
+    const A = await crearUsuario('Admin', 'ADMINISTRADOR');
+    const R = await crearUsuario('Resp', 'RESPONSABLE_MANTENIMIENTO');
+    const O = await crearUsuario('Oper', 'OPERARIO');
+    const C = await crearUsuario('Consulta', 'CONSULTA');
+
+    async function crearProveedor(nombre: string, clave: string) {
+      const codigo = `${clave}${suf}`;
+      const r = await pedir('POST', '/api/proveedores', A.token, { nombre: `${nombre} ${suf}`, codigo_externo: codigo });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      createdProveedorIds.push(Number(r.cuerpo.id));
+      return { id: Number(r.cuerpo.id), codigo, cuit: `${createdProveedorIds.length}0${String(suf).slice(-9)}`, nombre: `${nombre} ${suf}` };
+    }
+    const provA = await crearProveedor('Rodamientos Ejemplo', 'PA');
+    const provB = await crearProveedor('Bobinados Ejemplo', 'PB');
+    const provFuera = { codigo: `PX${suf}`, cuit: `90${String(suf).slice(-9)}`, nombre: `Ferretería Ejemplo ${suf}` };
+
+    async function crearRepuesto(o: { stock?: number; codigo?: string | null; costo?: number } = {}) {
+      const n = createdRepuestoIds.length + 1;
+      const codigo = o.codigo === undefined ? `ART${n}_${suf}` : o.codigo;
+      const r = await pedir('POST', '/api/repuestos', A.token, {
+        codigo: `CNC${n}_${suf}`, nombre: `Repuesto ${n} ${suf}`, unidad: 'unidad', costo_unitario: o.costo ?? 100, codigo_externo: codigo,
+        lleva_stock: o.stock !== undefined, ...(o.stock !== undefined ? { stock_inicial: o.stock } : {}),
+      });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      createdRepuestoIds.push(Number(r.cuerpo.id));
+      return { id: Number(r.cuerpo.id), codigo: codigo as string, nombre: `Repuesto ${n} ${suf}` };
+    }
+
+    async function crearIntervencion(maquinaId = S1.maquina, iniciar = true) {
+      const r = await pedir('POST', '/api/intervenciones', A.token, { maquina_id: maquinaId, descripcion: 'Falla prueba CNC', detiene_maquina: false });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      const id = Number(r.cuerpo.id);
+      createdIntervencionIds.push(id);
+      if (!iniciar) return id;
+      const ini = await pedir('POST', `/api/intervenciones/${id}/iniciar`, A.token, { estado_esperado: 'PENDIENTE' });
+      assert.strictEqual(ini.status, 200, JSON.stringify(ini.cuerpo));
+      return id;
+    }
+    const usar = (int: number, repuestoId: number, cantidad: number, extra: Record<string, unknown> = {}) =>
+      pedir('POST', `/api/intervenciones/${int}/repuestos`, A.token, { repuesto_id: repuestoId, cantidad, motivo_sin_pedido: 'COMPRA_URGENTE', ...extra });
+    async function usarOk(int: number, repuestoId: number, cantidad: number, extra: Record<string, unknown> = {}) {
+      const r = await usar(int, repuestoId, cantidad, extra);
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      return Number(r.cuerpo.id);
+    }
+    const costear = (int: number, body: unknown, token = A.token) => pedir('POST', `/api/intervenciones/${int}/costos`, token, body);
+    async function costearOk(int: number, body: unknown) {
+      const r = await costear(int, body);
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      return Number(r.cuerpo.id);
+    }
+    async function pedidoOk(int: number, body: unknown) {
+      const r = await pedir('POST', `/api/intervenciones/${int}/pedidos`, A.token, body);
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      return Number(r.cuerpo.id);
+    }
+    async function solicitarOk(int: number, pedidos: number[]) {
+      const r = await pedir('POST', `/api/intervenciones/${int}/solicitudes`, A.token, { pedido_ids: pedidos });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      return Number(r.cuerpo.id);
+    }
+
+    // Los archivos del sistema contable
+    const N = Number(String(suf).slice(-7)) * 100; // números de comprobante de esta corrida
+    let siguiente = 0;
+    const numero = () => N + ++siguiente;
+    const importe = (n: number) => n.toFixed(2).replace('.', ',');
+    const filasDe = (c: Comprobante): Fila[] => {
+      const tipo = c.tipo ?? 'FC';
+      const prov = tipo === 'RI' ? null : (c.proveedor ?? provA);
+      const signo = tipo === 'NC' ? -1 : 1;
+      return c.renglones.map((r, i) => ({
+        tipo,
+        letra: tipo === 'RI' ? '' : 'A',
+        punto_venta: tipo === 'RI' ? '0' : '3',
+        numero: String(c.numero),
+        fecha: haceDias(c.hace ?? 1).split('-').reverse().join('/'),
+        proveedor_codigo: prov?.codigo ?? '',
+        proveedor_cuit: prov?.cuit ?? '',
+        proveedor_nombre: prov?.nombre ?? '',
+        renglon: String(i + 1),
+        intervencion: r.int ? String(r.int) : '',
+        requerimiento: r.req ? String(r.req) : '',
+        articulo_codigo: r.codigo ?? '',
+        descripcion: r.descripcion ?? 'Artículo de prueba',
+        cantidad: String(signo * (r.cantidad ?? 1)),
+        costo_unitario: importe(r.unitario),
+        costo_total: importe(signo * (r.cantidad ?? 1) * r.unitario),
+      }));
+    };
+    async function subir(comprobantes: Comprobante[], simular = false): Promise<Respuesta> {
+      const filas = comprobantes.flatMap(filasDe);
+      const bytes = aWindows1252(
+        [COLUMNAS_COSTOS.join(';'), ...filas.map((f) => COLUMNAS_COSTOS.map((k) => f[k] ?? '').join(';'))].join('\r\n') + '\r\n'
+      );
+      const formulario = new FormData();
+      formulario.append('archivo', new File([new Uint8Array(bytes)], `costos-${suf}.csv`, { type: 'text/csv' }));
+      const r = await app.request(`/api/costos-recibidos/importaciones${simular ? '?simular=true' : ''}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${A.token}` },
+        body: formulario,
+      });
+      return { status: r.status, cuerpo: JSON.parse(await r.text()) };
+    }
+    /** Importa y comprueba que entró todo. */
+    async function importar(...comprobantes: Comprobante[]) {
+      const r = await subir(comprobantes);
+      assert.strictEqual(r.status, 201, JSON.stringify(r.cuerpo));
+      assert.deepStrictEqual([r.cuerpo.nuevos, r.cuerpo.con_error], [comprobantes.length, 0], JSON.stringify(r.cuerpo));
+      return r.cuerpo;
+    }
+
+    // Lecturas de la base
+    const total = async (int: number) =>
+      Number((await client.query('SELECT costo_total_estimado FROM intervenciones WHERE id = $1', [int])).rows[0].costo_total_estimado);
+    /** [estado, motivo, intervención, repuesto, tipo de gasto, manual] del renglón de un comprobante. */
+    const asignacion = async (num: number, orden = 1) => {
+      const f = (await client.query(
+        `SELECT a.* FROM renglon_asignaciones a
+         JOIN comprobante_renglones r ON r.id = a.renglon_id JOIN comprobantes_costo c ON c.id = r.comprobante_id
+         WHERE c.numero = $1 AND r.orden = $2`,
+        [num, orden]
+      )).rows[0];
+      assert.ok(f, `El comprobante ${num} tiene su asignación`);
+      const id = (v: unknown) => (v === null ? null : Number(v));
+      return [f.estado, f.motivo_pendiente, id(f.intervencion_id), id(f.repuesto_id), f.tipo_gasto, f.manual];
+    };
+    const renglonId = async (num: number, orden = 1) =>
+      Number((await client.query(
+        'SELECT r.id FROM comprobante_renglones r JOIN comprobantes_costo c ON c.id = r.comprobante_id WHERE c.numero = $1 AND r.orden = $2',
+        [num, orden]
+      )).rows[0].id);
+    const historial = async (int: number) =>
+      (await client.query(
+        `SELECT a.valor_nuevo, a.motivo, u.legajo FROM intervencion_auditoria a JOIN usuarios u ON u.id = a.realizado_por_usuario_id
+         WHERE a.intervencion_id = $1 AND a.campo_modificado = 'costo_recibido' ORDER BY a.id`,
+        [int]
+      )).rows;
+    const comprobanteA = (num: number) => `Factura A 0003-${String(num).padStart(8, '0')}`;
+    const detalleCostos = async (int: number, token = A.token) => {
+      const r = await pedir('GET', `/api/intervenciones/${int}/costos`, token);
+      assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+      return r.cuerpo;
+    };
+    const detalleRepuestos = async (int: number, token = A.token) => {
+      const r = await pedir('GET', `/api/intervenciones/${int}/repuestos`, token);
+      assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+      return r.cuerpo;
+    };
+
+    // =========================================================================
+    await t.test('CNC-01: Un uso y después la factura, y al revés: el uso sin costo, y el total es el de la factura', async () => {
+      const rep = await crearRepuesto();
+      for (const primero of ['uso', 'factura']) {
+        const int = await crearIntervencion();
+        const factura = { numero: numero(), renglones: [{ int, codigo: rep.codigo, cantidad: 4, unitario: 8500 }] };
+        if (primero === 'factura') await importar(factura);
+        const uso = await usar(int, rep.id, 4);
+        assert.strictEqual(uso.status, 201, JSON.stringify(uso.cuerpo));
+        assert.deepStrictEqual([uso.cuerpo.costo_unitario_aplicado, uso.cuerpo.importe, uso.cuerpo.costo_por_recibir], [0, 0, true], primero);
+        if (primero === 'uso') {
+          assert.strictEqual(await total(int), 0, 'Hasta que llega, nada');
+          await importar(factura);
+        }
+        assert.strictEqual(await total(int), 34000, `Primero ${primero}`);
+        assert.deepStrictEqual(await asignacion(factura.numero), ['ASIGNADO', null, int, rep.id, 'REPUESTOS', false]);
+        const d = await detalleRepuestos(int);
+        assert.deepStrictEqual(
+          d.consumos.map((x: any) => [x.costo_por_recibir, x.costo_recibido, x.importe]),
+          [[true, true, 0]]
+        );
+        assert.deepStrictEqual(d.recibidos.map((x: any) => [x.estado, x.importe, x.repuesto.id]), [['ASIGNADO', 34000, rep.id]]);
+      }
+    });
+
+    // =========================================================================
+    await t.test('CNC-02: Con el circuito, sin importes a mano: horas y ajustes sí; apagado, todo como hoy', async () => {
+      const rep = await crearRepuesto();
+      const int = await crearIntervencion();
+      const conCosto = await usar(int, rep.id, 1, { costo_unitario: 500 });
+      assert.deepStrictEqual([conCosto.status, conCosto.cuerpo.codigo], [422, 'COSTO_DEL_SISTEMA_CONTABLE'], JSON.stringify(conCosto.cuerpo));
+      for (const [caso, body] of [
+        ['servicio externo', { tipo: 'SERVICIO_EXTERNO', descripcion: 'Rebobinado', proveedor_id: provA.id, importe: 5000 }],
+        ['transporte', { tipo: 'TRANSPORTE', descripcion: 'Flete', importe: 100 }],
+        ['otro', { tipo: 'OTRO', descripcion: 'Varios', importe: 100 }],
+        ['horas de un externo con importe', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, importe: 5000 }],
+        ['horas de un externo con valor hora', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, valor_hora: 5000 }],
+      ] as const) {
+        const r = await costear(int, body);
+        assert.deepStrictEqual([r.status, r.cuerpo.codigo], [409, 'COSTO_DEL_SISTEMA_CONTABLE'], `${caso}: ${JSON.stringify(r.cuerpo)}`);
+      }
+      // Al recibir tampoco, sea un material, un servicio o algo que entra al stock
+      const conStock = await crearRepuesto({ stock: 0 });
+      for (const pedido of [
+        { repuesto_id: rep.id, cantidad: 1 },
+        { repuesto_id: conStock.id, cantidad: 1 },
+        { tipo: 'SERVICIO', descripcion: 'Rebobinado', cantidad: 1 },
+      ]) {
+        const pid = await pedidoOk(int, pedido);
+        const conPrecio = await pedir('POST', `/api/intervenciones/${int}/pedidos/${pid}/recibir`, A.token, {
+          costo_unitario: 700, ...('repuesto_id' in pedido && pedido.repuesto_id === conStock.id ? { ingresar_stock: true } : {}),
+        });
+        assert.deepStrictEqual([conPrecio.status, conPrecio.cuerpo.codigo], [422, 'COSTO_DEL_SISTEMA_CONTABLE'], JSON.stringify(conPrecio.cuerpo));
+      }
+      assert.strictEqual(await total(int), 0);
+
+      await costearOk(int, { tipo: 'MANO_OBRA', usuario_id: O.id, horas: 2.5 });
+      await costearOk(int, { tipo: 'MANO_OBRA', proveedor_id: provB.id, horas: 3 });
+      await costearOk(int, { tipo: 'AJUSTE', descripcion: 'Redondeo', importe: 250, motivo: 'Ajuste acordado' });
+      const d = await detalleCostos(int);
+      assert.deepStrictEqual([d.horas_mano_obra, d.resumen.mano_obra, d.resumen.ajuste, d.resumen.total], [5.5, 0, 250, 250]);
+      assert.strictEqual(await total(int), 250);
+
+      await apagado(async () => {
+        const otra = await crearIntervencion();
+        await usarOk(otra, rep.id, 2, { costo_unitario: 500 });
+        await costearOk(otra, { tipo: 'SERVICIO_EXTERNO', descripcion: 'Rebobinado', proveedor_id: provA.id, importe: 5000 });
+        await costearOk(otra, { tipo: 'MANO_OBRA', proveedor_id: provB.id, horas: 2, valor_hora: 100 });
+        const pid = await pedidoOk(otra, { repuesto_id: rep.id, cantidad: 1 });
+        const rec = await pedir('POST', `/api/intervenciones/${otra}/pedidos/${pid}/recibir`, A.token, { costo_unitario: 700, usar: { cantidad: 1 } });
+        assert.strictEqual(rec.status, 200, JSON.stringify(rec.cuerpo));
+        assert.strictEqual(await total(otra), 1000 + 5000 + 200 + 700);
+        assert.ok((await detalleRepuestos(otra)).consumos.every((x: any) => x.costo_por_recibir === false));
+      });
+    });
+
+    // =========================================================================
+    await t.test('CNC-03: Un servicio y un artículo que no está en Repuestos se asignan solos, con su tipo', async () => {
+      const int = await crearIntervencion();
+      const material = await pedidoOk(int, { descripcion: 'Correa a medida según muestra', cantidad: 1 });
+      const servicio = await pedidoOk(int, { tipo: 'SERVICIO', descripcion: 'Rebobinado de motor', cantidad: 1 });
+      const req = await solicitarOk(int, [material, servicio]);
+      const n = numero();
+      const r = await importar({
+        numero: n,
+        renglones: [
+          { int, req, codigo: `NADIE${suf}`, descripcion: 'Retén que no está', cantidad: 2, unitario: 1000 },
+          { int, req, descripcion: ' CORREA a  medida segun muestra', unitario: 21000 },
+          { int, req, descripcion: 'Rebobinado de motor', unitario: 185000 },
+          { int, descripcion: 'Mano de obra del taller', unitario: 500 },
+        ],
+      });
+      assert.deepStrictEqual([r.asignados, r.por_revisar, r.al_stock], [4, 0, 0]);
+      assert.deepStrictEqual(await asignacion(n, 1), ['ASIGNADO', null, int, null, 'REPUESTOS', false]);
+      assert.deepStrictEqual(await asignacion(n, 2), ['ASIGNADO', null, int, null, 'REPUESTOS', false]);
+      assert.deepStrictEqual(await asignacion(n, 3), ['ASIGNADO', null, int, null, 'SERVICIO_EXTERNO', false]);
+      assert.deepStrictEqual(await asignacion(n, 4), ['ASIGNADO', null, int, null, 'SERVICIO_EXTERNO', false]);
+      const d = await detalleCostos(int);
+      assert.deepStrictEqual([d.resumen.repuestos, d.resumen.servicio_externo, d.resumen.total], [23000, 185500, 208500]);
+    });
+
+
+    // =========================================================================
+    await t.test('CNC-05: Factura y remito del mismo artículo: el remito, por revisar, en los dos órdenes', async () => {
+      for (const primero of ['FC', 'RI'] as const) {
+        const int = await crearIntervencion();
+        const codigo = `FYR_${primero}_${suf}`;
+        const [fc, ri] = [numero(), numero()];
+        const factura: Comprobante = { numero: fc, renglones: [{ int, codigo, unitario: 6000 }] };
+        const remito: Comprobante = { tipo: 'RI', numero: ri, renglones: [{ int, codigo, unitario: 5800 }] };
+        await importar(primero === 'FC' ? factura : remito);
+        await importar(primero === 'FC' ? remito : factura);
+        assert.deepStrictEqual((await asignacion(fc)).slice(0, 3), ['ASIGNADO', null, int], primero);
+        assert.deepStrictEqual((await asignacion(ri)).slice(0, 3), ['PENDIENTE', 'FACTURA_Y_REMITO', int], primero);
+        assert.strictEqual(await total(int), 6000, primero);
+      }
+    });
+
+    // =========================================================================
+    await t.test('CNC-06: Repuesto con stock: no suma, no mueve stock y actualiza el último costo', async () => {
+      const rep = await crearRepuesto({ stock: 5, costo: 100 });
+      const int = await crearIntervencion();
+      await usarOk(int, rep.id, 2);
+      assert.strictEqual(await total(int), 200, 'El uso lleva el último costo');
+      const n = numero();
+      const r = await importar({ numero: n, hace: 2, renglones: [{ int, codigo: rep.codigo, cantidad: 3, unitario: 150 }] });
+      assert.deepStrictEqual([r.asignados, r.por_revisar, r.al_stock], [0, 0, 1]);
+      assert.deepStrictEqual(await asignacion(n), ['STOCK', null, int, rep.id, 'REPUESTOS', false]);
+      assert.strictEqual(await total(int), 200);
+      const repuesto = async () =>
+        (await client.query('SELECT cantidad_disponible::float AS stock, costo_unitario::float AS costo FROM repuestos WHERE id = $1', [rep.id])).rows[0];
+      assert.deepStrictEqual(await repuesto(), { stock: 3, costo: 150 });
+      const origen = (await client.query('SELECT origen, costo_unitario::float AS costo FROM repuesto_costos WHERE repuesto_id = $1 ORDER BY id DESC LIMIT 1', [rep.id])).rows[0];
+      assert.deepStrictEqual(origen, { origen: 'COMPROBANTE', costo: 150 });
+      // Una más vieja que llega después no lo cambia; una más nueva, sí
+      await importar({ numero: numero(), hace: 9, renglones: [{ int, codigo: rep.codigo, unitario: 90 }] });
+      assert.deepStrictEqual(await repuesto(), { stock: 3, costo: 150 });
+      await importar({ numero: numero(), hace: 1, renglones: [{ int, codigo: rep.codigo, unitario: 160 }] });
+      assert.deepStrictEqual(await repuesto(), { stock: 3, costo: 160 });
+      assert.strictEqual(await total(int), 200);
+    });
+
+    // =========================================================================
+    await t.test('CNC-07: Nota de crédito antes que su factura: espera, y se asigna sola al llegar', async () => {
+      const int = await crearIntervencion();
+      const codigo = `NC_${suf}`;
+      const [nc, fc] = [numero(), numero()];
+      const r = await importar({ tipo: 'NC', numero: nc, renglones: [{ int, codigo, unitario: 8500 }] });
+      assert.deepStrictEqual([r.asignados, r.por_revisar], [0, 1]);
+      assert.deepStrictEqual((await asignacion(nc)).slice(0, 3), ['PENDIENTE', 'ESPERA_FACTURA', int]);
+      assert.strictEqual(await total(int), 0);
+      await importar({ numero: fc, renglones: [{ int, codigo, cantidad: 4, unitario: 8500 }] });
+      assert.deepStrictEqual((await asignacion(nc)).slice(0, 3), ['ASIGNADO', null, int]);
+      assert.strictEqual(await total(int), 25500);
+    });
+
+    // =========================================================================
+    await t.test('CNC-08: Lo cargado con importe antes de activar el circuito sigue sumando, y lo que puede ser lo mismo queda por revisar', async () => {
+      const rep = await crearRepuesto();
+      const int = await crearIntervencion();
+      const uso = await apagado(async () => {
+        const id = await usarOk(int, rep.id, 1, { costo_unitario: 1000 });
+        await costearOk(int, { tipo: 'SERVICIO_EXTERNO', descripcion: 'Rebobinado', proveedor_id: provA.id, importe: 5000 });
+        return id;
+      });
+      assert.strictEqual(await total(int), 6000);
+      const [mismoRep, mismoProv, distinto] = [numero(), numero(), numero()];
+      await importar(
+        { numero: mismoRep, proveedor: provB, renglones: [{ int, codigo: rep.codigo, unitario: 1050 }] },
+        { numero: mismoProv, proveedor: provA, renglones: [{ int, descripcion: 'Rebobinado de motor', unitario: 5000 }] },
+        { numero: distinto, proveedor: provB, renglones: [{ int, descripcion: 'Otra cosa', unitario: 700 }] }
+      );
+      assert.deepStrictEqual((await asignacion(mismoRep)).slice(0, 2), ['PENDIENTE', 'POSIBLE_REPETIDO']);
+      assert.deepStrictEqual((await asignacion(mismoProv)).slice(0, 2), ['PENDIENTE', 'POSIBLE_REPETIDO']);
+      assert.deepStrictEqual((await asignacion(distinto)).slice(0, 2), ['ASIGNADO', null]);
+      assert.strictEqual(await total(int), 6700);
+      const d = await detalleCostos(int);
+      assert.deepStrictEqual(d.recibidos.map((x: any) => x.estado).sort(), ['ASIGNADO', 'PENDIENTE', 'PENDIENTE']);
+      // Al anular el uso cargado, la factura ya no puede ser lo mismo
+      const anular = await pedir('POST', `/api/intervenciones/${int}/repuestos/${uso}/anular`, A.token, { motivo: 'Vino la factura' });
+      assert.strictEqual(anular.status, 200, JSON.stringify(anular.cuerpo));
+      assert.deepStrictEqual((await asignacion(mismoRep)).slice(0, 2), ['ASIGNADO', null]);
+      assert.strictEqual(await total(int), 5000 + 700 + 1050);
+    });
+
+    // =========================================================================
+    await t.test('CNC-09: Intervención finalizada y cancelada: se asigna sin reabrir, con su historial', async () => {
+      const fin = await crearIntervencion();
+      const f = await pedir('POST', `/api/intervenciones/${fin}/finalizar`, A.token, {
+        estado_esperado: 'EN_PROCESO', trabajo_realizado: 'Arreglo terminado', ejecucion: 'INTERNA',
+      });
+      assert.strictEqual(f.status, 200, JSON.stringify(f.cuerpo));
+      const can = await crearIntervencion();
+      const c = await pedir('POST', `/api/intervenciones/${can}/cancelar`, A.token, { estado_esperado: 'EN_PROCESO', motivo: 'Era de otra máquina' });
+      assert.strictEqual(c.status, 200, JSON.stringify(c.cuerpo));
+      const sistema = String((await client.query('SELECT legajo FROM usuarios WHERE es_sistema LIMIT 1')).rows[0].legajo);
+      for (const [int, estado] of [[fin, 'FINALIZADA'], [can, 'CANCELADA']] as const) {
+        const n = numero();
+        await importar({ numero: n, renglones: [{ int, descripcion: 'Rulemán 6204', unitario: 34000 }] });
+        assert.strictEqual(await total(int), 34000, estado);
+        assert.strictEqual((await client.query('SELECT estado FROM intervenciones WHERE id = $1', [int])).rows[0].estado, estado);
+        const texto = `${comprobanteA(n)}, Rulemán 6204: $34.000`;
+        assert.deepStrictEqual(await historial(int), [{ valor_nuevo: texto, motivo: null, legajo: sistema }]);
+        // El historial de la API: el importe, solo para quien ve costos
+        for (const [quien, esperado] of [[A, texto], [O, texto.replace(': $34.000', '')]] as const) {
+          await client.query('UPDATE intervenciones SET responsable_usuario_id = $1 WHERE id = $2', [O.id, int]);
+          const d = await pedir('GET', `/api/intervenciones/${int}`, quien.token);
+          assert.strictEqual(d.status, 200, JSON.stringify(d.cuerpo));
+          assert.ok(JSON.stringify(d.cuerpo).includes(JSON.stringify(esperado)), `${quien.legajo}: ${esperado}`);
+          if (quien === O) assert.ok(!JSON.stringify(d.cuerpo).includes('$34.000'), 'Sin el importe');
+        }
+      }
+    });
+
+    // =========================================================================
+    await t.test('CNC-10: Sin número pero con requerimiento: encuentra la intervención', async () => {
+      const int = await crearIntervencion();
+      const req = await solicitarOk(int, [await pedidoOk(int, { descripcion: 'Correa', cantidad: 1 })]);
+      const inexistente = Number((await client.query('SELECT COALESCE(max(id), 0) + 1000000 AS n FROM intervenciones')).rows[0].n);
+      const [n1, n2, n3] = [numero(), numero(), numero()];
+      const r = await importar(
+        { numero: n1, renglones: [{ req, descripcion: 'Correa', unitario: 100 }] },
+        { numero: n2, renglones: [{ int: inexistente, req, descripcion: 'Correa', unitario: 200 }] },
+        { numero: n3, renglones: [{ descripcion: 'Sin nada', unitario: 400 }] }
+      );
+      assert.deepStrictEqual([r.asignados, r.por_revisar, r.sin_intervencion], [2, 1, 1], JSON.stringify(r));
+      assert.deepStrictEqual((await asignacion(n1)).slice(0, 3), ['ASIGNADO', null, int]);
+      assert.deepStrictEqual((await asignacion(n2)).slice(0, 3), ['ASIGNADO', null, int]);
+      assert.deepStrictEqual((await asignacion(n3)).slice(0, 3), ['PENDIENTE', 'SIN_INTERVENCION', null]);
+      assert.strictEqual(await total(int), 300);
+    });
+
+
+    // =========================================================================
+    await t.test('CNC-13: Importar mientras se carga un uso en la misma intervención: sin trabarse y con el total correcto', async () => {
+      const rep = await crearRepuesto({ stock: 50, costo: 10 });
+      const sinStock = await crearRepuesto();
+      const [i1, i2] = [await crearIntervencion(), await crearIntervencion()];
+      for (let vuelta = 0; vuelta < 3; vuelta++) {
+        // El archivo trae las intervenciones al revés de su número, y los dos repuestos
+        const [imp, u1, u2, h] = await Promise.all([
+          subir([
+            { numero: numero(), renglones: [{ int: i2, codigo: sinStock.codigo, unitario: 1000 }, { int: i1, codigo: sinStock.codigo, unitario: 2000 }] },
+            { numero: numero(), renglones: [{ int: i1, codigo: rep.codigo, unitario: 10 }] },
+          ]),
+          usar(i1, rep.id, 1),
+          usar(i2, sinStock.id, 1),
+          costear(i1, { tipo: 'MANO_OBRA', usuario_id: O.id, horas: 1 }),
+        ]);
+        assert.deepStrictEqual([imp.status, u1.status, u2.status, h.status], [201, 201, 201, 201], JSON.stringify([imp.cuerpo, u1.cuerpo, u2.cuerpo, h.cuerpo]));
+        assert.deepStrictEqual([await total(i1), await total(i2)], [(vuelta + 1) * 2010, (vuelta + 1) * 1000], `Vuelta ${vuelta + 1}`);
+      }
+    });
+
+
+    // =========================================================================
+    await t.test('CNC-16: Una preventiva completa: previstos pedidos, recibidos, tarea marcada y factura; el costo, una vez', async () => {
+      const rep = await crearRepuesto();
+      const tipoPreventivo = Number((await client.query(`SELECT id FROM tipos_intervencion WHERE codigo = 'PREVENTIVO'`)).rows[0].id);
+      const planId = Number((await client.query(
+        'INSERT INTO planes_mantenimiento (maquina_id, nombre, creado_por_usuario_id) VALUES ($1, $2, $3) RETURNING id',
+        [S1.maquina, `Plan CNC ${suf}`, A.id]
+      )).rows[0].id);
+      const planTarea = Number((await client.query(
+        `INSERT INTO plan_tareas (plan_id, orden, accion, frecuencia_valor, frecuencia_unidad, primera_fecha)
+         VALUES ($1, 1, 'Cambiar rodamiento', 1, 'MESES', hoy_instalacion()) RETURNING id`,
+        [planId]
+      )).rows[0].id);
+      const int = Number((await client.query(
+        `INSERT INTO intervenciones (maquina_id, tipo_intervencion_id, creado_por_usuario_id, descripcion, estado, plan_mantenimiento_id)
+         VALUES ($1, $2, $3, 'Preventivo CNC', 'PENDIENTE', $4) RETURNING id`,
+        [S1.maquina, tipoPreventivo, A.id, planId]
+      )).rows[0].id);
+      createdIntervencionIds.push(int);
+      const ini = await pedir('POST', `/api/intervenciones/${int}/iniciar`, A.token, { estado_esperado: 'PENDIENTE' });
+      assert.strictEqual(ini.status, 200, JSON.stringify(ini.cuerpo));
+      const tarea = Number((await client.query(
+        `INSERT INTO intervencion_tareas (intervencion_id, plan_tarea_id, orden, accion, fecha_programada)
+         VALUES ($1, $2, 1, 'Cambiar rodamiento', hoy_instalacion()) RETURNING id`,
+        [int, planTarea]
+      )).rows[0].id);
+      const previsto = Number((await client.query(
+        'INSERT INTO intervencion_tarea_repuestos (intervencion_tarea_id, repuesto_id, cantidad_prevista, orden) VALUES ($1, $2, 2, 1) RETURNING id',
+        [tarea, rep.id]
+      )).rows[0].id);
+
+      const pid = await pedidoOk(int, { repuesto_id: rep.id, cantidad: 2 });
+      const req = await solicitarOk(int, [pid]);
+      const rec = await pedir('POST', `/api/intervenciones/${int}/pedidos/${pid}/recibir`, A.token, {});
+      assert.strictEqual(rec.status, 200, JSON.stringify(rec.cuerpo));
+      const marca = await pedir('PATCH', `/api/intervenciones/${int}/tareas/${tarea}`, A.token, { hecha: true, repuestos: [{ id: previsto, cantidad: 2 }] });
+      assert.strictEqual(marca.status, 200, JSON.stringify(marca.cuerpo));
+      let d = await detalleRepuestos(int);
+      assert.deepStrictEqual(d.consumos.map((x: any) => [x.cantidad, x.importe, x.costo_por_recibir, x.costo_recibido]), [[2, 0, true, false]]);
+      assert.deepStrictEqual([d.costos_pendientes, await total(int)], [1, 0]);
+
+      await importar({ numero: numero(), renglones: [{ int, req, codigo: rep.codigo, cantidad: 2, unitario: 1700 }] });
+      d = await detalleRepuestos(int);
+      assert.deepStrictEqual(d.consumos.map((x: any) => x.costo_recibido), [true]);
+      assert.deepStrictEqual([d.costos_pendientes, await total(int)], [0, 3400]);
+    });
+
+    // =========================================================================
+    await t.test('CNC-17: Importar dos veces lo mismo no cambia nada ni escribe historial', async () => {
+      const int = await crearIntervencion();
+      const archivo: Comprobante[] = [
+        { numero: numero(), renglones: [{ int, codigo: `DOS_${suf}`, unitario: 100 }, { unitario: 5 }] },
+        { tipo: 'RI', numero: numero(), renglones: [{ int, codigo: `DOS_${suf}`, unitario: 100 }] },
+      ];
+      const simulado = await subir(archivo, true);
+      assert.strictEqual(simulado.status, 200, JSON.stringify(simulado.cuerpo));
+      assert.deepStrictEqual([await total(int), (await historial(int)).length], [0, 0], 'Simular no deja nada');
+      const real = await importar(...archivo);
+      for (const k of ['asignados', 'por_revisar', 'al_stock', 'total', 'advertencias']) {
+        assert.deepStrictEqual(simulado.cuerpo[k], real[k], `simular da lo mismo: ${k}`);
+      }
+      const foto = async () => ({
+        total: await total(int),
+        historial: await historial(int),
+        asignaciones: (await client.query(
+          `SELECT row_to_json(a) AS f FROM renglon_asignaciones a JOIN comprobante_renglones r ON r.id = a.renglon_id
+           JOIN comprobantes_costo c ON c.id = r.comprobante_id WHERE c.numero = ANY($1) ORDER BY a.renglon_id`,
+          [archivo.map((x) => x.numero)]
+        )).rows.map((x) => x.f),
+      });
+      const antes = await foto();
+      assert.strictEqual(antes.total, 100);
+      assert.strictEqual(antes.historial.length, 2, 'Una línea por renglón');
+      const otra = await subir(archivo);
+      assert.deepStrictEqual([otra.status, otra.cuerpo.nuevos, otra.cuerpo.repetidos, otra.cuerpo.asignados], [201, 0, 2, 0]);
+      assert.deepStrictEqual(await foto(), antes);
+    });
+
+    // =========================================================================
+    await t.test('CNC-18: costos_pendientes: antes, después de la factura, y con YA_DISPONIBLE', async () => {
+      const [r1, r2, r3] = [await crearRepuesto(), await crearRepuesto(), await crearRepuesto({ stock: 5 })];
+      const int = await crearIntervencion();
+      const pendientes = async () => [(await detalleRepuestos(int)).costos_pendientes, (await detalleCostos(int)).costos_pendientes];
+      assert.deepStrictEqual(await pendientes(), [0, 0]);
+      await usarOk(int, r1.id, 1);
+      await usarOk(int, r2.id, 1);
+      await usarOk(int, r3.id, 1);
+      assert.deepStrictEqual(await pendientes(), [2, 2], 'El que lleva stock no espera nada');
+      await usarOk(int, r2.id, 1, { motivo_sin_pedido: 'YA_DISPONIBLE' });
+      assert.deepStrictEqual(await pendientes(), [2, 2], 'Lo que ya tenían, tampoco');
+      await importar({ numero: numero(), renglones: [{ int, codigo: r1.codigo, unitario: 10 }] });
+      assert.deepStrictEqual(await pendientes(), [1, 1]);
+      // Sin permiso para ver costos, los importes no van
+      await client.query('UPDATE intervenciones SET responsable_usuario_id = $1 WHERE id = $2', [O.id, int]);
+      for (const d of [await detalleRepuestos(int, O.token), await detalleCostos(int, O.token)]) {
+        assert.strictEqual(d.costos_pendientes, 1);
+        assert.deepStrictEqual(d.recibidos.map((x: any) => [x.estado, x.importe]), [['ASIGNADO', null]]);
+      }
+    });
+
+    // =========================================================================
+    await t.test('CNC-31: Al eliminar la intervención, sus costos automáticos quedan por revisar', async () => {
+      // Solo se elimina una pendiente, sin empezar
+      const int = await crearIntervencion(S1.maquina, false);
+      const n = numero();
+      await importar({ numero: n, renglones: [{ int, unitario: 100 }] });
+      assert.deepStrictEqual((await asignacion(n)).slice(0, 3), ['ASIGNADO', null, int]);
+      const el = await pedir('POST', `/api/intervenciones/${int}/eliminar`, A.token, { motivo: 'Cargada por error' });
+      assert.strictEqual(el.status, 200, JSON.stringify(el.cuerpo));
+      assert.deepStrictEqual((await asignacion(n)).slice(0, 3), ['PENDIENTE', 'SIN_INTERVENCION', null]);
+    });
+
+    // =========================================================================
+    await t.test('CNC-32: Un ajuste que con lo nuevo daría negativo no hace fallar el archivo: eso queda por revisar', async () => {
+      const [int, otra] = [await crearIntervencion(), await crearIntervencion()];
+      const codigo = `AJ_${suf}`;
+      const [ri, fc, bien] = [numero(), numero(), numero()];
+      await importar({ tipo: 'RI', numero: ri, renglones: [{ int, codigo, unitario: 100 }] });
+      await costearOk(int, { tipo: 'AJUSTE', descripcion: 'Bonificación', importe: -90, motivo: 'Bonificación acordada' });
+      assert.strictEqual(await total(int), 10);
+      // La factura desplaza al remito, y con el ajuste daría 80 − 90
+      const r = await importar(
+        { numero: fc, renglones: [{ int, codigo, unitario: 80 }] },
+        { numero: bien, renglones: [{ int: otra, unitario: 55 }] }
+      );
+      assert.deepStrictEqual([r.asignados, r.por_revisar], [1, 1], JSON.stringify(r));
+      assert.ok(r.advertencias.some((x: string) => x.includes(`N.º ${int} quedaría negativo`)), JSON.stringify(r.advertencias));
+      assert.deepStrictEqual((await asignacion(fc)).slice(0, 3), ['PENDIENTE', 'SIN_PROCESAR', int]);
+      assert.deepStrictEqual((await asignacion(ri)).slice(0, 3), ['ASIGNADO', null, int], 'Lo que ya estaba no se toca');
+      assert.deepStrictEqual([await total(int), await total(otra)], [10, 55]);
+    });
+
+  } finally {
+    client = await clienteSano(client);
+    try {
+      await client.query('UPDATE configuracion_sistema SET compras_email = $1, actualizado_en = $2 WHERE id = 1', [
+        inicio.compras_email,
+        inicio.actualizado_en,
+      ]);
+      // Lo recibido primero: sus asignaciones apuntan a las intervenciones, los repuestos y los usuarios
+      if (createdUsuarioIds.length > 0) {
+        const imps = (await client.query('SELECT id FROM importaciones_costos WHERE creado_por_usuario_id = ANY($1)', [createdUsuarioIds])).rows.map((r) => Number(r.id));
+        const renglones = 'SELECT r.id FROM comprobante_renglones r JOIN comprobantes_costo c ON c.id = r.comprobante_id WHERE c.importacion_id = ANY($1::bigint[])';
+        await client.query(`DELETE FROM renglon_asignaciones WHERE renglon_id IN (${renglones})`, [imps]);
+        await client.query(`DELETE FROM comprobante_renglones WHERE id IN (${renglones})`, [imps]);
+        await client.query('DELETE FROM comprobantes_costo WHERE importacion_id = ANY($1::bigint[])', [imps]);
+        await client.query('DELETE FROM importaciones_costos WHERE id = ANY($1::bigint[])', [imps]);
+      }
+      const ints = [createdIntervencionIds];
+      if (createdIntervencionIds.length > 0) {
+        await client.query('DELETE FROM pedidos_repuesto WHERE intervencion_id = ANY($1)', ints);
+        await client.query('DELETE FROM solicitudes_compra WHERE intervencion_id = ANY($1)', ints);
+        await client.query(
+          'DELETE FROM intervencion_tarea_repuestos WHERE intervencion_tarea_id IN (SELECT id FROM intervencion_tareas WHERE intervencion_id = ANY($1))',
+          ints
+        );
+        await client.query('DELETE FROM intervencion_tareas WHERE intervencion_id = ANY($1)', ints);
+        await client.query('DELETE FROM intervencion_repuestos WHERE intervencion_id = ANY($1)', ints);
+      }
+      if (createdRepuestoIds.length > 0) {
+        await client.query('DELETE FROM movimientos_stock WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
+        await client.query('DELETE FROM repuesto_costos WHERE repuesto_id = ANY($1)', [createdRepuestoIds]);
+        await client.query('DELETE FROM repuestos WHERE id = ANY($1)', [createdRepuestoIds]);
+      }
+      if (createdIntervencionIds.length > 0) {
+        await client.query('DELETE FROM intervencion_costos WHERE intervencion_id = ANY($1)', ints);
+        await client.query('DELETE FROM notificacion_envios WHERE notificacion_id IN (SELECT id FROM notificaciones WHERE intervencion_id = ANY($1))', ints);
+        for (const tabla of [
+          'notificaciones', 'intervencion_auditoria', 'movimientos_stock', 'intervencion_periodos_detencion',
+          'historial_estados_intervencion', 'historial_estados_maquina',
+        ]) {
+          await client.query(`DELETE FROM ${tabla} WHERE intervencion_id = ANY($1)`, ints);
+        }
+        await client.query('DELETE FROM intervenciones WHERE id = ANY($1)', ints);
+      }
+      if (createdProveedorIds.length > 0) await client.query('DELETE FROM proveedores WHERE id = ANY($1)', [createdProveedorIds]);
+      if (createdMaquinaIds.length > 0) {
+        const maqs = [createdMaquinaIds];
+        await client.query('DELETE FROM plan_tareas WHERE plan_id IN (SELECT id FROM planes_mantenimiento WHERE maquina_id = ANY($1))', maqs);
+        await client.query('DELETE FROM planes_mantenimiento WHERE maquina_id = ANY($1)', maqs);
+        await client.query('DELETE FROM notificacion_envios WHERE notificacion_id IN (SELECT id FROM notificaciones WHERE maquina_id = ANY($1))', maqs);
+        for (const tabla of ['notificaciones', 'intervencion_periodos_detencion', 'historial_estados_maquina']) {
+          await client.query(`DELETE FROM ${tabla} WHERE maquina_id = ANY($1)`, maqs);
+        }
+        await client.query('DELETE FROM maquinas WHERE id = ANY($1)', maqs);
+      }
+      if (createdUsuarioIds.length > 0) {
+        const us = [createdUsuarioIds];
+        await client.query(
+          'DELETE FROM notificacion_envios WHERE notificacion_id IN (SELECT id FROM notificaciones WHERE usuario_id = ANY($1) OR generada_por_usuario_id = ANY($1))',
+          us
+        );
+        await client.query('DELETE FROM notificaciones WHERE usuario_id = ANY($1) OR generada_por_usuario_id = ANY($1)', us);
+        await client.query('DELETE FROM usuario_sector WHERE usuario_id = ANY($1)', us);
+        await client.query('DELETE FROM auditoria_permisos WHERE sobre_usuario_id = ANY($1) OR realizado_por_usuario_id = ANY($1)', us);
+        await client.query('DELETE FROM usuario_permiso WHERE usuario_id = ANY($1)', us);
+        await client.query('DELETE FROM usuarios WHERE id = ANY($1)', us);
+      }
+      if (createdSectorIds.length > 0) await client.query('DELETE FROM sectores WHERE id = ANY($1)', [createdSectorIds]);
+      if (createdPlantaIds.length > 0) await client.query('DELETE FROM plantas WHERE id = ANY($1)', [createdPlantaIds]);
+    } finally {
+      client.release();
+    }
+  }
+});

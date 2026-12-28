@@ -15,6 +15,8 @@ import { moverStock, cambiarCosto } from './repuestos/stock.ts';
 import { revisarStockBajo } from './repuestos/avisoStock.ts';
 import { parseEnteroTexto } from './validations.ts';
 import { textoOpcional } from './preventivos/validaciones.ts';
+import { bloquearAfectados, reevaluarAfectados, type RenglonesAfectados } from './compras/asignacion.ts';
+import { normalizarCodigo } from './compras/asignarCostos.ts';
 
 const repuestosApp = new Hono();
 
@@ -335,6 +337,9 @@ repuestosApp.post('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
 
     await client.query('BEGIN');
 
+    // CO3, 3 (D-048): los costos recibidos con ese código pasan a ser de este repuesto
+    const afectados = await bloquearAfectados(client, [codigoExterno], null);
+
     if (proveedorId !== null) {
       const provRes = await client.query('SELECT id, activo FROM proveedores WHERE id = $1 FOR SHARE', [proveedorId]);
       if (provRes.rows.length === 0 || !provRes.rows[0].activo) {
@@ -389,6 +394,7 @@ repuestosApp.post('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
 
     // Un alta con el stock inicial en el mínimo o por debajo también avisa (pedido junto con MQ1)
     await revisarStockBajo(client, repuestoId);
+    await reevaluarAfectados(client, afectados);
 
     await client.query('COMMIT');
 
@@ -438,6 +444,15 @@ repuestosApp.put('/:id', requirePermission('REPUESTOS_GESTIONAR'), async (c) => 
     }
 
     await client.query('BEGIN');
+
+    // CO3, 3 (D-048): si pueden cambiar el código del sistema contable o "lleva stock", los costos
+    // recibidos se vuelven a evaluar. Sus intervenciones se bloquean antes que el repuesto (5.3)
+    let afectados: RenglonesAfectados | null = null;
+    if (body.codigo_externo !== undefined || body.lleva_stock !== undefined) {
+      const previo = await client.query('SELECT codigo_externo FROM repuestos WHERE id = $1', [id]);
+      const nuevoCodigo = body.codigo_externo === undefined ? null : validarCodigoExterno(body.codigo_externo);
+      afectados = await bloquearAfectados(client, [previo.rows[0]?.codigo_externo ?? null, nuevoCodigo], id);
+    }
 
     const exRes = await client.query('SELECT * FROM repuestos WHERE id = $1 FOR UPDATE', [id]);
     if (exRes.rows.length === 0) {
@@ -617,6 +632,13 @@ repuestosApp.put('/:id', requirePermission('REPUESTOS_GESTIONAR'), async (c) => 
         origen: 'EDICION',
         usuarioId: userId,
       });
+    }
+
+    if (
+      afectados &&
+      (normalizarCodigo(codigoExterno) !== normalizarCodigo(actual.codigo_externo) || llevaStock !== Boolean(actual.lleva_stock))
+    ) {
+      await reevaluarAfectados(client, afectados);
     }
 
     await client.query('COMMIT');

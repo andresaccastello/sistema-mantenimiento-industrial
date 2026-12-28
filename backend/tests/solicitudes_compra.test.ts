@@ -546,7 +546,10 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
         const r = await recibir(body);
         assert.deepStrictEqual([r.status, r.cuerpo.codigo], [422, 'DATOS_INVALIDOS'], `${caso}: ${JSON.stringify(r.cuerpo)}`);
       }
-      const ok = await recibir({ ingresar_stock: false, comprobante: 'B-0001-00000044', costo_unitario: 15000 });
+      // CO3 (D-048): con el circuito activado, el costo llega del sistema contable
+      const conCosto = await recibir({ ingresar_stock: false, comprobante: 'B-0001-00000044', costo_unitario: 15000 });
+      assert.deepStrictEqual([conCosto.status, conCosto.cuerpo.codigo], [422, 'COSTO_DEL_SISTEMA_CONTABLE']);
+      const ok = await recibir({ ingresar_stock: false, comprobante: 'B-0001-00000044' });
       assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
       assert.strictEqual(ok.cuerpo.estado, 'RECIBIDO');
       assert.strictEqual(ok.cuerpo.tipo, 'SERVICIO');

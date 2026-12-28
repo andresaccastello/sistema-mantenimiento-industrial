@@ -82,6 +82,8 @@
     "test:csv-solicitud": "tsx --test backend/tests/csv_solicitud.test.ts",
     "test:migration-035": "tsx --env-file=.env --test backend/tests/migration_035.test.ts",
     "test:migration-036": "tsx --env-file=.env --test backend/tests/migration_036.test.ts",
+    "test:asignar-costos": "tsx --test backend/tests/asignar_costos.test.ts",
+    "test:costos-asignados": "tsx --env-file=.env --test backend/tests/costos_asignados.test.ts",
     "test:leer-costos": "tsx --test backend/tests/leer_costos.test.ts",
     "test:importar-costos": "tsx --env-file=.env --test backend/tests/importar_costos.test.ts",
     "test:preferencias": "tsx --env-file=.env --test backend/tests/preferencias.test.ts",

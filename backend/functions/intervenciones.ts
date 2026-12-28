@@ -27,6 +27,8 @@ import { obtenerParticipantes } from './intervenciones/participantes.ts';
 import { exportarIntervenciones } from './intervenciones/exportar.ts';
 import { validarFechaFalla } from './intervenciones/fechas.ts';
 import { armarFiltrosListado } from './intervenciones/filtrosListado.ts';
+import { CAMPO_COSTO_RECIBIDO } from './compras/asignacion.ts';
+import { sinImporte } from './compras/asignarCostos.ts';
 
 const intervencionesApp = new Hono();
 
@@ -521,6 +523,12 @@ intervencionesApp.get('/:id', requirePermission('INTERVENCIONES_VER'), async (c)
        ORDER BY a.creado_en ASC, a.id ASC`,
       [id]
     );
+    // CO3 (D-048): lo recibido del sistema contable lleva su importe, solo para quien ve costos
+    if (!('COSTOS_VER' in usuario.permisos)) {
+      for (const a of resAuditoria.rows) {
+        if (a.campo_modificado === CAMPO_COSTO_RECIBIDO && a.valor_nuevo) a.valor_nuevo = sinImporte(a.valor_nuevo);
+      }
+    }
 
     // Cálculo de acciones disponibles (API-01)
     const tieneDetencionAbierta = resPeriodos.rows.some((p: any) => p.hasta === null);

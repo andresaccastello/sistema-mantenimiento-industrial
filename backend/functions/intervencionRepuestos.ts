@@ -21,7 +21,8 @@ import {
   registrarConsumo,
   anularConsumo,
 } from './repuestos/consumos.ts';
-import { estadoCompras, solicitudDePedido } from './compras/comun.ts';
+import { costoDelSistemaContable, estadoCompras, solicitudDePedido } from './compras/comun.ts';
+import { costosPendientes, recibidosDeIntervencion, SQL_USO_CON_COSTO_RECIBIDO } from './compras/recibidos.ts';
 
 const intervencionRepuestosApp = new Hono();
 
@@ -137,6 +138,7 @@ const SQL_CONSUMO_COMPLETO = `
   SELECT
     ir.*,
     ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2) AS importe,
+    ${SQL_USO_CON_COSTO_RECIBIDO} AS costo_recibido,
     r.codigo AS repuesto_codigo,
     r.nombre AS repuesto_nombre,
     r.unidad AS repuesto_unidad,
@@ -192,6 +194,9 @@ function armarConsumoRespuesta(row: any, tienePermisoCostos: boolean) {
     anulado_en: row.anulado_en || null,
     motivo_anulacion: row.motivo_anulacion || null,
     motivo_sin_pedido: row.motivo_sin_pedido || null,
+    // CO3, 5.5 (D-048): su costo llega del sistema contable, y si ya llegó
+    costo_por_recibir: Boolean(row.costo_por_recibir),
+    costo_recibido: Boolean(row.costo_por_recibir && row.costo_recibido),
   };
 }
 
@@ -315,6 +320,8 @@ intervencionRepuestosApp.get('/:id/repuestos', requirePermission('INTERVENCIONES
       {
         consumos,
         total_repuestos: totalRepuestos,
+        recibidos: await recibidosDeIntervencion(pool, id, tienePermisoCostos),
+        costos_pendientes: await costosPendientes(pool, id),
         ve_costos: tienePermisoCostos,
         puede_registrar,
         puede_anular,
@@ -1021,6 +1028,10 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
 
     let costoUnitario: number | null = null;
     if (body.costo_unitario !== undefined && body.costo_unitario !== null) {
+      // CO3 (D-048): con el circuito activado, lo que se pagó lo dice la factura, entre o no al stock
+      if ((await estadoCompras(client)).habilitado) {
+        throw costoDelSistemaContable(422, 'El costo llega del sistema contable: recibí el pedido sin costo', 'costo_unitario');
+      }
       if (!puedeCargarCostos(c)) {
         throw new ErrorNegocio(403, 'PERMISO_INSUFICIENTE', 'No tiene permiso para registrar costos');
       }

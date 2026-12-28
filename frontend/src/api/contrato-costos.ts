@@ -134,6 +134,9 @@ export const costosIntervencionEjemplo: IntervencionCostosRespuesta = {
     total: 11650,
   },
   horas_mano_obra: 2.5,
+  // CO3 (D-048): sin el circuito de compras no llega nada
+  recibidos: [],
+  costos_pendientes: 0,
   ve_costos: true,
   puede_registrar: true,
   puede_anular: true,

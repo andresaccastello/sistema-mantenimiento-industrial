@@ -129,7 +129,7 @@ export async function moverStock(client: PoolClient, params: MoverStockParams) {
 export interface CambiarCostoParams {
   repuestoId: number;
   costo: number;
-  origen: 'ALTA' | 'EDICION' | 'INGRESO' | 'CONSUMO' | 'MIGRACION';
+  origen: 'ALTA' | 'EDICION' | 'INGRESO' | 'CONSUMO' | 'MIGRACION' | 'COMPROBANTE';
   usuarioId: number;
 }
 

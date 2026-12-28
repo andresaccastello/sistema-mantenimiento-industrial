@@ -109,10 +109,18 @@ CREATE INDEX IF NOT EXISTS idx_intervencion_costos_proveedor
 
 -- 5. Costos cargados antes (RN-44): si hay intervenciones sin renglones con
 -- importes que no salen de los repuestos, la migración falla y no corrige nada.
+-- Desde la 036 (D-048), un importe también puede salir de un renglón recibido del sistema
+-- contable: esas intervenciones se saltean, para que la 017 se pueda seguir reaplicando.
 DO $$
 DECLARE
     v_ids TEXT;
+    v_con_recibidos BIGINT[] := '{}';
 BEGIN
+    IF to_regclass('renglon_asignaciones') IS NOT NULL THEN
+        EXECUTE 'SELECT COALESCE(array_agg(DISTINCT intervencion_id), ''{}'') FROM renglon_asignaciones WHERE estado = ''ASIGNADO'''
+        INTO v_con_recibidos;
+    END IF;
+
     SELECT string_agg(t.id::TEXT, ', ' ORDER BY t.id)
     INTO v_ids
     FROM (
@@ -121,6 +129,7 @@ BEGIN
         WHERE NOT EXISTS (
                 SELECT 1 FROM intervencion_costos c WHERE c.intervencion_id = i.id
               )
+          AND i.id <> ALL (v_con_recibidos)
           AND (
                 i.costo_mano_obra <> 0
                 OR i.costo_total_estimado <> i.costo_repuestos + i.costo_mano_obra

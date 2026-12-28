@@ -4,6 +4,7 @@ import { validarMotivo } from '../validations.ts';
 import { UsuarioVisibilidad } from '../intervenciones/visibilidad.ts';
 import { registrarAuditoria } from '../intervenciones/auditoria.ts';
 import { recalcularCostosIntervencion } from '../intervenciones/costos.ts';
+import { costoDelSistemaContable, estadoCompras } from '../compras/comun.ts';
 import { validarCosto, formatearCantidad } from './validaciones.ts';
 import { moverStock, cambiarCosto } from './stock.ts';
 
@@ -86,7 +87,11 @@ export interface RegistrarConsumoParams {
   motivoSinPedido?: string | null;
 }
 
-/** Registra el consumo: mueve el stock, recalcula los costos y audita. Devuelve el id del consumo. */
+/**
+ * Registra el consumo: mueve el stock, recalcula los costos y audita. Devuelve el id del consumo.
+ * CO3, 1.2 (D-048): con el circuito activado, un uso de un repuesto sin stock va sin costo, porque
+ * llega del sistema contable. Uno con stock sigue llevando el último costo conocido (1.3).
+ */
 export async function registrarConsumo(client: pg.PoolClient, p: RegistrarConsumoParams): Promise<number> {
   const repRes = await client.query(
     'SELECT id, nombre, codigo, unidad, activo, lleva_stock, cantidad_disponible, costo_unitario FROM repuestos WHERE id = $1 FOR UPDATE',
@@ -103,8 +108,19 @@ export async function registrarConsumo(client: pg.PoolClient, p: RegistrarConsum
   const conCosto = p.costoUnitario !== undefined && p.costoUnitario !== null;
   let costoAplicado = Number(repuesto.costo_unitario);
   let movimientoId: number | null = null;
+  let costoPorRecibir = false;
 
-  if (repuesto.lleva_stock) {
+  if (!repuesto.lleva_stock && (await estadoCompras(client)).habilitado) {
+    if (conCosto) {
+      throw costoDelSistemaContable(
+        422,
+        'El costo de este repuesto llega del sistema contable: cargá el uso sin costo',
+        'costo_unitario'
+      );
+    }
+    costoAplicado = 0;
+    costoPorRecibir = true;
+  } else if (repuesto.lleva_stock) {
     if (conCosto) {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'No se puede definir costo unitario en repuestos con control de stock');
     }
@@ -135,10 +151,10 @@ export async function registrarConsumo(client: pg.PoolClient, p: RegistrarConsum
   const insConsumo = await client.query(
     `INSERT INTO intervencion_repuestos (
        intervencion_id, repuesto_id, cantidad, costo_unitario_aplicado, observacion,
-       movimiento_id, registrado_por_usuario_id, creado_en, motivo_sin_pedido
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
+       movimiento_id, registrado_por_usuario_id, creado_en, motivo_sin_pedido, costo_por_recibir
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)
      RETURNING id`,
-    [p.intervencionId, p.repuestoId, p.cantidad, costoAplicado, p.observacion, movimientoId, p.usuarioId, p.motivoSinPedido ?? null]
+    [p.intervencionId, p.repuestoId, p.cantidad, costoAplicado, p.observacion, movimientoId, p.usuarioId, p.motivoSinPedido ?? null, costoPorRecibir]
   );
   const consumoId = Number(insConsumo.rows[0].id);
 

@@ -916,6 +916,9 @@ export interface ConsumoIntervencionItem {
   motivo_anulacion: string | null;
   /** CO1, 8.3: por qué se cargó sin requerimiento, o null. */
   motivo_sin_pedido: MotivoSinPedido | null;
+  /** CO3 (D-048): su costo llega del sistema contable; costo_recibido, si ya llegó. */
+  costo_por_recibir: boolean;
+  costo_recibido: boolean;
 }
 
 /** CO1, 8.3: por qué un uso se cargó a mano, sin requerimiento. */
@@ -924,6 +927,9 @@ export type MotivoSinPedido = 'YA_DISPONIBLE' | 'COMPRA_URGENTE' | 'OTRO';
 export interface IntervencionRepuestosRespuesta {
   consumos: ConsumoIntervencionItem[];
   total_repuestos: number | null;
+  recibidos: CostoRecibidoItem[];
+  /** Los usos que esperan su costo del sistema contable. */
+  costos_pendientes: number;
   ve_costos: boolean;
   puede_registrar: boolean;
   puede_anular: boolean;
@@ -1204,6 +1210,10 @@ export interface IntervencionCostosRespuesta {
   /** `null` sin `COSTOS_VER`. */
   resumen: ResumenCostos | null;
   horas_mano_obra: number;
+  /** CO3 (D-048): lo que llegó del sistema contable para esta intervención. */
+  recibidos: CostoRecibidoItem[];
+  /** Los usos que esperan su costo del sistema contable. */
+  costos_pendientes: number;
   ve_costos: boolean;
   puede_registrar: boolean;
   puede_anular: boolean;
@@ -2065,4 +2075,44 @@ export interface ComprobanteCostoItem {
 export interface ComprobantesCostoRespuesta {
   total: number;
   comprobantes: ComprobanteCostoItem[];
+}
+
+// ── Cada costo recibido, a su intervención (CO3, D-048) ─────────────────────────────
+
+export type EstadoAsignacionCosto = 'ASIGNADO' | 'PENDIENTE' | 'STOCK' | 'DESCARTADO';
+/** Por qué un renglón está por revisar. */
+export type MotivoPendienteCosto =
+  | 'SIN_PROCESAR'
+  | 'SIN_INTERVENCION'
+  | 'FACTURA_Y_REMITO'
+  | 'POSIBLE_REPETIDO'
+  | 'ESPERA_FACTURA';
+export type TipoGastoRecibido = 'REPUESTOS' | 'SERVICIO_EXTERNO' | 'TRANSPORTE' | 'OTRO';
+
+/** Un renglón recibido, asignado a la intervención o por revisar para ella. Solo lo ASIGNADO suma. */
+export interface CostoRecibidoItem {
+  renglon_id: number;
+  comprobante: {
+    id: number;
+    tipo: TipoComprobanteCosto;
+    letra: string | null;
+    punto_venta: number;
+    numero: number;
+    /** YYYY-MM-DD */
+    fecha: string;
+    proveedor: { id: number; nombre: string } | null;
+    /** Como vino en el archivo. */
+    proveedor_nombre: string | null;
+  };
+  descripcion: string;
+  articulo_codigo: string | null;
+  repuesto: { id: number; codigo: string | null; nombre: string } | null;
+  cantidad: number;
+  tipo_gasto: TipoGastoRecibido;
+  estado: EstadoAsignacionCosto;
+  motivo_pendiente: MotivoPendienteCosto | null;
+  /** Lo decidió una persona. */
+  manual: boolean;
+  /** `null` sin `COSTOS_VER`. */
+  importe: number | null;
 }

@@ -12,6 +12,7 @@ import { AccionTransicion, buscarTransicion, transicionesDeAccion, TransicionDef
 import { ahoraNoAntesDe, validarFechaISO, validarFechaFalla } from './fechas.ts';
 import { validarDecisionRecuperacion, aplicarDecisionRecuperacion } from './recuperacion.ts';
 import { verificarRegistrarDetencion } from './detenciones.ts';
+import { soltarDeEliminada } from '../compras/asignacion.ts';
 export { verificarRegistrarDetencion };
 
 /**
@@ -1754,6 +1755,9 @@ export async function eliminarIntervencionServicio(
     [usuario.id, motivo, intervencionId]
   );
   const eliminadoEn = resUpdate.rows[0]?.eliminado_en;
+
+  // D-048: los costos recibidos que tenía quedan por revisar
+  await soltarDeEliminada(client, intervencionId);
 
   // Auditoría ELIMINACION_LOGICA
   await registrarAuditoria(client, {

@@ -7,6 +7,8 @@ import { bloquearIntervencion } from './intervenciones/bloqueos.ts';
 import { UsuarioVisibilidad, puedeVerIntervencion } from './intervenciones/visibilidad.ts';
 import { registrarAuditoria } from './intervenciones/auditoria.ts';
 import { recalcularCostosIntervencion } from './intervenciones/costos.ts';
+import { costoDelSistemaContable, estadoCompras } from './compras/comun.ts';
+import { costosPendientes, recibidosDeIntervencion } from './compras/recibidos.ts';
 import { parseIdRuta, validarIdCuerpo, formatearCantidad } from './repuestos/validaciones.ts';
 import { validarMotivo, controlarTopeMotivo } from './validations.ts';
 
@@ -267,6 +269,9 @@ intervencionCostosApp.get('/:id/costos', requirePermission('INTERVENCIONES_VER')
         renglones,
         resumen,
         horas_mano_obra: Number(s.horas_mano_obra),
+        // CO3, 5.5 (D-048): lo que llegó del sistema contable, y los usos que esperan su costo
+        recibidos: await recibidosDeIntervencion(pool, id, veCostos),
+        costos_pendientes: await costosPendientes(pool, id),
         ve_costos: veCostos,
         puede_registrar,
         puede_anular,
@@ -293,13 +298,17 @@ interface RenglonValidado {
   motivo: string | null;
 }
 
-function validarRenglon(body: any, finalizada: boolean): RenglonValidado {
+/** circuito: con el circuito activado, solo horas sin importe y ajustes (CO3, 1.4; D-048). */
+function validarRenglon(body: any, finalizada: boolean, circuito: boolean): RenglonValidado {
   // tipo
   if (typeof body.tipo !== 'string' || !(TIPOS_COSTO as readonly string[]).includes(body.tipo)) {
     throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El tipo de costo no es válido');
   }
   const tipo = body.tipo as TipoCosto;
   const esManoObra = tipo === 'MANO_OBRA';
+  if (circuito && !esManoObra && tipo !== 'AJUSTE') {
+    throw costoDelSistemaContable(409, `${etiquetaTipo(tipo)}: el costo llega del sistema contable, no se carga a mano`);
+  }
 
   // motivo: en AJUSTE y con la intervención FINALIZADA, al menos 5 caracteres
   if (presente(body.motivo) && typeof body.motivo !== 'string') {
@@ -369,6 +378,23 @@ function validarRenglon(body: any, finalizada: boolean): RenglonValidado {
   if (esManoObra && usuarioId !== null) {
     if (presente(body.valor_hora) || (presente(body.importe) && body.importe !== 0)) {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', MENSAJE_INTERNA_SOLO_HORAS);
+    }
+    return {
+      tipo,
+      descripcion,
+      usuarioId,
+      proveedorId,
+      horas,
+      valorHora: null,
+      importe: 0,
+      motivo: motivoTrim === '' ? null : motivoTrim,
+    };
+  }
+
+  // CO3, 1.4: las horas de un externo, sin importe: su factura llega del sistema contable
+  if (circuito && esManoObra) {
+    if (presente(body.valor_hora) || (presente(body.importe) && body.importe !== 0)) {
+      throw costoDelSistemaContable(409, 'Cargá solo las horas: el costo de la mano de obra externa llega del sistema contable');
     }
     return {
       tipo,
@@ -461,7 +487,7 @@ async function abrirCargaCostos(
  * proveedor (FOR SHARE). Lanza el primer error que encuentra.
  */
 async function prepararRenglon(client: pg.PoolClient, body: any, finalizada: boolean): Promise<RenglonValidado> {
-  const r = validarRenglon(body, finalizada);
+  const r = validarRenglon(body, finalizada, (await estadoCompras(client)).habilitado);
 
   // El importe calculado tiene el mismo máximo que el cargado a mano,
   // comparado en SQL con el mismo ROUND del INSERT

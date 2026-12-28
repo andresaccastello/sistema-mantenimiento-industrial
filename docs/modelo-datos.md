@@ -84,12 +84,13 @@ Catálogo unificado de proveedores para compra de repuestos y servicios externos
 Catálogo y disponibilidad de repuestos, con control de stock opcional y proveedor habitual. `codigo_externo` (`VARCHAR(40)`, nulo, migración 034) es el código del artículo en el sistema contable: único sin distinguir mayúsculas ni espacios de los costados, como el de `proveedores`.
 
 ### repuesto_costos
-Historial de costos unitarios de cada repuesto según alta, edición, ingreso o consumo.
+Historial de costos unitarios de cada repuesto según alta, edición, ingreso, consumo o comprobante del sistema contable (`COMPROBANTE`, migración 036).
 
 ### intervencion_repuestos
 Detalle de repuestos consumidos en una intervención, con soporte para anulación y devolución.
 
 - `motivo_sin_pedido` (`VARCHAR(14)` nula, migración 034, D-046): por qué se cargó a mano, sin requerimiento: `YA_DISPONIBLE`, `COMPRA_URGENTE` u `OTRO` (con `CHECK`). Nulo en los usos que vienen de recibir un pedido o de marcar una tarea.
+- `costo_por_recibir` (booleano, `false` por omisión, migración 036, D-048): el costo del uso llega del sistema contable, en un renglón asignado a la intervención. Con la marca, `costo_unitario_aplicado` es 0 (con `CHECK`).
 
 ### intervencion_costos
 Renglones de costo de una intervención que no son repuestos: mano de obra, servicio externo, transporte, otro y ajuste (D-019). No se editan: se anulan con motivo.
@@ -140,6 +141,25 @@ Los renglones de un comprobante recibido (D-047).
 - `intervencion_numero` (nulo): el número como vino; `intervencion_id` (FK nula, con índice): solo si existe y no está eliminada.
 - `requerimiento` (nulo), `repuesto_id` (FK nula: el repuesto con ese `codigo_externo`, si hay), `articulo_codigo` (como vino) y `descripcion`.
 - `cantidad` (`numeric(14,3)`, distinta de 0), `costo_unitario` y `costo_total` (`numeric(14,2)`), en pesos y sin IVA.
+
+### renglon_asignaciones
+A dónde fue cada renglón recibido (D-048, migración 036). Una fila por renglón; se borra con él.
+
+- `renglon_id` (clave primaria, FK a `comprobante_renglones`).
+- `estado`: `ASIGNADO`, `PENDIENTE`, `STOCK` o `DESCARTADO`. Solo suma lo `ASIGNADO`.
+- `motivo_pendiente`: solo en lo `PENDIENTE`: `SIN_PROCESAR`, `SIN_INTERVENCION`, `FACTURA_Y_REMITO`, `POSIBLE_REPETIDO` o `ESPERA_FACTURA`.
+- `intervencion_id` (FK nula, con índice; no nula en lo `ASIGNADO`) y `repuesto_id` (FK nula; no nula en lo `STOCK`).
+- `tipo_gasto`: `REPUESTOS`, `SERVICIO_EXTERNO`, `TRANSPORTE` u `OTRO`.
+- `manual` y `usuario_id` (FK nula): si lo decidió una persona, y quién. `motivo` (hasta 500): el del descarte, que es siempre de una persona.
+- `actualizado_en`. Un índice parcial sirve a lo que está por revisar.
+
+### v_gastos_intervencion (vista)
+Cada cosa que suma en el costo de una intervención (D-048, migración 036), y el único lugar donde se suma. Una fila por cada uso y cada renglón de costo no anulados, y por cada renglón recibido `ASIGNADO`.
+
+- `intervencion_id`; `origen` (`USO`, `COSTO` o `RECIBIDO`) y `origen_id`.
+- `tipo`: `REPUESTOS`, `MANO_OBRA`, `SERVICIO_EXTERNO`, `TRANSPORTE`, `OTRO` o `AJUSTE`.
+- `importe` y `fecha`: la del registro; en lo recibido, la del comprobante.
+- `repuesto_id`, `proveedor_id`, `usuario_id`, `horas` y `cantidad`, cuando corresponden.
 
 ### movimientos_stock
 Trazabilidad de ingresos, egresos, ajustes y devoluciones de stock, historizando el delta y el stock resultante.
@@ -225,7 +245,8 @@ MAQUINAS ──< DOCUMENTOS
 IMPORTACIONES_COSTOS ──< COMPROBANTES_COSTO >── PROVEEDORES
                                 │
                                 └──< COMPROBANTE_RENGLONES >── INTERVENCIONES
-                                                └──────────── REPUESTOS
+                                                ├──────────── REPUESTOS
+                                                └── RENGLON_ASIGNACIONES >── INTERVENCIONES, REPUESTOS
 ```
 
 ## Decisiones que quedan abiertas

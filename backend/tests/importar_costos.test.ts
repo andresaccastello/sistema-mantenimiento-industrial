@@ -265,7 +265,7 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
         { ...r.cuerpo, id: 0 },
         {
           id: 0, simulada: false, estado: 'IMPORTADA', nuevos: 4, repetidos: 0, distintos: 0, con_error: 0,
-          renglones: 5, sin_intervencion: 0, total: 237500, errores: [], advertencias: [],
+          renglones: 5, sin_intervencion: 0, asignados: 2, por_revisar: 0, al_stock: 3, total: 237500, errores: [], advertencias: [],
         }
       );
 
@@ -347,7 +347,7 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
         { ...r.cuerpo, id: 0 },
         {
           id: 0, simulada: false, estado: 'IMPORTADA', nuevos: 0, repetidos: 4, distintos: 0, con_error: 0,
-          renglones: 0, sin_intervencion: 0, total: 0, errores: [], advertencias: [],
+          renglones: 0, sin_intervencion: 0, asignados: 0, por_revisar: 0, al_stock: 0, total: 0, errores: [], advertencias: [],
         }
       );
       assert.deepStrictEqual(await comprobantesDe([CUIT1, CUIT2], numerosEjemplo), antes.comprobantes, 'Sin filas nuevas');
@@ -405,7 +405,7 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
           { ...r.cuerpo, id: 0 },
           {
             id: 0, simulada: false, estado: 'RECHAZADA', nuevos: 0, repetidos: 0, distintos: 0, con_error: 0,
-            renglones: 0, sin_intervencion: 0, total: 0, errores: [error], advertencias: [],
+            renglones: 0, sin_intervencion: 0, asignados: 0, por_revisar: 0, al_stock: 0, total: 0, errores: [error], advertencias: [],
           },
           caso
         );
@@ -492,7 +492,15 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
         'Sin distinguir mayúsculas ni espacios; el texto se conserva'
       );
       const despues = await foto();
-      assert.deepStrictEqual([despues.cuentas, despues.repuestos, despues.proveedores], [antes.cuentas, antes.repuestos, antes.proveedores]);
+      // CO3, 2.5: esta factura es la más nueva del repuesto que sí se reconoce: cambia su último costo, y nada más
+      assert.deepStrictEqual(despues.cuentas, { ...antes.cuentas, repuesto_costos: antes.cuentas.repuesto_costos + 1 });
+      assert.deepStrictEqual(
+        despues.repuestos,
+        antes.repuestos.map((x: any, i: number) =>
+          x.id === artA.id ? { ...x, costo_unitario: 10, actualizado_en: despues.repuestos[i].actualizado_en } : x
+        )
+      );
+      assert.deepStrictEqual(despues.proveedores, antes.proveedores);
     });
 
     // =========================================================================
@@ -567,14 +575,39 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
     });
 
     // =========================================================================
-    await t.test('IC-12: Los costos de la intervención, el stock y los reportes no cambian', async () => {
+    await t.test('IC-12: Lo recibido suma en su intervención (CO3, D-048); el stock, los usos y los costos a mano no cambian', async () => {
       const ahora = await foto();
-      assert.deepStrictEqual(ahora.intervenciones, fotoInicial.intervenciones, 'Las intervenciones, igual');
-      assert.deepStrictEqual(ahora.repuestos, fotoInicial.repuestos, 'Los repuestos y su stock, igual');
+      // CO3: cambian los costos de la intervención y el último costo del repuesto. Nada más
+      const sin = (filas: any[], campos: string[]) =>
+        filas.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => !campos.includes(k))));
+      const COSTOS = ['costo_repuestos', 'costo_total_estimado', 'actualizado_en'];
+      assert.deepStrictEqual(sin(ahora.intervenciones, COSTOS), sin(fotoInicial.intervenciones, COSTOS), 'Las intervenciones, igual');
+      const ULTIMO = ['costo_unitario', 'actualizado_en'];
+      assert.deepStrictEqual(sin(ahora.repuestos, ULTIMO), sin(fotoInicial.repuestos, ULTIMO), 'Los repuestos y su stock, igual');
       assert.deepStrictEqual(ahora.proveedores, fotoInicial.proveedores);
-      assert.deepStrictEqual(ahora.cuentas, fotoInicial.cuentas, 'Sin movimientos, usos ni costos');
-      assert.deepStrictEqual(ahora.reporteCostos, fotoInicial.reporteCostos, 'El reporte de costos, igual');
-      assert.deepStrictEqual(ahora.reporteRepuestos, fotoInicial.reporteRepuestos, 'El reporte de repuestos, igual');
+      assert.deepStrictEqual(
+        sin([ahora.cuentas], ['repuesto_costos']),
+        sin([fotoInicial.cuentas], ['repuesto_costos']),
+        'Sin movimientos, usos ni costos a mano'
+      );
+
+      const asignado = (await client.query(
+        `SELECT COALESCE(SUM(r.costo_total), 0) AS total, count(*)::int AS cuantos
+         FROM renglon_asignaciones a JOIN comprobante_renglones r ON r.id = a.renglon_id
+         WHERE a.estado = 'ASIGNADO' AND a.intervencion_id = $1`,
+        [intVig]
+      )).rows[0];
+      assert.ok(asignado.cuantos > 0);
+      const deLa = (id: number) => ahora.intervenciones.find((i) => Number(i.id) === id);
+      assert.strictEqual(Number(deLa(intVig).costo_total_estimado), Number(asignado.total), 'El total es lo asignado');
+      assert.strictEqual(Number(deLa(intEl).costo_total_estimado), 0, 'La eliminada no suma');
+      const enElPeriodo = Number((await client.query(
+        `SELECT COALESCE(SUM(importe), 0) AS total FROM v_gastos_intervencion
+         WHERE intervencion_id = $1 AND fecha >= $2 AND fecha < $3`,
+        [intVig, desdeReporte, hastaReporte]
+      )).rows[0].total);
+      assert.strictEqual(ahora.reporteCostos.total, enElPeriodo, 'El reporte de costos, con lo recibido en el período');
+      assert.strictEqual(ahora.reporteRepuestos.consumos, fotoInicial.reporteRepuestos.consumos, 'Sin usos nuevos');
     });
   } finally {
     client = await clienteSano(client);

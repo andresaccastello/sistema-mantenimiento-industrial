@@ -77,6 +77,7 @@ const TABLAS_CONTROL = [
   'importaciones_costos',
   'comprobantes_costo',
   'comprobante_renglones',
+  'renglon_asignaciones',
 ];
 
 async function contarFilas() {

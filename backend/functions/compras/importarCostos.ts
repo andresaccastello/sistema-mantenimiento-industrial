@@ -5,10 +5,21 @@
  *
  * Todo en una transacción, con un bloqueo que impide dos importaciones a la vez (4.1). Con
  * `simular`, hace lo mismo y lo revierte: el resultado es igual y no queda nada.
- * No cambia ningún costo, stock ni reporte: guarda lo que llegó.
+ *
+ * CO3 (D-048): en la misma transacción, cada renglón nuevo va a su intervención y cambia su costo.
+ * Los bloqueos van siempre en el mismo orden (5.3): el de la importación, las intervenciones por id
+ * y los repuestos por id, para no trabarse con alguien que está cargando un uso.
  */
 import type pg from 'pg';
 import { leerCostos, textoComprobante, topeMensajes, type ComprobanteLeido } from './leerCostos.ts';
+import {
+  bloquearImportaciones,
+  bloquearIntervencionesOrdenadas,
+  dejarSinProcesar,
+  reevaluarSinIntervencion,
+} from './asignacion.ts';
+import { recalcularCostosIntervencion } from '../intervenciones/costos.ts';
+import { ErrorNegocio } from '../intervenciones/errores.ts';
 
 export type OrigenImportacion = 'ARCHIVO' | 'MAIL';
 export type EstadoImportacion = 'IMPORTADA' | 'CON_ERRORES' | 'RECHAZADA';
@@ -35,6 +46,12 @@ export interface ResultadoImportacion {
   renglones: number;
   /** De esos, los que no tienen una intervención válida. */
   sin_intervencion: number;
+  /** CO3, 5.2: de los renglones nuevos, los que ya suman en su intervención. */
+  asignados: number;
+  /** Los que tiene que mirar una persona. */
+  por_revisar: number;
+  /** Los de repuestos con stock: no suman en la intervención. */
+  al_stock: number;
   /** La suma de costo_total de los nuevos. */
   total: number;
   errores: string[];
@@ -102,7 +119,7 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
   try {
     await client.query('BEGIN');
     // 4.1: una importación por vez; dos archivos iguales a la vez dejan los comprobantes una vez
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext('importaciones_costos'))`);
+    await bloquearImportaciones(client);
     const hoy = String((await client.query(`SELECT to_char(hoy_instalacion(), 'YYYY-MM-DD') AS d`)).rows[0].d);
     const lectura = leerCostos(entrada.bytes, hoy);
 
@@ -116,6 +133,9 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
       con_error: lectura.conError,
       renglones: 0,
       sin_intervencion: 0,
+      asignados: 0,
+      por_revisar: 0,
+      al_stock: 0,
       total: 0,
       errores: lectura.errores,
       advertencias: [],
@@ -152,10 +172,11 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         mapa.set(codigo, { renglones, linea });
       }
     };
-    const repuestosPorCodigo = new Map<string, number | null>();
     const proveedoresPorCodigo = new Map<string, number | null>();
     let totalCentavos = 0n;
 
+    // Los que no estaban. Lo demás no cambia nada
+    const nuevos: ComprobanteLeido[] = [];
     for (const c of lectura.comprobantes) {
       const existente = await client.query(
         `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, proveedor_codigo, proveedor_nombre
@@ -177,7 +198,39 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         }
         continue;
       }
+      nuevos.push(c);
+    }
 
+    // 5.3: todas las intervenciones juntas y por id: las de los renglones y las de sus requerimientos
+    const renglonesNuevos = nuevos.flatMap((c) => c.renglones);
+    const requerimientos = [...new Set(renglonesNuevos.map((r) => r.requerimiento).filter((n): n is number => n !== null))];
+    const intervencionDeRequerimiento = new Map<number, number>();
+    if (requerimientos.length > 0) {
+      const s = await client.query('SELECT id, intervencion_id FROM solicitudes_compra WHERE id = ANY($1::bigint[])', [requerimientos]);
+      for (const f of s.rows) intervencionDeRequerimiento.set(Number(f.id), Number(f.intervencion_id));
+    }
+    const intervenciones = await bloquearIntervencionesOrdenadas(client, [
+      ...renglonesNuevos.map((r) => r.intervencion).filter((n): n is number => n !== null),
+      ...intervencionDeRequerimiento.values(),
+    ]);
+    const vigente = (id: number | null | undefined) => (id != null && intervenciones.get(id)?.eliminada === false ? id : null);
+
+    // Y después los repuestos, también por id: su último costo puede cambiar (2.5)
+    const codigos = [...new Set(renglonesNuevos.map((r) => r.articuloCodigo?.trim().toUpperCase()).filter((x): x is string => !!x))];
+    const repuestosPorCodigo = new Map<string, number>();
+    if (codigos.length > 0) {
+      const rep = await client.query(
+        `SELECT id, upper(trim(codigo_externo)) AS clave FROM repuestos
+         WHERE upper(trim(codigo_externo)) = ANY($1::text[]) ORDER BY id FOR UPDATE`,
+        [codigos]
+      );
+      for (const f of rep.rows) repuestosPorCodigo.set(f.clave, Number(f.id));
+    }
+
+    const idsNuevos: number[] = [];
+    // Cada intervención que recibe algo, con sus renglones nuevos y la primera línea
+    const porIntervencion = new Map<number, { renglones: number[]; linea: number }>();
+    for (const c of nuevos) {
       // 1.7: el proveedor y los repuestos, solo por su código del sistema contable
       let proveedorId: number | null = null;
       if (c.proveedorCodigo) {
@@ -205,36 +258,33 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
       for (const r of c.renglones) {
         let repuestoId: number | null = null;
         if (r.articuloCodigo) {
-          const clave = r.articuloCodigo.trim().toUpperCase();
-          if (!repuestosPorCodigo.has(clave)) {
-            const rep = await client.query('SELECT id FROM repuestos WHERE upper(trim(codigo_externo)) = $1 FOR SHARE', [clave]);
-            repuestosPorCodigo.set(clave, rep.rows.length > 0 ? Number(rep.rows[0].id) : null);
-          }
-          repuestoId = repuestosPorCodigo.get(clave)!;
+          repuestoId = repuestosPorCodigo.get(r.articuloCodigo.trim().toUpperCase()) ?? null;
           if (repuestoId === null) anotarFaltante(articulosFaltantes, r.articuloCodigo, 1, r.linea);
         }
 
         // 1.6: el número se guarda como vino; la intervención, solo si existe y no está eliminada
-        let intervencionId: number | null = null;
+        const intervencionId = vigente(r.intervencion);
+        // CO3, regla 2: si no, la de su requerimiento
+        const delRequerimiento =
+          intervencionId === null && r.requerimiento !== null ? vigente(intervencionDeRequerimiento.get(r.requerimiento)) : null;
+        const porRequerimiento = delRequerimiento === null ? '' : `. Va a la N.º ${delRequerimiento}, la del requerimiento ${r.requerimiento}`;
         if (r.intervencion === null) {
-          advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: sin número de intervención. Mantenimiento la elige a mano` });
-        } else {
-          const i = await client.query('SELECT id, eliminado_en FROM intervenciones WHERE id = $1 FOR SHARE', [r.intervencion]);
-          if (i.rows.length === 0) {
-            advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} no existe` });
-          } else if (i.rows[0].eliminado_en !== null) {
-            advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} está eliminada` });
-          } else {
-            intervencionId = r.intervencion;
+          if (delRequerimiento === null) {
+            advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: sin número de intervención. Mantenimiento la elige a mano` });
           }
+        } else if (!intervenciones.has(r.intervencion)) {
+          advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} no existe${porRequerimiento}` });
+        } else if (intervencionId === null) {
+          advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} está eliminada${porRequerimiento}` });
         }
-        if (intervencionId === null) resultado.sin_intervencion++;
+        const destino = intervencionId ?? delRequerimiento;
+        if (destino === null) resultado.sin_intervencion++;
 
-        await client.query(
+        const ins = await client.query(
           `INSERT INTO comprobante_renglones
              (comprobante_id, orden, intervencion_numero, intervencion_id, requerimiento, repuesto_id,
               articulo_codigo, descripcion, cantidad, costo_unitario, costo_total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
           [
             comprobanteId,
             r.orden,
@@ -249,9 +299,50 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
             r.costoTotal,
           ]
         );
+        const renglonId = Number(ins.rows[0].id);
+        idsNuevos.push(renglonId);
+        if (destino !== null) {
+          const d = porIntervencion.get(destino);
+          if (d) d.renglones.push(renglonId);
+          else porIntervencion.set(destino, { renglones: [renglonId], linea: r.linea });
+        }
         resultado.renglones++;
         totalCentavos += centavos(r.costoTotal);
       }
+    }
+
+    // CO3, 5.2: cada renglón nuevo a su intervención, ya bloqueada, y su costo. De paso se vuelve a
+    // evaluar lo que estaba por revisar en ella (2.2)
+    if (idsNuevos.length > 0) {
+      await reevaluarSinIntervencion(client, idsNuevos);
+      await client.query('SAVEPOINT por_intervencion');
+      for (const [id, d] of [...porIntervencion].sort(([a], [b]) => a - b)) {
+        try {
+          await recalcularCostosIntervencion(client, id);
+          await client.query('RELEASE SAVEPOINT por_intervencion; SAVEPOINT por_intervencion');
+        } catch (error) {
+          // 2.2: una intervención con un ajuste que no da no hace fallar el archivo
+          if (!(error instanceof ErrorNegocio) || (error.codigo !== 'TOTAL_NEGATIVO' && error.codigo !== 'TOTAL_FUERA_DE_RANGO')) throw error;
+          await client.query('ROLLBACK TO SAVEPOINT por_intervencion');
+          await dejarSinProcesar(client, id, d.renglones);
+          advertencias.push({
+            linea: d.linea,
+            texto: `Línea ${d.linea}: con estos costos, el total de la intervención N.º ${id} ${
+              error.codigo === 'TOTAL_NEGATIVO' ? 'quedaría negativo' : 'superaría el máximo'
+            }. Quedan por revisar`,
+          });
+        }
+      }
+      const e = await client.query(
+        `SELECT count(*) FILTER (WHERE estado = 'ASIGNADO')::int AS asignados,
+                count(*) FILTER (WHERE estado = 'PENDIENTE')::int AS por_revisar,
+                count(*) FILTER (WHERE estado = 'STOCK')::int AS al_stock
+         FROM renglon_asignaciones WHERE renglon_id = ANY($1::bigint[])`,
+        [idsNuevos]
+      );
+      resultado.asignados = Number(e.rows[0].asignados);
+      resultado.por_revisar = Number(e.rows[0].por_revisar);
+      resultado.al_stock = Number(e.rows[0].al_stock);
     }
 
     for (const [codigo, d] of articulosFaltantes) {
@@ -282,6 +373,9 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         JSON.stringify({
           renglones: resultado.renglones,
           sin_intervencion: resultado.sin_intervencion,
+          asignados: resultado.asignados,
+          por_revisar: resultado.por_revisar,
+          al_stock: resultado.al_stock,
           total: resultado.total,
           errores: resultado.errores,
           advertencias: resultado.advertencias,

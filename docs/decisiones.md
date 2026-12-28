@@ -239,6 +239,8 @@ Sobre las máquinas activas de la selección y el período elegido:
    - los carga quien tiene `REPUESTOS_GESTIONAR` o `COSTOS_REGISTRAR`.
 9. **Reporte de repuestos:** consumos no anulados, por fecha de registro, de las máquinas visibles de la selección, activas o no: lo gastado en una máquina dada de baja sigue siendo gasto.
 
+**Con el circuito de compras activado (D-048):** el uso de un repuesto sin stock se registra sin costo (punto 4), y su importe es el que llega del sistema contable. Uno con stock sigue llevando el último costo conocido. El último costo también cambia con un comprobante. El reporte (punto 9) suma además los renglones recibidos de tipo "Repuestos", por la fecha del comprobante.
+
 ## D-019 — Costos de la intervención
 
 **Estado:** Aceptada
@@ -254,6 +256,8 @@ Sobre las máquinas activas de la selección y el período elegido:
 6. **Importes visibles:** con `COSTOS_VER`. Las horas de mano de obra las ve cualquiera que ve la intervención.
 7. **Valor hora:** no se guarda por persona. Se carga en cada renglón y queda como histórico. Una tarifa por persona es una mejora futura.
 8. **Reporte de costos:** gasto registrado en el período, por la fecha de cada consumo y de cada renglón, no anulado, de las máquinas visibles de la selección, activas o no. Es el mismo criterio que D-018, punto 9.
+
+**Con el circuito de compras activado (D-048):** el total (punto 1) suma también los renglones recibidos que se asignaron a la intervención. A mano (puntos 2 y 3) se cargan solo ajustes y horas; las de un externo, sin importe, porque su factura llega del sistema contable. Lo recibido se asigna también con la intervención `FINALIZADA` o `CANCELADA` (punto 5), sin reabrirla.
 
 ## D-020 — Varios costos en un guardado
 
@@ -397,6 +401,8 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
    - **No es contabilidad:** no distingue IVA, tipo de factura ni condición de pago. Muestra los importes como se cargaron.
    - **Lo ve** quien consulta reportes con alcance a todas las máquinas y ve costos. Una compra para stock no es de ningún sector.
    - **Queda afuera:** el archivo para el SAE, que espera el documento (esta etapa deja los datos listos); la regla de la mano de obra (la externa tiene factura, la interna es sueldo); y recibir un pedido en partes.
+
+**Con el circuito de compras activado (D-048):** el reporte (punto 2) cuenta además cada renglón de una factura, nota de débito o nota de crédito recibida, esté asignado, en el stock o por revisar; un remito interno y lo descartado, no. Un pedido que fue en un requerimiento no cuenta, porque su compra es la factura. Un pedido se recibe sin costo (punto 3).
 
 **Motivo:** el pedido no cambiaba nada solo, recibir y usar eran dos pasos, un repuesto sin stock no guardaba ni costo ni comprobante al recibirlo, y lo comprado no aparecía en ningún reporte. Separar lo que se compró de lo que se usó evita contar dos veces el mismo repuesto y deja listo el dato que pide el SAE.
 
@@ -655,3 +661,31 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 14. **Una importación por vez:** todo va en una transacción con `pg_advisory_xact_lock`, así dos archivos iguales a la vez dejan los comprobantes una sola vez.
 
 **Motivo:** tener los costos reales de cada intervención sin que nadie los cargue dos veces, con lo que el sistema contable ya sabe exportar.
+
+## D-048 — El costo es el real, cuando llega del sistema contable
+
+**Estado:** Aceptada
+
+1. **Con el circuito de compras activado (D-046, punto 3) no hay costos estimados.** El costo de una intervención es lo que ya sumaba más los renglones recibidos (D-047) asignados a ella. Apagado, todo sigue como antes; lo ya asignado sigue contando.
+2. **Un uso de un repuesto sin stock se registra sin costo,** marcado `costo_por_recibir`, por cualquier camino: a mano, al recibir un pedido o al marcar una tarea. Mandar un costo da 422 `COSTO_DEL_SISTEMA_CONTABLE`. Lo mismo al recibir un pedido, entre o no al stock.
+3. **Un repuesto con stock sigue como antes:** el uso lleva el último costo conocido y su factura no suma en la intervención.
+4. **A mano, solo horas y ajustes.** Servicio externo, transporte, otro, o mano de obra con importe: 409 `COSTO_DEL_SISTEMA_CONTABLE`. Lo que ya estaba cargado con importe no se toca y sigue sumando.
+5. **Cada renglón se asigna entero, a una sola intervención,** en una tabla aparte (`renglon_asignaciones`): lo recibido no se edita (D-047, punto 10). Queda `ASIGNADO`, `PENDIENTE`, `STOCK` o `DESCARTADO`, y **solo suma lo `ASIGNADO`**. Vale la primera regla que corresponda:
+   1. lo que decidió una persona;
+   2. sin intervención válida (se busca antes por el requerimiento): `SIN_INTERVENCION`;
+   3. el repuesto lleva stock: `STOCK`, sin mover stock;
+   4. un remito interno, si en la misma intervención hay una factura del mismo artículo: `FACTURA_Y_REMITO`;
+   5. la intervención ya tiene algo con importe que puede ser lo mismo (un uso del mismo repuesto sin stock, o un costo externo del mismo proveedor): `POSIBLE_REPETIDO`;
+   6. una nota de crédito que dejaría en negativo el total o los repuestos: `ESPERA_FACTURA`;
+   7. cualquier otro: `ASIGNADO`, esté o no el artículo en Repuestos.
+6. **El orden en que llegan las cosas no cambia el resultado.** Lo automático se vuelve a evaluar cada vez que algo cambia en la intervención; lo que decidió una persona se conserva.
+7. **Se asigna también con la intervención `FINALIZADA` o `CANCELADA`,** sin reabrirla ni pedir `INTERVENCIONES_CORREGIR`. Vale solo para lo que llega del sistema contable.
+8. **Si se elimina una intervención,** lo automático pasa a "sin intervención" (o a la otra intervención de su requerimiento); lo que decidió una persona queda, y no suma en ningún reporte.
+9. **Nada de esto hace fallar una importación.** Si los costos nuevos dejan una intervención en negativo por un ajuste a mano, esos renglones quedan `PENDIENTE`, `SIN_PROCESAR`, con una advertencia.
+10. **Quién decide:** `COSTOS_REGISTRAR` y `REPUESTOS_GESTIONAR`, sobre intervenciones que puede ver. Puede decir de qué intervención es, de qué tipo y qué repuesto es (y guardar su código en el repuesto), descartarlo con un motivo o volver a automático. Una decisión que dejaría un total negativo da 409 `TOTAL_NEGATIVO`. Elegir a mano la intervención de un repuesto con stock lo suma ahí.
+11. **Cada cambio queda en el historial** de la intervención; lo automático, a nombre del usuario del sistema. Quien no tiene `COSTOS_VER` lo ve sin el importe.
+12. **Los gastos se suman en un solo lugar:** la vista `v_gastos_intervencion`. La usan el total de la intervención y los reportes de costos, repuestos y evolución. Lo recibido va con la fecha del comprobante.
+13. **Los avisos:** la intervención dice cuántos repuestos esperan su costo y cuánto hay por revisar; los reportes, cuántos usos de la selección esperan su costo.
+14. **Lo que se había recibido antes de esta etapa** queda por revisar, `SIN_PROCESAR`, y sale con "Volver a automático".
+
+**Motivo:** un costo estimado se confunde con un costo. Si se carga uno y después llega la factura, hay que decidir si es lo mismo o es otra cosa, y si nadie lo decide el gasto se cuenta dos veces. Sin estimados, lo que se ve es lo que se pagó, y lo que falta se dice.

@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { pool } from '../db.ts';
 import { estadoEmail } from '../avisos/transporteEmail.ts';
+import { ErrorNegocio } from '../intervenciones/errores.ts';
 
 /** CO1, 1.2: la función está habilitada con email de compras y con el correo configurado. */
 export interface EstadoCompras {
@@ -15,6 +16,10 @@ export async function estadoCompras(db: Pick<pg.Pool | pg.PoolClient, 'query'> =
   const correoConfigurado = estadoEmail().configurado;
   return { email, correo_configurado: correoConfigurado, habilitado: Boolean(email) && correoConfigurado };
 }
+
+/** CO3, 1.2 y 1.4 (D-048): con el circuito activado, los importes no se cargan a mano. */
+export const costoDelSistemaContable = (status: 409 | 422, mensaje: string, campo?: string) =>
+  new ErrorNegocio(status, 'COSTO_DEL_SISTEMA_CONTABLE', mensaje, campo ? { campo } : undefined);
 
 export type EstadoEnvioSolicitud = 'PENDIENTE' | 'ENVIADO' | 'ERROR';
 
