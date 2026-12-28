@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useMediaQuery } from '@mantine/hooks';
 import {
   Paper,
   Stack,
@@ -71,6 +72,8 @@ export function BloquePedidosIntervencion({
   // CO1, 4.4 y 4.5: el diálogo "Pedir a compras" y la espera, una vez por solicitud
   const [pedirAbierto, setPedirAbierto] = useState(false);
   const [solicitudParaEsperar, setSolicitudParaEsperar] = useState<SolicitudEnviadaRespuesta | null>(null);
+  // En el celular, el ⋮ de cada pedido va arriba a la derecha y del tamaño de un dedo
+  const esCelular = useMediaQuery('(max-width: 48em)');
 
   const { data, isLoading, error } = useQuery<IntervencionPedidosRespuesta>({
     queryKey: ['intervencion', intervencionId, 'pedidos'],
@@ -100,7 +103,11 @@ export function BloquePedidosIntervencion({
     if (ofrecerReanudar(r, acciones.includes('REANUDAR'))) setEstadoParaReanudar(r.intervencion_estado);
   };
   const irAlUso = (consumoId: number) => {
-    document.getElementById(`consumo-${consumoId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // En el celular el uso es una tarjeta y en la computadora una fila: el que esté a la vista
+    const destino = [...document.querySelectorAll<HTMLElement>(`[data-consumo="${consumoId}"]`)].find(
+      (e) => e.getClientRects().length > 0
+    );
+    destino?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   if (isLoading) {
@@ -195,8 +202,12 @@ export function BloquePedidosIntervencion({
                   // el aviso de React cuando el pedido cambiaba de abierto a recibido
                   bg={estaAbierto ? 'var(--mantine-color-body)' : 'var(--sm-fondo-grupo)'}
                 >
-                  <Group justify="space-between" align="center" wrap="wrap">
-                    <Stack gap={2}>
+                  <Group
+                    justify="space-between"
+                    align={esCelular ? 'flex-start' : 'center'}
+                    wrap={esCelular ? 'nowrap' : 'wrap'}
+                  >
+                    <Stack gap={2} style={esCelular ? { minWidth: 0, flex: 1 } : undefined}>
                       <Group gap="xs" align="center">
                         <Text size="sm" fw={600}>
                           {titulo}
@@ -262,8 +273,13 @@ export function BloquePedidosIntervencion({
                     {puede_gestionar && estaAbierto && (
                       <Menu position="bottom-end" shadow="md">
                         <Menu.Target>
-                          <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Acciones del pedido">
-                            <IconDotsVertical size={14} />
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size={esCelular ? 40 : 'sm'}
+                            aria-label="Acciones del pedido"
+                          >
+                            <IconDotsVertical size={esCelular ? 20 : 14} />
                           </ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>

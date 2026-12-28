@@ -12,6 +12,7 @@ import {
   Text,
 } from '@mantine/core';
 import { DatePickerInput, DateStringValue } from '@mantine/dates';
+import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { clienteApi } from '../../api/cliente';
 import {
@@ -60,6 +61,8 @@ export function ModalPedido({
   compras = false,
 }: ModalPedidoProps) {
   const queryClient = useQueryClient();
+  // En el celular: a pantalla completa, y lo que en la computadora va de a dos, uno debajo del otro
+  const esCelular = useMediaQuery('(max-width: 48em)');
   const esEdicion = Boolean(pedido);
   // CO1, 1.7: lo ya mandado a compras solo cambia la fecha esperada y la observación
   const solicitado = pedidoYaSolicitado(pedido);
@@ -217,6 +220,7 @@ export function ModalPedido({
       onClose={onCerrar}
       title={esEdicion ? 'Editar pedido de repuesto' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
       size="md"
+      fullScreen={esCelular}
     >
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
@@ -227,6 +231,7 @@ export function ModalPedido({
               </Text>
               <SegmentedControl
                 fullWidth
+                orientation={esCelular ? 'vertical' : 'horizontal'}
                 value={tipo}
                 onChange={(v) => setTipo(v as TipoPedido)}
                 data={[
@@ -273,7 +278,7 @@ export function ModalPedido({
             />
           )}
 
-          <Group grow align="flex-start">
+          <Group grow={!esCelular} align="flex-start" style={esCelular ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
             <CampoNumero
               label="Cantidad"
               required
@@ -295,7 +300,7 @@ export function ModalPedido({
             />
           </Group>
 
-          <Group grow align="flex-start">
+          <Group grow={!esCelular} align="flex-start" style={esCelular ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
             {muestraFechaPedido && (
               <DatePickerInput
                 label="Fecha del pedido"

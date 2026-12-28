@@ -112,6 +112,8 @@ function Renglones({ c }: { c: ComprobanteCostoItem }) {
 export function ListaComprobantesCosto({ comprobantes }: Props) {
   // Con el menú al costado, la tabla entra recién desde 62em; antes, tarjetas
   const esCelular = useMediaQuery('(max-width: 62em)');
+  // En el celular, "Ver renglones" del tamaño de un dedo
+  const esTactil = useMediaQuery('(max-width: 48em)');
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
   const alternar = (id: number) =>
     setAbiertos((prev) => {
@@ -143,9 +145,10 @@ export function ListaComprobantesCosto({ comprobantes }: Props) {
               <Intervenciones c={c} />
               <Group>
                 <Button
-                  size="compact-xs"
+                  size={esTactil ? 'sm' : 'compact-xs'}
                   variant="subtle"
-                  leftSection={abiertos.has(c.id) ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                  px={esTactil ? 'xs' : undefined}
+                  leftSection={abiertos.has(c.id) ? <IconChevronDown size={esTactil ? 16 : 14} /> : <IconChevronRight size={esTactil ? 16 : 14} />}
                   onClick={() => alternar(c.id)}
                 >
                   {abiertos.has(c.id) ? 'Ocultar renglones' : `Ver renglones (${c.renglones.length})`}

@@ -118,7 +118,81 @@ export function BloqueRepuestosIntervencion({
             Todavía no se registraron repuestos.
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={600}>
+          <>
+          {/* Debajo de sm, una tarjeta por uso: el importe y "Anular" quedan a la vista, sin deslizar la tabla */}
+          <Stack gap="xs" hiddenFrom="sm">
+            {consumos.map((c) => (
+              <Paper
+                key={c.id}
+                data-consumo={c.id}
+                withBorder
+                radius="md"
+                p="sm"
+                style={{ opacity: c.anulado ? 0.6 : 1 }}
+              >
+                <Stack gap={6}>
+                  <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+                    <Text size="sm" fw={500} td={c.anulado ? 'line-through' : undefined} style={{ minWidth: 0 }}>
+                      {c.repuesto.codigo ? `${c.repuesto.codigo} · ${c.repuesto.nombre}` : c.repuesto.nombre}
+                    </Text>
+                    {ve_costos && (
+                      <Text size="sm" fw={600} td={c.anulado ? 'line-through' : undefined} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                        {formatMoneda(c.importe)}
+                      </Text>
+                    )}
+                  </Group>
+                  <Text size="sm" c="dimmed">
+                    {formatCantidad(c.cantidad)} {c.repuesto.unidad}
+                    {ve_costos ? ` × ${formatMoneda(c.costo_unitario_aplicado)}` : ''}
+                  </Text>
+                  {c.motivo_sin_pedido && (
+                    <Group gap={6} wrap="wrap">
+                      <Badge color="gray" variant="light" size="sm">
+                        Sin requerimiento
+                      </Badge>
+                      <Text size="xs" c="dimmed">
+                        {textoMotivoSinPedido(c.motivo_sin_pedido)}
+                      </Text>
+                    </Group>
+                  )}
+                  {c.anulado ? (
+                    <Text size="xs" c="dimmed">
+                      Anulado por {nombreCompleto(c.anulado_por)} el {formatFechaHora(c.anulado_en)}: {c.motivo_anulacion}
+                    </Text>
+                  ) : (
+                    c.observacion && (
+                      <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                        {c.observacion}
+                      </Text>
+                    )
+                  )}
+                  <Text size="xs" c="dimmed">
+                    {nombreCompleto(c.registrado_por)} · {formatFechaHora(c.registrado_en)}
+                  </Text>
+                  {puede_anular && !c.anulado && (
+                    <Group>
+                      <Button
+                        variant="default"
+                        color="red"
+                        leftSection={<IconBan size={16} />}
+                        onClick={() =>
+                          setConsumoParaAnular({
+                            id: c.id,
+                            repuesto: c.repuesto,
+                            cantidad: c.cantidad,
+                            movio_stock: c.movio_stock,
+                          })
+                        }
+                      >
+                        Anular
+                      </Button>
+                    </Group>
+                  )}
+                </Stack>
+              </Paper>
+            ))}
+          </Stack>
+          <Table.ScrollContainer minWidth={600} visibleFrom="sm">
             <Table verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
@@ -140,6 +214,7 @@ export function BloqueRepuestosIntervencion({
                     <Table.Tr
                       key={c.id}
                       id={`consumo-${c.id}`}
+                      data-consumo={c.id}
                       style={{
                         opacity: c.anulado ? 0.6 : 1,
                         textDecoration: c.anulado ? 'line-through' : 'none',
@@ -235,6 +310,7 @@ export function BloqueRepuestosIntervencion({
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
+          </>
         )}
 
         {ve_costos && (

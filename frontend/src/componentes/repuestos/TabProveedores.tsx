@@ -87,7 +87,61 @@ export function TabProveedores({ filtros, onCambiarFiltros }: TabProveedoresProp
           </Text>
         </Paper>
       ) : (
-        <Paper withBorder>
+        <>
+        {/* Debajo de sm, una tarjeta por proveedor, con las acciones como botones con texto */}
+        <Stack gap="sm" hiddenFrom="sm">
+          {proveedores?.map((prov) => (
+            <Paper key={prov.id} withBorder radius="md" p="sm" style={{ opacity: prov.activo ? 1 : 0.6 }}>
+              <Stack gap={6}>
+                <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+                  <Text size="sm" fw={600} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {prov.nombre}
+                  </Text>
+                  {prov.activo ? (
+                    <Badge color="green" variant="light" size="sm" style={{ flexShrink: 0 }}>
+                      Activo
+                    </Badge>
+                  ) : (
+                    <Badge color="gray" variant="outline" size="sm" style={{ flexShrink: 0 }}>
+                      Inactivo
+                    </Badge>
+                  )}
+                </Group>
+                {prov.notas && (
+                  <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                    {prov.notas}
+                  </Text>
+                )}
+                <Text size="sm" c="dimmed">
+                  {prov.codigo_externo ? `Código en el sistema contable: ${prov.codigo_externo}` : 'Sin código del sistema contable'}
+                </Text>
+                {(prov.contacto || prov.telefono || prov.email) && (
+                  <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                    {[prov.contacto, prov.telefono, prov.email].filter(Boolean).join(' · ')}
+                  </Text>
+                )}
+                <Text size="sm" c="dimmed">
+                  {prov.repuestos_activos} {prov.repuestos_activos === 1 ? 'repuesto' : 'repuestos'}
+                </Text>
+                <Group gap="xs" grow mt={4}>
+                  <Button variant="default" leftSection={<IconEdit size={16} />} onClick={() => setProveedorParaEditar(prov)}>
+                    Editar
+                  </Button>
+                  {prov.activo ? (
+                    <Button variant="default" color="red" leftSection={<IconBan size={16} />} onClick={() => setProveedorParaDesactivar(prov)}>
+                      Desactivar
+                    </Button>
+                  ) : (
+                    <Button variant="default" leftSection={<IconRotateClockwise size={16} />} onClick={() => setProveedorParaReactivar(prov)}>
+                      Reactivar
+                    </Button>
+                  )}
+                </Group>
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+        <Paper withBorder visibleFrom="sm">
           <Table.ScrollContainer minWidth={850}>
             <Table verticalSpacing="sm">
               <Table.Thead>
@@ -198,6 +252,7 @@ export function TabProveedores({ filtros, onCambiarFiltros }: TabProveedoresProp
             </Table>
           </Table.ScrollContainer>
         </Paper>
+        </>
       )}
 
       {/* Modales */}

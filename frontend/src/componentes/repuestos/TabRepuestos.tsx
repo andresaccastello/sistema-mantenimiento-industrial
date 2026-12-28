@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import { useMediaQuery } from '@mantine/hooks';
 import {
   Stack,
   Group,
@@ -37,6 +38,8 @@ export interface TabRepuestosProps {
 
 export function TabRepuestos({ filtros, onCambiarFiltros }: TabRepuestosProps) {
   const navigate = useNavigate();
+  // En el celular, los atajos "bajo mínimo" y "sin stock" con alto para el dedo
+  const esCelular = useMediaQuery('(max-width: 48em)');
   const [modalNuevoAbierto, setModalNuevoAbierto] = useState(false);
 
   // Lista de repuestos
@@ -91,6 +94,7 @@ export function TabRepuestos({ filtros, onCambiarFiltros }: TabRepuestosProps) {
           </Text>
           <Text size="sm" c="dimmed">·</Text>
           <UnstyledButton
+            py={esCelular ? 10 : undefined}
             onClick={() => onCambiarFiltros({ estado: filtros.estado === 'BAJO' ? 'todos' : 'BAJO' })}
           >
             <Text
@@ -104,6 +108,7 @@ export function TabRepuestos({ filtros, onCambiarFiltros }: TabRepuestosProps) {
           </UnstyledButton>
           <Text size="sm" c="dimmed">·</Text>
           <UnstyledButton
+            py={esCelular ? 10 : undefined}
             onClick={() => onCambiarFiltros({ estado: filtros.estado === 'SIN_STOCK' ? 'todos' : 'SIN_STOCK' })}
           >
             <Text
@@ -190,7 +195,53 @@ export function TabRepuestos({ filtros, onCambiarFiltros }: TabRepuestosProps) {
           </Text>
         </Paper>
       ) : (
-        <Paper withBorder>
+        <>
+        {/* Debajo de sm, una tarjeta por repuesto, que se toca entera para abrir la ficha */}
+        <Stack gap="sm" hiddenFrom="sm">
+          {repuestosFiltrados.map((r) => {
+            const infoStock = infoEstadoStock(r.estado_stock);
+            return (
+              <Paper
+                key={r.id}
+                component={Link}
+                to={`/repuestos/${r.id}`}
+                withBorder
+                radius="md"
+                p="sm"
+                style={{ color: 'inherit', textDecoration: 'none', opacity: r.activo ? 1 : 0.6 }}
+              >
+                <Stack gap={6}>
+                  <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+                    <Text size="sm" fw={600} style={{ minWidth: 0 }}>
+                      {r.codigo ? `${r.codigo} · ` : ''}
+                      {r.nombre}
+                    </Text>
+                    <Badge color={badgeColorStock(infoStock.color)} variant="light" size="sm" style={{ flexShrink: 0 }}>
+                      {infoStock.etiqueta}
+                    </Badge>
+                  </Group>
+                  {!r.activo && (
+                    <Badge color="gray" variant="outline" size="sm">
+                      Inactivo
+                    </Badge>
+                  )}
+                  {r.lleva_stock && (
+                    <Text size="sm">
+                      Stock: {formatCantidad(r.cantidad_disponible)} {r.unidad}
+                      {r.stock_minimo !== null && r.stock_minimo !== undefined
+                        ? ` · mínimo ${formatCantidad(r.stock_minimo)} ${r.unidad}`
+                        : ''}
+                    </Text>
+                  )}
+                  <Text size="sm" c="dimmed">
+                    {[formatMoneda(r.costo_unitario), r.proveedor?.nombre, r.ubicacion].filter(Boolean).join(' · ')}
+                  </Text>
+                </Stack>
+              </Paper>
+            );
+          })}
+        </Stack>
+        <Paper withBorder visibleFrom="sm">
           <Table.ScrollContainer minWidth={750}>
             <Table highlightOnHover verticalSpacing="sm">
               <Table.Thead>
@@ -272,6 +323,7 @@ export function TabRepuestos({ filtros, onCambiarFiltros }: TabRepuestosProps) {
             </Table>
           </Table.ScrollContainer>
         </Paper>
+        </>
       )}
 
       {/* Modal nuevo repuesto */}

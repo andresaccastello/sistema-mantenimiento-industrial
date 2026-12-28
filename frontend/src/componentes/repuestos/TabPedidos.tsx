@@ -82,7 +82,77 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
           </Text>
         </Paper>
       ) : (
-        <Paper withBorder>
+        <>
+        {/* Debajo de sm, una tarjeta por pedido: "Recibir" y "Cancelar" quedan a la vista, sin deslizar la tabla */}
+        <Stack gap="sm" hiddenFrom="sm">
+          {pedidos?.map((p) => {
+            const info = infoPedido(p);
+            const estaAbierto = p.estado === 'PENDIENTE' || p.estado === 'PEDIDO';
+            return (
+              <Paper key={p.id} withBorder radius="md" p="sm">
+                <Stack gap={6}>
+                  <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+                    {p.repuesto ? (
+                      <Link to={`/repuestos/${p.repuesto.id}`} style={{ color: 'inherit', textDecoration: 'none', minWidth: 0 }}>
+                        <Text size="sm" fw={600}>
+                          {p.repuesto.codigo ? `${p.repuesto.codigo} · ` : ''}
+                          {p.repuesto.nombre}
+                        </Text>
+                      </Link>
+                    ) : (
+                      <Text size="sm" fw={500} style={{ minWidth: 0 }}>
+                        {p.descripcion}
+                      </Text>
+                    )}
+                    <Badge color={badgeColorStock(info.color)} variant="light" size="sm" style={{ flexShrink: 0 }}>
+                      {info.etiqueta}
+                    </Badge>
+                  </Group>
+                  {p.observacion && (
+                    <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                      {p.observacion}
+                    </Text>
+                  )}
+                  <Text size="sm">
+                    {formatCantidad(p.cantidad)} {p.repuesto?.unidad || ''}
+                    {info.plazo && (
+                      <Text span size="sm" c={info.atrasado ? 'red' : 'dimmed'} fw={info.atrasado ? 600 : 400}>
+                        {' · '}
+                        {info.plazo}
+                      </Text>
+                    )}
+                  </Text>
+                  {p.proveedor && (
+                    <Text size="sm" c="dimmed">
+                      Proveedor: <FichaProveedor proveedor={p.proveedor} />
+                    </Text>
+                  )}
+                  <Link to={`/intervenciones/${p.intervencion_id}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
+                    <Text size="sm">
+                      N.º {p.intervencion_id}
+                      {p.maquina?.nombre ? ` · ${p.maquina.nombre}` : ''}
+                    </Text>
+                  </Link>
+                  {estaAbierto ? (
+                    <Group gap="xs" grow mt={4}>
+                      <Button variant="light" color="green" leftSection={<IconCheck size={16} />} onClick={() => setPedidoParaRecibir(p)}>
+                        Recibir
+                      </Button>
+                      <Button variant="default" leftSection={<IconX size={16} />} onClick={() => setPedidoParaCancelar(p)}>
+                        Cancelar
+                      </Button>
+                    </Group>
+                  ) : (
+                    <Text size="xs" c="dimmed">
+                      {p.estado === 'RECIBIDO' ? 'Recibido' : 'Cancelado'}
+                    </Text>
+                  )}
+                </Stack>
+              </Paper>
+            );
+          })}
+        </Stack>
+        <Paper withBorder visibleFrom="sm">
           <Table.ScrollContainer minWidth={800}>
             <Table verticalSpacing="sm">
               <Table.Thead>
@@ -201,6 +271,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
             </Table>
           </Table.ScrollContainer>
         </Paper>
+        </>
       )}
 
       {/* Modales */}
