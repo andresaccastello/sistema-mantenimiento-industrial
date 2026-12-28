@@ -914,7 +914,12 @@ export interface ConsumoIntervencionItem {
   anulado_por: { id: number; nombre: string; apellido: string | null } | null;
   anulado_en: string | null;
   motivo_anulacion: string | null;
+  /** CO1, 8.3: por qué se cargó sin requerimiento, o null. */
+  motivo_sin_pedido: MotivoSinPedido | null;
 }
+
+/** CO1, 8.3: por qué un uso se cargó a mano, sin requerimiento. */
+export type MotivoSinPedido = 'YA_DISPONIBLE' | 'COMPRA_URGENTE' | 'OTRO';
 
 export interface IntervencionRepuestosRespuesta {
   consumos: ConsumoIntervencionItem[];
@@ -1049,6 +1054,8 @@ export interface CuerpoConsumo {
   costo_unitario?: number;
   /** Obligatorio en una intervención finalizada. */
   motivo?: string;
+  /** CO1, 8.3: obligatorio con la función habilitada y la intervención abierta. */
+  motivo_sin_pedido?: MotivoSinPedido;
 }
 
 /** `POST /api/intervenciones/:id/pedidos` y `PATCH …/pedidos/:pedidoId` (5.2). */

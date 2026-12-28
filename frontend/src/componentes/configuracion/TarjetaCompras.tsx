@@ -7,7 +7,7 @@ import { clienteApi } from '../../api/cliente';
 import type { ConfiguracionCompras } from '../../api/tipos';
 import { mensajeError } from '../../lib/errores';
 
-/** CO1, 4.1: el email al que llegan las solicitudes de compra. */
+/** CO1, 4.1 y 8.1: el email al que llegan los requerimientos de materiales. */
 export function TarjetaCompras() {
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery<ConfiguracionCompras>({
@@ -25,7 +25,7 @@ export function TarjetaCompras() {
   if (error || !data) {
     return (
       <Alert color="red" icon={<IconAlertCircle size={16} />}>
-        {error ? mensajeError(error) : 'No se pudo cargar la configuración de compras.'}
+        {error ? mensajeError(error) : 'No se pudo cargar la configuración de los requerimientos de materiales.'}
       </Alert>
     );
   }
@@ -56,12 +56,12 @@ export function TarjetaCompras() {
       <form onSubmit={guardar} noValidate>
         <Stack gap="sm">
           <Title order={4} c="var(--sm-titulo)">
-            Compras
+            Requerimientos de materiales
           </Title>
           <Group align="flex-end" gap="sm" wrap="wrap">
             <TextInput
-              label="Email de compras"
-              placeholder="compras@ejemplo.com"
+              label="Email de administración o compras"
+              placeholder="administracion@ejemplo.com"
               type="email"
               maxLength={150}
               value={email}
@@ -73,7 +73,7 @@ export function TarjetaCompras() {
             </Button>
           </Group>
           <Text size="sm" c="var(--sm-tenue)">
-            Ahí llegan las solicitudes de compra. Si lo dejás vacío, la función queda apagada.
+            Ahí llegan los requerimientos de materiales. Si lo dejás vacío, la función queda apagada.
           </Text>
           {!data.correo_configurado && (
             <Alert color="yellow" icon={<IconAlertCircle size={16} />}>

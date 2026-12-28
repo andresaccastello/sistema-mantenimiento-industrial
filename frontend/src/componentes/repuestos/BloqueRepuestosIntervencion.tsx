@@ -12,6 +12,8 @@ import {
   ActionIcon,
   Alert,
   Skeleton,
+  Badge,
+  Tooltip,
 } from '@mantine/core';
 import {
   IconPlus,
@@ -27,6 +29,8 @@ import { nombreCompleto } from '../../lib/personas';
 import { textoPrevistosSinConfirmar } from '../../lib/preventivos';
 import { ModalConsumo } from './ModalConsumo';
 import { ModalAnularConsumo, ConsumoParaAnular } from './ModalAnularConsumo';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
+import { pideMotivoSinPedido, textoMotivoSinPedido } from '../../lib/solicitudesCompra';
 
 export interface BloqueRepuestosIntervencionProps {
   intervencionId: number;
@@ -42,6 +46,8 @@ export function BloqueRepuestosIntervencion({
 }: BloqueRepuestosIntervencionProps) {
   const [modalConsumoAbierto, setModalConsumoAbierto] = useState(false);
   const [consumoParaAnular, setConsumoParaAnular] = useState<ConsumoParaAnular | null>(null);
+  // CO1, 8.3: con la función habilitada, el camino normal es el requerimiento; cargarlo a mano es la excepción
+  const sinRequerimiento = pideMotivoSinPedido(useComprasHabilitado(), estadoIntervencion);
 
   const { data, isLoading, error } = useQuery<IntervencionRepuestosRespuesta>({
     queryKey: ['intervencion', intervencionId, 'repuestos'],
@@ -84,12 +90,12 @@ export function BloqueRepuestosIntervencion({
           {puede_registrar && (
             <Button
               size="xs"
-              variant="light"
-              color="marca"
+              variant={sinRequerimiento ? 'default' : 'light'}
+              color={sinRequerimiento ? undefined : 'marca'}
               leftSection={<IconPlus size={14} />}
               onClick={() => setModalConsumoAbierto(true)}
             >
-              Agregar repuesto
+              {sinRequerimiento ? 'Cargar sin requerimiento' : 'Agregar repuesto'}
             </Button>
           )}
         </Group>
@@ -140,9 +146,18 @@ export function BloqueRepuestosIntervencion({
                       }}
                     >
                       <Table.Td>
-                        <Text size="sm" fw={500}>
-                          {nombreRepuesto}
-                        </Text>
+                        <Group gap={6} wrap="wrap">
+                          <Text size="sm" fw={500}>
+                            {nombreRepuesto}
+                          </Text>
+                          {c.motivo_sin_pedido && (
+                            <Tooltip label={textoMotivoSinPedido(c.motivo_sin_pedido)} withArrow>
+                              <Badge color="gray" variant="light" size="sm" style={{ textDecoration: 'none' }}>
+                                Sin requerimiento
+                              </Badge>
+                            </Tooltip>
+                          )}
+                        </Group>
                         {c.anulado ? (
                           <Text size="xs" c="dimmed" style={{ textDecoration: 'none' }}>
                             Anulado por {nombreCompleto(c.anulado_por)} el{' '}
@@ -237,6 +252,7 @@ export function BloqueRepuestosIntervencion({
         onCerrar={() => setModalConsumoAbierto(false)}
         intervencionId={intervencionId}
         estadoIntervencion={estadoIntervencion}
+        pideMotivoSinPedido={sinRequerimiento}
       />
 
       <ModalAnularConsumo

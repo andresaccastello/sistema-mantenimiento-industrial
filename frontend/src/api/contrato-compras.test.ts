@@ -288,9 +288,9 @@ describe('FE-219: contrato de la solicitud de compra (CO1)', () => {
 
   it('los pedidos enviados dicen su solicitud, y la lista su envío', () => {
     const p = pedidosSolicitados.pedidos[0];
-    assert.equal(marcaSolicitudPedido(p, true)?.texto, `Solicitud N.º ${solicitudCreada.id} · enviada`);
+    assert.equal(marcaSolicitudPedido(p, true)?.texto, `Requerimiento N.º ${solicitudCreada.id} · enviado`);
     assert.equal(pedidosSolicitados.pedidos[1].tipo, 'SERVICIO');
-    assert.ok(textoEnvioSolicitud(solicitudes.solicitudes[0]).texto.startsWith('Enviada el '));
+    assert.ok(textoEnvioSolicitud(solicitudes.solicitudes[0]).texto.startsWith('Enviado el '));
     assert.equal(textoSolicitudEnviada(solicitudCreada).color, 'green');
     assert.equal(solicitudes.email_compras, configuracionCompras.email);
   });

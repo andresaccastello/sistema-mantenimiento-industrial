@@ -13,8 +13,9 @@ import {
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import { CuerpoConsumo, IntervencionTareasRespuesta, RepuestoOpcion } from '../../api/tipos';
+import { CuerpoConsumo, IntervencionTareasRespuesta, MotivoSinPedido, RepuestoOpcion } from '../../api/tipos';
 import { tareaConPrevisto, textoRepuestoPrevisto } from '../../lib/previstos';
+import { MOTIVOS_SIN_PEDIDO, errorMotivoSinPedido } from '../../lib/solicitudesCompra';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError, mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
@@ -28,6 +29,8 @@ export interface ModalConsumoProps {
   intervencionId: number;
   estadoIntervencion: string;
   onExito?: () => void;
+  /** CO1, 8.3: con la función habilitada y la intervención abierta, por qué se carga sin requerimiento. */
+  pideMotivoSinPedido?: boolean;
 }
 
 export function ModalConsumo({
@@ -36,6 +39,7 @@ export function ModalConsumo({
   intervencionId,
   estadoIntervencion,
   onExito,
+  pideMotivoSinPedido = false,
 }: ModalConsumoProps) {
   const queryClient = useQueryClient();
   const { usuario } = useAuth();
@@ -54,6 +58,8 @@ export function ModalConsumo({
   const [costoUnitario, setCostoUnitario] = useState<number | string>('');
   const [observacion, setObservacion] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [motivoSinPedido, setMotivoSinPedido] = useState<MotivoSinPedido | null>(null);
+  const [errorSinPedido, setErrorSinPedido] = useState<string | null>(null);
 
   const [errorRepuesto, setErrorRepuesto] = useState<string | null>(null);
   const [errorCantidad, setErrorCantidad] = useState<string | null>(null);
@@ -97,6 +103,8 @@ export function ModalConsumo({
       setCostoUnitario('');
       setObservacion('');
       setMotivo('');
+      setMotivoSinPedido(null);
+      setErrorSinPedido(null);
       setErrorRepuesto(null);
       setErrorCantidad(null);
       setErrorCosto(null);
@@ -123,6 +131,7 @@ export function ModalConsumo({
     setErrorCantidad(null);
     setErrorCosto(null);
     setErrorMotivo(null);
+    setErrorSinPedido(null);
 
     if (!repuestoId || !repuestoElegido) {
       setErrorRepuesto('Elegí un repuesto.');
@@ -154,6 +163,14 @@ export function ModalConsumo({
       }
     }
 
+    if (pideMotivoSinPedido) {
+      const errSP = errorMotivoSinPedido(motivoSinPedido, observacion);
+      if (errSP) {
+        setErrorSinPedido(errSP);
+        return;
+      }
+    }
+
     setGuardando(true);
 
     try {
@@ -169,6 +186,9 @@ export function ModalConsumo({
 
       if (esFinalizada) {
         payload.motivo = motivo.trim();
+      }
+      if (pideMotivoSinPedido && motivoSinPedido) {
+        payload.motivo_sin_pedido = motivoSinPedido;
       }
 
       await clienteApi.post(`/api/intervenciones/${intervencionId}/repuestos`, payload);
@@ -196,7 +216,7 @@ export function ModalConsumo({
   };
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title="Agregar repuesto usado" size="md">
+    <Modal opened={abierto} onClose={onCerrar} title={pideMotivoSinPedido ? 'Cargar sin requerimiento' : 'Agregar repuesto usado'} size="md">
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
           <Select
@@ -241,12 +261,31 @@ export function ModalConsumo({
             />
           )}
 
+          {pideMotivoSinPedido && (
+            <Select
+              label="¿Por qué se carga sin requerimiento?"
+              placeholder="Elegí el motivo"
+              data={MOTIVOS_SIN_PEDIDO}
+              value={motivoSinPedido}
+              onChange={(v) => {
+                setMotivoSinPedido(v as MotivoSinPedido | null);
+                setErrorSinPedido(null);
+              }}
+              error={errorSinPedido}
+              required
+            />
+          )}
+
           <Textarea
             label="Observación"
-            placeholder="Opcional"
+            placeholder={pideMotivoSinPedido && motivoSinPedido === 'OTRO' ? 'Contá por qué' : 'Opcional'}
+            required={pideMotivoSinPedido && motivoSinPedido === 'OTRO'}
             rows={2}
             value={observacion}
-            onChange={(e) => setObservacion(e.currentTarget.value)}
+            onChange={(e) => {
+              setObservacion(e.currentTarget.value);
+              if (errorSinPedido) setErrorSinPedido(null);
+            }}
           />
 
           {esFinalizada && (

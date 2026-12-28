@@ -1,13 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, Modal, Paper, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDownload, IconSend } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import type { SolicitudCompraItem, SolicitudEnviadaRespuesta } from '../../api/tipos';
 import { mensajeError } from '../../lib/errores';
 import { formatFechaHora } from '../../lib/formato';
-import { nombreArchivoSolicitud, textoEnvioSolicitud, textoReenvio, textoRenglones } from '../../lib/solicitudesCompra';
+import {
+  accionReenvio,
+  nombreArchivoSolicitud,
+  proximoCambioReenvio,
+  textoEnvioSolicitud,
+  textoReenvio,
+  textoRenglones,
+} from '../../lib/solicitudesCompra';
 import { guardarArchivo } from '../intervenciones/BotonExportar';
 
 interface Props {
@@ -15,26 +22,42 @@ interface Props {
   solicitudes: SolicitudCompraItem[];
 }
 
-/** CO1, 4.3: las solicitudes de compra de la intervención, con "Reenviar" y "Descargar CSV". */
+/**
+ * CO1, 4.3 y 8.2: los requerimientos de la intervención. "Intentar ahora" si nunca salió; si salió,
+ * "Reenviar" recién a los 15 minutos y con confirmación. Y "Descargar CSV".
+ */
 export function ListaSolicitudesCompra({ intervencionId, solicitudes }: Props) {
   const queryClient = useQueryClient();
   const [reenviando, setReenviando] = useState<number | null>(null);
   const [bajando, setBajando] = useState<number | null>(null);
+  const [aConfirmar, setAConfirmar] = useState<{ solicitud: SolicitudCompraItem; texto: string } | null>(null);
+  const [ahora, setAhora] = useState(() => Date.now());
+
+  const acciones = solicitudes.map((s) => accionReenvio(s, ahora));
+  // A los 15 minutos del último envío, el texto deja lugar a "Reenviar"
+  const proximo = proximoCambioReenvio(acciones);
+  useEffect(() => {
+    if (proximo === null) return;
+    const id = window.setTimeout(() => setAhora(Date.now()), Math.max(0, proximo - Date.now()) + 500);
+    return () => window.clearTimeout(id);
+  }, [proximo]);
 
   if (solicitudes.length === 0) return null;
 
-  const reenviar = async (s: SolicitudCompraItem) => {
+  const mandar = async (s: SolicitudCompraItem, reenvio: boolean) => {
+    setAConfirmar(null);
     setReenviando(s.id);
     try {
       const r = await clienteApi.post<SolicitudEnviadaRespuesta>(
         `/api/intervenciones/${intervencionId}/solicitudes/${s.id}/reenviar`
       );
-      const aviso = textoReenvio(r);
+      const aviso = textoReenvio(r, reenvio);
       notifications.show({ message: aviso.texto, color: aviso.color });
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });
     } finally {
       setReenviando(null);
+      setAhora(Date.now());
       queryClient.invalidateQueries({ queryKey: ['intervencion', intervencionId] });
     }
   };
@@ -54,10 +77,11 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes }: Props) {
   return (
     <Stack gap="xs">
       <Text size="sm" fw={600}>
-        Solicitudes a compras
+        Requerimientos enviados
       </Text>
-      {solicitudes.map((s) => {
+      {solicitudes.map((s, i) => {
         const envio = textoEnvioSolicitud(s);
+        const accion = acciones[i];
         const quien = [s.creado_por.nombre, s.creado_por.apellido].filter(Boolean).join(' ');
         return (
           <Paper key={s.id} p="xs" withBorder>
@@ -65,14 +89,14 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes }: Props) {
               <Stack gap={2} style={{ minWidth: 0, flex: '1 1 220px' }}>
                 <Group gap="xs" align="center">
                   <Text size="sm" fw={600}>
-                    Solicitud N.º {s.id}
+                    Requerimiento N.º {s.id}
                   </Text>
                   <Text size="xs" c="dimmed">
                     {textoRenglones(s.renglones)}
                   </Text>
                   {s.cancelada && (
                     <Badge color="gray" variant="light" size="sm">
-                      Cancelada
+                      Cancelado
                     </Badge>
                   )}
                 </Group>
@@ -84,14 +108,30 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes }: Props) {
                 </Text>
               </Stack>
               <Group gap="xs">
-                {s.puede_reenviar && (
+                {accion?.tipo === 'ESPERAR' && (
+                  <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                    {accion.texto}
+                  </Text>
+                )}
+                {accion?.tipo === 'INTENTAR' && (
                   <Button
                     size="xs"
                     variant={s.estado_envio === 'ERROR' ? 'filled' : 'default'}
                     color={s.estado_envio === 'ERROR' ? 'red' : undefined}
                     leftSection={<IconSend size={14} />}
                     loading={reenviando === s.id}
-                    onClick={() => reenviar(s)}
+                    onClick={() => mandar(s, false)}
+                  >
+                    Intentar ahora
+                  </Button>
+                )}
+                {accion?.tipo === 'REENVIAR' && (
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconSend size={14} />}
+                    loading={reenviando === s.id}
+                    onClick={() => setAConfirmar({ solicitud: s, texto: accion.confirmacion })}
                   >
                     Reenviar
                   </Button>
@@ -110,6 +150,24 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes }: Props) {
           </Paper>
         );
       })}
+
+      <Modal
+        opened={aConfirmar !== null}
+        onClose={() => setAConfirmar(null)}
+        title={aConfirmar ? `¿Reenviar el requerimiento N.º ${aConfirmar.solicitud.id}?` : ''}
+      >
+        <Stack gap="md">
+          <Text size="sm">{aConfirmar?.texto}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setAConfirmar(null)}>
+              Cancelar
+            </Button>
+            <Button color="marca" onClick={() => aConfirmar && mandar(aConfirmar.solicitud, true)}>
+              Reenviar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

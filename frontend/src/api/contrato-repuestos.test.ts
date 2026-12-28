@@ -101,7 +101,8 @@ const intervencionRepuestos: IntervencionRepuestosRespuesta = {
       "registrado_en": "2026-11-06T11:31:40.073Z", "movimiento_id": 78, "movio_stock": true,
       "anulado": true,
       "anulado_por": { "id": 552, "nombre": "Responsable", "apellido": "Demo" },
-      "anulado_en": "2026-11-06T11:33:01.694Z", "motivo_anulacion": "No se llegó a usar"
+      "anulado_en": "2026-11-06T11:33:01.694Z", "motivo_anulacion": "No se llegó a usar",
+      "motivo_sin_pedido": null
     }
   ],
   "total_repuestos": 2469, "ve_costos": true, "puede_registrar": true, "puede_anular": true

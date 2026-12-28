@@ -33,7 +33,7 @@ interface Props {
   onEnviada?: (solicitud: SolicitudEnviadaRespuesta) => void;
 }
 
-/** CO1, 4.4: el diálogo "Pedir a compras", con los pedidos sin enviar y los previstos que faltan. */
+/** CO1, 4.4 y 8.1: el diálogo "Pedir materiales o servicios", con los pedidos sin enviar y los previstos que faltan. */
 export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCompras, onEnviada }: Props) {
   const queryClient = useQueryClient();
   const isMobile = useMediaQuery('(max-width: 48em)');
@@ -113,7 +113,7 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
   };
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title="Pedir a compras" size="lg" fullScreen={isMobile}>
+    <Modal opened={abierto} onClose={onCerrar} title="Pedir materiales o servicios" size="lg" fullScreen={isMobile}>
       <Stack gap="md">
         {isLoading || !borrador ? (
           <Skeleton height={120} />
@@ -190,7 +190,7 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
         </Group>
 
         <Textarea
-          label="Observación para compras"
+          label="Observación para administración"
           placeholder="Por ejemplo, la urgencia o a quién llamar"
           maxLength={500}
           rows={2}

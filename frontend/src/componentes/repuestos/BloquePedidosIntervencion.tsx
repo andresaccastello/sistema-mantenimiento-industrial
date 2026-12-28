@@ -147,7 +147,7 @@ export function BloquePedidosIntervencion({
               leftSection={<IconSend size={14} />}
               onClick={() => setPedirAbierto(true)}
             >
-              Pedir a compras
+              Pedir materiales o servicios
             </Button>
           )}
           {!habilitado && puede_crear && (
@@ -351,7 +351,7 @@ export function BloquePedidosIntervencion({
         onCerrar={() => setSolicitudParaEsperar(null)}
         intervencionId={intervencionId}
         estadoAlAbrir={estadoIntervencion}
-        textoArriba="Mandaste la solicitud a compras. ¿La intervención queda esperando lo pedido?"
+        textoArriba="Mandaste el requerimiento a administración. ¿La intervención queda esperando lo pedido?"
         avisoMaquina={maquinaDetenida ? 'La máquina va a figurar como Detenida mientras se espera' : undefined}
         observacionInicial={solicitudParaEsperar ? observacionEsperaSolicitud(solicitudParaEsperar) : undefined}
         textoConfirmar="Sí, esperar"

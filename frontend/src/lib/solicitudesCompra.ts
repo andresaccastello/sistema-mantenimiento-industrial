@@ -6,6 +6,7 @@ import type {
   BorradorSolicitud,
   CuerpoSolicitud,
   EstadoEnvioSolicitud,
+  MotivoSinPedido,
   PedidoBase,
   SolicitudCompraItem,
 } from '../api/tipos';
@@ -23,14 +24,14 @@ export interface MarcaSolicitud {
 
 /** El estado del envío, corto, para la marca del pedido. */
 const ENVIO_CORTO: Record<EstadoEnvioSolicitud, { texto: string; color: string }> = {
-  ENVIADO: { texto: 'enviada', color: 'teal' },
+  ENVIADO: { texto: 'enviado', color: 'teal' },
   PENDIENTE: { texto: 'sin salir', color: 'yellow' },
   ERROR: { texto: 'no se pudo mandar', color: 'red' },
 };
 
 /**
- * La marca de un pedido con compras habilitado: "Sin enviar" si está pendiente y no se mandó,
- * "Solicitud N.º 12 · enviada" si ya se mandó. Null en lo demás, y con compras apagado.
+ * La marca de un pedido con la función habilitada: "Sin enviar" si está pendiente y no se mandó,
+ * "Requerimiento N.º 12 · enviado" si ya se mandó (8.1). Null en lo demás, y con la función apagada.
  */
 export function marcaSolicitudPedido(
   pedido: Pick<PedidoBase, 'estado' | 'solicitud'>,
@@ -38,7 +39,7 @@ export function marcaSolicitudPedido(
 ): MarcaSolicitud | null {
   if (pedido.solicitud) {
     const envio = ENVIO_CORTO[pedido.solicitud.estado_envio];
-    return { texto: `Solicitud N.º ${pedido.solicitud.id} · ${envio.texto}`, color: envio.color };
+    return { texto: `Requerimiento N.º ${pedido.solicitud.id} · ${envio.texto}`, color: envio.color };
   }
   if (habilitado && pedido.estado === 'PENDIENTE') {
     return { texto: 'Sin enviar', color: 'gray' };
@@ -75,7 +76,7 @@ export function textoEnvioSolicitud(
   s: Pick<SolicitudCompraItem, 'estado_envio' | 'enviado_en' | 'cancelada'>
 ): EstadoSolicitudTexto {
   if (s.estado_envio === 'ENVIADO') {
-    return { texto: s.enviado_en ? `Enviada el ${formatFechaHora(s.enviado_en)}` : 'Enviada', color: 'dimmed', resaltado: false };
+    return { texto: s.enviado_en ? `Enviado el ${formatFechaHora(s.enviado_en)}` : 'Enviado', color: 'dimmed', resaltado: false };
   }
   // Cancelada antes de salir: el disparador ya no la manda, y no se ofrece reenviarla
   if (s.cancelada) {
@@ -84,7 +85,52 @@ export function textoEnvioSolicitud(
   if (s.estado_envio === 'ERROR') {
     return { texto: 'No se pudo mandar', color: 'red', resaltado: true };
   }
-  return { texto: 'Todavía no salió; se reintenta sola', color: 'dimmed', resaltado: false };
+  return { texto: 'Todavía no salió; se reintenta solo', color: 'dimmed', resaltado: false };
+}
+
+// ---------------------------------------------------------------------------
+// 8.2 Reenviar sin duplicar
+// ---------------------------------------------------------------------------
+
+/** Lo que tiene que pasar desde el último envío para poder reenviarlo. Igual que en la API. */
+export const ESPERA_REENVIO_MINUTOS = 15;
+
+export type AccionReenvio =
+  /** Nunca salió: "Intentar ahora", sin esperar ni confirmar. */
+  | { tipo: 'INTENTAR' }
+  /** Salió hace menos de 15 minutos: en lugar del botón, el texto, hasta `hasta` (ms). */
+  | { tipo: 'ESPERAR'; texto: string; hasta: number }
+  /** Salió hace 15 minutos o más: "Reenviar", con la confirmación. */
+  | { tipo: 'REENVIAR'; confirmacion: string };
+
+function hora(d: Date): string {
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function diaMes(d: Date): string {
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Qué se ofrece para volver a mandar un requerimiento. Null si no se puede (cancelado, sin permiso). */
+export function accionReenvio(
+  s: Pick<SolicitudCompraItem, 'estado_envio' | 'enviado_en' | 'destino' | 'puede_reenviar'>,
+  ahora: number
+): AccionReenvio | null {
+  if (!s.puede_reenviar) return null;
+  if (s.estado_envio !== 'ENVIADO' || !s.enviado_en) return { tipo: 'INTENTAR' };
+  const enviado = new Date(s.enviado_en);
+  const hasta = enviado.getTime() + ESPERA_REENVIO_MINUTOS * 60_000;
+  if (ahora < hasta) return { tipo: 'ESPERAR', texto: `Enviado a las ${hora(enviado)} a ${s.destino}`, hasta };
+  return {
+    tipo: 'REENVIAR',
+    confirmacion: `Ya se envió el ${diaMes(enviado)} a las ${hora(enviado)}. Antes de repetirlo, preguntales si les llegó o si está en el correo no deseado.`,
+  };
+}
+
+/** Cuándo cambia la primera de las acciones que esperan (ms), para volver a dibujar la lista; o null. */
+export function proximoCambioReenvio(acciones: Array<AccionReenvio | null>): number | null {
+  const tiempos = acciones.flatMap((a) => (a?.tipo === 'ESPERAR' ? [a.hasta] : []));
+  return tiempos.length > 0 ? Math.min(...tiempos) : null;
 }
 
 /** "3 renglones", "1 renglón". */
@@ -138,13 +184,13 @@ export function renglonesSinCodigo(marcados: ReturnType<typeof renglonesMarcados
 /** El aviso, que no frena el envío. Null si todos tienen código. */
 export function textoSinCodigo(n: number): string | null {
   if (n <= 0) return null;
-  if (n === 1) return '1 renglón no tiene código del sistema contable: compras lo va a tener que elegir a mano';
-  return `${n} renglones no tienen código del sistema contable: compras los va a tener que elegir a mano`;
+  if (n === 1) return '1 renglón no tiene código del sistema contable: administración lo va a tener que elegir a mano';
+  return `${n} renglones no tienen código del sistema contable: administración los va a tener que elegir a mano`;
 }
 
-/** "Enviar a compras (3)". */
+/** "Enviar requerimiento (3)" (8.1). */
 export function textoBotonEnviar(n: number): string {
-  return `Enviar a compras (${n})`;
+  return `Enviar requerimiento (${n})`;
 }
 
 /** La cantidad de un previsto: la editada o la del borrador. */
@@ -190,25 +236,30 @@ export function cuerpoSolicitud(
 // 4.5 La espera, una vez después de enviar
 // ---------------------------------------------------------------------------
 
-/** "Esperando: solicitud de compra N.º 12 (3 renglones)". */
+/** "Esperando: requerimiento de materiales N.º 12 (3 renglones)". */
 export function observacionEsperaSolicitud(s: Pick<SolicitudCompraItem, 'id' | 'renglones'>): string {
-  return `Esperando: solicitud de compra N.º ${s.id} (${textoRenglones(s.renglones)})`;
+  return `Esperando: requerimiento de materiales N.º ${s.id} (${textoRenglones(s.renglones)})`;
 }
 
-/** El aviso de la recepción enviada: si el mail salió o quedó para después. */
+/** El aviso del requerimiento enviado: si el mail salió o quedó para después. */
 export function textoSolicitudEnviada(s: { id: number; enviado_ahora: boolean }): { texto: string; color: string } {
   return s.enviado_ahora
-    ? { texto: `Solicitud N.º ${s.id} enviada a compras.`, color: 'green' }
-    : { texto: `La solicitud N.º ${s.id} quedó guardada, pero el mail todavía no salió: se reintenta sola.`, color: 'yellow' };
+    ? { texto: `Requerimiento N.º ${s.id} enviado a administración.`, color: 'green' }
+    : { texto: `El requerimiento N.º ${s.id} quedó guardado, pero el mail todavía no salió: se reintenta solo.`, color: 'yellow' };
 }
 
-/** El aviso de un reenvío. */
-export function textoReenvio(s: { id: number; enviado_ahora: boolean; estado_envio: EstadoEnvioSolicitud }): {
-  texto: string;
-  color: string;
-} {
-  if (s.enviado_ahora) return { texto: `Solicitud N.º ${s.id} reenviada.`, color: 'green' };
-  return { texto: `No se pudo reenviar la solicitud N.º ${s.id}. Probá de nuevo más tarde.`, color: 'red' };
+/**
+ * El aviso de "Reenviar" o de "Intentar ahora" (8.2). `reenvio`: si ya había salido antes.
+ */
+export function textoReenvio(
+  s: { id: number; enviado_ahora: boolean; estado_envio: EstadoEnvioSolicitud },
+  reenvio = true
+): { texto: string; color: string } {
+  if (s.enviado_ahora) return { texto: `Requerimiento N.º ${s.id} ${reenvio ? 'reenviado' : 'enviado'}.`, color: 'green' };
+  return {
+    texto: `No se pudo ${reenvio ? 'reenviar' : 'enviar'} el requerimiento N.º ${s.id}. Probá de nuevo más tarde.`,
+    color: 'red',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -220,5 +271,35 @@ export function pedidoYaSolicitado(p: Pick<PedidoBase, 'solicitud'> | null | und
   return Boolean(p?.solicitud);
 }
 
-/** El aviso del diálogo de cancelar un pedido que compras ya recibió. */
-export const AVISO_CANCELAR_SOLICITADO = 'Compras ya recibió este pedido. Avisales que no lo compren.';
+/** El aviso del diálogo de cancelar un pedido que administración ya recibió (8.1). */
+export const AVISO_CANCELAR_SOLICITADO = 'Administración ya recibió este pedido. Avisales que no lo compren.';
+
+// ---------------------------------------------------------------------------
+// 8.3 Usos sin requerimiento
+// ---------------------------------------------------------------------------
+
+export const MOTIVOS_SIN_PEDIDO: Array<{ value: MotivoSinPedido; label: string }> = [
+  { value: 'YA_DISPONIBLE', label: 'Mantenimiento ya lo tenía' },
+  { value: 'COMPRA_URGENTE', label: 'Se compró de urgencia' },
+  { value: 'OTRO', label: 'Otro' },
+];
+
+/** El texto del motivo, para la marca "Sin requerimiento". */
+export function textoMotivoSinPedido(m: MotivoSinPedido): string {
+  return MOTIVOS_SIN_PEDIDO.find((x) => x.value === m)?.label ?? m;
+}
+
+/**
+ * Si el uso que se carga a mano tiene que decir por qué no tuvo requerimiento: con la función
+ * habilitada y la intervención abierta. En una FINALIZADA, la corrección ya lleva su motivo.
+ */
+export function pideMotivoSinPedido(habilitado: boolean, estadoIntervencion: string): boolean {
+  return habilitado && (estadoIntervencion === 'EN_PROCESO' || estadoIntervencion === 'EN_ESPERA_REPUESTOS');
+}
+
+/** El error del motivo, o null: sin motivo, o con "Otro" sin observación. */
+export function errorMotivoSinPedido(motivo: MotivoSinPedido | null, observacion: string): string | null {
+  if (!motivo) return 'Elegí por qué se carga sin requerimiento.';
+  if (motivo === 'OTRO' && !observacion.trim()) return 'Con "Otro", contá en la observación por qué.';
+  return null;
+}
