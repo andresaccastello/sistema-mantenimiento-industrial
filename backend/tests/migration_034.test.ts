@@ -90,6 +90,12 @@ test('Migración 034 — Solicitudes de compra (M34-01 a M34-04)', async (t) => 
       assert.strictEqual(compras.is_nullable, 'YES');
       assert.strictEqual(compras.character_maximum_length, 150);
 
+      const usos = await columnas('intervencion_repuestos');
+      const motivo = usos.find((c) => c.column_name === 'motivo_sin_pedido');
+      assert.ok(motivo, 'intervencion_repuestos.motivo_sin_pedido');
+      assert.strictEqual(motivo.is_nullable, 'YES');
+      assert.strictEqual(motivo.character_maximum_length, 14);
+
       const idx = await client.query(
         `SELECT indexname FROM pg_indexes WHERE tablename IN ('solicitudes_compra', 'pedidos_repuesto', 'repuestos')`
       );
@@ -169,6 +175,19 @@ test('Migración 034 — Solicitudes de compra (M34-01 a M34-04)', async (t) => 
           [i, u]
         );
         assert.strictEqual(sinTipo.fila.tipo, 'MATERIAL', 'Por omisión, MATERIAL');
+
+        const uso = (motivo: string | null) =>
+          intentar(
+            `INSERT INTO intervencion_repuestos (intervencion_id, repuesto_id, cantidad, costo_unitario_aplicado, motivo_sin_pedido)
+             VALUES ($1, $2, 1, 0, $3) RETURNING motivo_sin_pedido`,
+            [i, r, motivo]
+          );
+        for (const motivo of [null, 'YA_DISPONIBLE', 'COMPRA_URGENTE', 'OTRO']) {
+          const res = await uso(motivo);
+          assert.strictEqual(res.ok, true, `motivo_sin_pedido ${motivo}`);
+          assert.strictEqual(res.fila.motivo_sin_pedido, motivo);
+        }
+        assert.strictEqual((await uso('CUALQUIERA')).codigo, 'ck_intervencion_repuestos_motivo_sin_pedido');
       } finally {
         await client.query('ROLLBACK');
       }

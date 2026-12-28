@@ -82,6 +82,8 @@ export interface RegistrarConsumoParams {
   /** Solo el POST de un consumo lo puede mandar, en un repuesto sin control de stock. */
   costoUnitario?: unknown;
   puedeCargarCostos?: boolean;
+  /** CO1, 8.3: solo el POST de un consumo; ya validado. */
+  motivoSinPedido?: string | null;
 }
 
 /** Registra el consumo: mueve el stock, recalcula los costos y audita. Devuelve el id del consumo. */
@@ -133,10 +135,10 @@ export async function registrarConsumo(client: pg.PoolClient, p: RegistrarConsum
   const insConsumo = await client.query(
     `INSERT INTO intervencion_repuestos (
        intervencion_id, repuesto_id, cantidad, costo_unitario_aplicado, observacion,
-       movimiento_id, registrado_por_usuario_id, creado_en
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+       movimiento_id, registrado_por_usuario_id, creado_en, motivo_sin_pedido
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
      RETURNING id`,
-    [p.intervencionId, p.repuestoId, p.cantidad, costoAplicado, p.observacion, movimientoId, p.usuarioId]
+    [p.intervencionId, p.repuestoId, p.cantidad, costoAplicado, p.observacion, movimientoId, p.usuarioId, p.motivoSinPedido ?? null]
   );
   const consumoId = Number(insConsumo.rows[0].id);
 

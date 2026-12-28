@@ -21,7 +21,7 @@ import {
   registrarConsumo,
   anularConsumo,
 } from './repuestos/consumos.ts';
-import { solicitudDePedido } from './compras/comun.ts';
+import { estadoCompras, solicitudDePedido } from './compras/comun.ts';
 
 const intervencionRepuestosApp = new Hono();
 
@@ -191,7 +191,21 @@ function armarConsumoRespuesta(row: any, tienePermisoCostos: boolean) {
       : null,
     anulado_en: row.anulado_en || null,
     motivo_anulacion: row.motivo_anulacion || null,
+    motivo_sin_pedido: row.motivo_sin_pedido || null,
   };
+}
+
+/** CO1, 8.3: por qué un uso se carga a mano, sin requerimiento. */
+const MOTIVOS_SIN_PEDIDO = ['YA_DISPONIBLE', 'COMPRA_URGENTE', 'OTRO'] as const;
+
+function validarMotivoSinPedido(val: unknown): string | null {
+  if (val === undefined || val === null) return null;
+  if (typeof val !== 'string' || !(MOTIVOS_SIN_PEDIDO as readonly string[]).includes(val)) {
+    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', `motivo_sin_pedido debe ser ${MOTIVOS_SIN_PEDIDO.join(', ')}`, {
+      campo: 'motivo_sin_pedido',
+    });
+  }
+  return val;
 }
 
 /**
@@ -349,6 +363,24 @@ intervencionRepuestosApp.post('/:id/repuestos', async (c) => {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'La observación no puede superar los 500 caracteres');
     }
 
+    // CO1, 8.3: con la función habilitada y la intervención abierta, cargarlo a mano dice por qué.
+    // En una FINALIZADA no se pide (la corrección ya lleva su motivo); con la función apagada, es opcional.
+    const motivoSinPedido = validarMotivoSinPedido(body.motivo_sin_pedido);
+    if (motivoSinPedido === 'OTRO' && !observacion) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Con el motivo «Otro», contá en la observación por qué', {
+        campo: 'observacion',
+      });
+    }
+    const abierta = intervencion.estado === 'EN_PROCESO' || intervencion.estado === 'EN_ESPERA_REPUESTOS';
+    if (motivoSinPedido === null && abierta && (await estadoCompras(client)).habilitado) {
+      throw new ErrorNegocio(
+        422,
+        'MOTIVO_SIN_PEDIDO_REQUERIDO',
+        'Para cargarlo sin requerimiento, elegí el motivo: ya lo tenía mantenimiento, se compró de urgencia u otro',
+        { campo: 'motivo_sin_pedido' }
+      );
+    }
+
     // 4. Registrar el consumo: stock, costos y auditoría
     const consumoId = await registrarConsumo(client, {
       intervencionId: id,
@@ -360,6 +392,7 @@ intervencionRepuestosApp.post('/:id/repuestos', async (c) => {
       motivo,
       costoUnitario: body.costo_unitario,
       puedeCargarCostos: puedeCargarCostos(c),
+      motivoSinPedido,
     });
 
     await client.query('COMMIT');
@@ -712,7 +745,7 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
       new ErrorNegocio(
         409,
         'PEDIDO_YA_SOLICITADO',
-        'Este pedido ya se mandó a compras: solo se pueden cambiar la fecha esperada y la observación. Para corregirlo, cancelalo y pedilo de nuevo.'
+        'Este pedido ya se mandó a administración: solo se pueden cambiar la fecha esperada y la observación. Para corregirlo, cancelalo y pedilo de nuevo.'
       );
 
     // CO1, 3.3: el tipo no se cambia

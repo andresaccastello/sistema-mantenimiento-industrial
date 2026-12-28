@@ -89,6 +89,8 @@ Historial de costos unitarios de cada repuesto según alta, edición, ingreso o 
 ### intervencion_repuestos
 Detalle de repuestos consumidos en una intervención, con soporte para anulación y devolución.
 
+- `motivo_sin_pedido` (`VARCHAR(14)` nula, migración 034, D-046): por qué se cargó a mano, sin requerimiento: `YA_DISPONIBLE`, `COMPRA_URGENTE` u `OTRO` (con `CHECK`). Nulo en los usos que vienen de recibir un pedido o de marcar una tarea.
+
 ### intervencion_costos
 Renglones de costo de una intervención que no son repuestos: mano de obra, servicio externo, transporte, otro y ajuste (D-019). No se editan: se anulan con motivo.
 
@@ -109,8 +111,8 @@ Seguimiento de pedidos de repuestos asociados a una intervención, con estados d
 Las solicitudes de compra que salen por mail a compras (D-046, migración 034). El `id` es el número de solicitud.
 
 - `intervencion_id` (FK, con índice) y `creado_por_usuario_id` (FK), `creado_en`.
-- `destino`: el email de compras del último envío; `responder_a` (nulo): el email de quien la pidió.
-- `asunto`, `texto`, `html` y `csv` (no nulos): lo que se mandó, guardado al crearla; todo reenvío manda lo mismo.
+- `destino`: el email de compras (o de administración) del último envío; `responder_a` (nulo): el email de quien la pidió.
+- `asunto`, `texto`, `html` y `csv` (no nulos): lo que se mandó, guardado al crearla; todo reenvío manda lo mismo, con la marca de reenvío arriba si ya había salido (8.2).
 - `observacion` (nula, hasta 500).
 - `estado_envio`: `PENDIENTE`, `ENVIADO` o `ERROR`, por omisión `PENDIENTE`; `intentos` (0 o más, cuenta los intentos fallidos), `ultimo_error`, `proximo_intento_en` y `enviado_en` (no nulo si es `ENVIADO`). Un índice parcial sobre las pendientes sirve al disparador.
 

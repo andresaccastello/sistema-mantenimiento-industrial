@@ -1,6 +1,7 @@
 /**
- * Etapa CO1, 3.8: el mail de la solicitud de compra. Puro: arma asunto, texto y HTML, que se
- * guardan al crear la solicitud. Sin links al sistema: compras no entra.
+ * Etapa CO1, 3.8 y 8.1: el mail del requerimiento de materiales (en el código, la solicitud de compra).
+ * Puro: arma asunto, texto y HTML, que se guardan al crear la solicitud. Sin links al sistema:
+ * administración no entra. La marca de reenvío (8.2) se pone al mandarlo, sobre lo guardado.
  */
 import { cantidadCsv, fechaCsv } from './csvSolicitud.ts';
 
@@ -62,15 +63,15 @@ const SIN_CODIGO = 'sin código';
 
 export function armarMailSolicitud(d: DatosMail): MailArmado {
   const maquina = textoMaquina(d.maquinaCodigo, d.maquinaNombre);
-  const asunto = `Solicitud de compra N.º ${d.solicitud} — Intervención N.º ${d.intervencion} — ${d.maquinaCodigo ?? d.maquinaNombre}`;
+  const asunto = `Requerimiento de materiales N.º ${d.solicitud} — Intervención N.º ${d.intervencion} — ${d.maquinaCodigo ?? d.maquinaNombre}`;
   const avisoIntervencion = (numero: string) =>
-    `Al cargar la orden de compra, anotá el número de intervención: ${numero}. Sirve para que la factura se asocie sola.`;
+    `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
   const avisoAdjunto =
     'El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.';
 
   // --- Texto ---
   const lineas: string[] = [
-    `Solicitud de compra N.º ${d.solicitud}`,
+    `Requerimiento de materiales N.º ${d.solicitud}`,
     `Intervención N.º ${d.intervencion}`,
     '',
     `Pide: ${d.solicitante}`,
@@ -111,7 +112,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     )
     .join('');
   const html = [
-    `<p><strong>Solicitud de compra N.º ${d.solicitud}</strong><br />Intervención N.º ${d.intervencion}</p>`,
+    `<p><strong>Requerimiento de materiales N.º ${d.solicitud}</strong><br />Intervención N.º ${d.intervencion}</p>`,
     `<p>Pide: ${escaparHtml(d.solicitante)}<br />Máquina: ${escaparHtml(maquina)}<br />Sector: ${escaparHtml(d.sector)}</p>`,
     '<table style="border-collapse:collapse">',
     '<thead><tr>',
@@ -128,4 +129,22 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   ].join('');
 
   return { asunto, texto, html };
+}
+
+/** CO1, 8.2: lo que va arriba de un reenvío. */
+export function avisoReenvio(solicitud: number): string {
+  return `Es el mismo requerimiento N.º ${solicitud} que ya te mandamos. Si ya lo cargaste, ignorá este mail.`;
+}
+
+/**
+ * CO1, 8.2: un reenvío de uno que ya salió se distingue: el asunto empieza con "[Reenvío] " y el
+ * texto y el HTML llevan el aviso arriba. Lo demás es lo guardado.
+ */
+export function marcarReenvio(mail: MailArmado, solicitud: number): MailArmado {
+  const aviso = avisoReenvio(solicitud);
+  return {
+    asunto: `[Reenvío] ${mail.asunto}`,
+    texto: `${aviso}\n\n${mail.texto}`,
+    html: `<p><strong>${escaparHtml(aviso)}</strong></p>${mail.html}`,
+  };
 }

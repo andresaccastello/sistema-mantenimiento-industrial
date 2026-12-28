@@ -15,7 +15,7 @@ import { sanitizarError } from '../avisos/transporteEmail.ts';
 import { armarCsvSolicitud, aWindows1252, fechaCsv, nombreArchivoCsv, type RenglonCsv } from './csvSolicitud.ts';
 import { armarMailSolicitud, textoMaquina } from './mailSolicitud.ts';
 import { ESTADOS_PARA_REENVIAR, ESTADOS_PARA_SOLICITAR, estadoCompras } from './comun.ts';
-import { SQL_CANCELADA, enviarSolicitud } from './envio.ts';
+import { ESPERA_REENVIO_MINUTOS, SQL_CANCELADA, enviarSolicitud } from './envio.ts';
 
 /**
  * Etapa CO1, 3.4: las solicitudes de compra de una intervención (D-046).
@@ -31,11 +31,11 @@ const solicitudesCompraApp = new Hono();
 const MAXIMO_RENGLONES = 50;
 
 const noEncontrada = () => new ErrorNegocio(404, 'INTERVENCION_NO_ENCONTRADA', 'Intervención no encontrada');
-const solicitudNoEncontrada = () => new ErrorNegocio(404, 'SOLICITUD_NO_ENCONTRADA', 'La solicitud no existe');
+const solicitudNoEncontrada = () => new ErrorNegocio(404, 'SOLICITUD_NO_ENCONTRADA', 'El requerimiento no existe');
 const noConfigurado = () =>
-  new ErrorNegocio(409, 'COMPRAS_NO_CONFIGURADO', 'Las solicitudes a compras no están configuradas');
+  new ErrorNegocio(409, 'COMPRAS_NO_CONFIGURADO', 'Los requerimientos de materiales no están configurados');
 const solicitudCancelada = () =>
-  new ErrorNegocio(409, 'SOLICITUD_CANCELADA', 'La solicitud se canceló: no se vuelve a mandar');
+  new ErrorNegocio(409, 'SOLICITUD_CANCELADA', 'El requerimiento se canceló: no se vuelve a mandar');
 
 interface IntervencionSolicitudes {
   id: number;
@@ -310,7 +310,7 @@ solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
     const { intervencion, maquina } = await bloquearIntervencion(client, id, usuario);
     validarAutorizacionPedidos(usuario, intervencion);
     if (!ESTADOS_PARA_SOLICITAR.includes(intervencion.estado)) {
-      throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite pedir a compras');
+      throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite pedir materiales');
     }
     const compras = await estadoCompras(client);
     if (!compras.habilitado || !compras.email) throw noConfigurado();
@@ -334,7 +334,7 @@ solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
         throw new ErrorNegocio(409, 'PEDIDO_CERRADO', `El pedido N.º ${pid} ya está cerrado`);
       }
       if (p.solicitud_id !== null || p.estado !== 'PENDIENTE') {
-        throw new ErrorNegocio(409, 'PEDIDO_YA_SOLICITADO', `El pedido N.º ${pid} ya se mandó a compras`);
+        throw new ErrorNegocio(409, 'PEDIDO_YA_SOLICITADO', `El pedido N.º ${pid} ya se mandó a administración`);
       }
       if (p.esperado && p.esperado < hoy) {
         throw invalido(`El pedido N.º ${pid} se espera para el ${fechaCsv(p.esperado)}, antes de hoy: cambiá la fecha`);
@@ -483,7 +483,7 @@ solicitudesCompraApp.post('/:id/solicitudes/:sid/reenviar', async (c) => {
     if (res.rows.length === 0) throw solicitudNoEncontrada();
     if (intervencion.estado === 'CANCELADA' || res.rows[0].cancelada) throw solicitudCancelada();
     if (!ESTADOS_PARA_REENVIAR.includes(intervencion.estado)) {
-      throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite reenviar la solicitud');
+      throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite reenviar el requerimiento');
     }
     const compras = await estadoCompras();
     if (!compras.habilitado) throw noConfigurado();
@@ -491,8 +491,16 @@ solicitudesCompraApp.post('/:id/solicitudes/:sid/reenviar', async (c) => {
     const r = await enviarSolicitud(sid, { modo: 'reenvio', tiempos: TIEMPOS_SMTP_PEDIDO });
     if (r.resultado === 'CANCELADA') throw solicitudCancelada();
     if (r.resultado === 'DESHABILITADO') throw noConfigurado();
+    if (r.resultado === 'RECIENTE') {
+      throw new ErrorNegocio(
+        409,
+        'ENVIO_RECIENTE',
+        `Se envió hace menos de ${ESPERA_REENVIO_MINUTOS} minutos. Antes de repetirlo, preguntales si les llegó.`,
+        { disponible_en: r.disponible_en }
+      );
+    }
     if (r.resultado === 'NO_TOMADA') {
-      throw new ErrorNegocio(409, 'ENVIO_EN_CURSO', 'La solicitud se está mandando en este momento. Probá de nuevo en un rato.');
+      throw new ErrorNegocio(409, 'ENVIO_EN_CURSO', 'El requerimiento se está mandando en este momento. Probá de nuevo en un rato.');
     }
     return c.json({ ...(await leerSolicitud(sid, true)), enviado_ahora: r.resultado === 'ENVIADO' }, 200);
   } catch (err) {

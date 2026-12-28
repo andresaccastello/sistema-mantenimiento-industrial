@@ -90,4 +90,15 @@ ALTER TABLE configuracion_sistema
     ADD CONSTRAINT ck_configuracion_compras_email
     CHECK (compras_email IS NULL OR compras_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
+-- 5. Por qué un uso se cargó a mano, sin requerimiento (8.3). Nulo en los que vienen de recibir
+--    un pedido o de marcar una tarea, y en los de antes.
+ALTER TABLE intervencion_repuestos
+    ADD COLUMN IF NOT EXISTS motivo_sin_pedido VARCHAR(14) NULL;
+
+ALTER TABLE intervencion_repuestos
+    DROP CONSTRAINT IF EXISTS ck_intervencion_repuestos_motivo_sin_pedido;
+ALTER TABLE intervencion_repuestos
+    ADD CONSTRAINT ck_intervencion_repuestos_motivo_sin_pedido
+    CHECK (motivo_sin_pedido IS NULL OR motivo_sin_pedido IN ('YA_DISPONIBLE', 'COMPRA_URGENTE', 'OTRO'));
+
 COMMIT;

@@ -226,6 +226,10 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
     const mailsACompras = () => mensajesSimulados().filter((m) => m.para === COMPRAS);
     const aPendienteYa = (sid: number) =>
       client.query(`UPDATE solicitudes_compra SET proximo_intento_en = NOW() - INTERVAL '1 minute' WHERE id = $1`, [sid]);
+    /** CO1, 8.2: el último envío, hace más de 15 minutos, para poder reenviarla. */
+    const atrasarEnvio = (sid: number) =>
+      client.query(`UPDATE solicitudes_compra SET enviado_en = NOW() - INTERVAL '16 minutes' WHERE id = $1`, [sid]);
+    const avisoReenvio = (sid: number) => `Es el mismo requerimiento N.º ${sid} que ya te mandamos. Si ya lo cargaste, ignorá este mail.`;
     const disparador = async (etiqueta: string) => {
       // Las revisiones diarias, como hechas hoy, para que solo reintente
       await client.query(
@@ -304,7 +308,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       const mails = mailsACompras();
       assert.strictEqual(mails.length, 1, 'Un solo mail a compras');
       const m = mails[0];
-      assert.strictEqual(m.asunto, `Solicitud de compra N.º ${sidMail} — Intervención N.º ${intMail} — ${mCodigo}`);
+      assert.strictEqual(m.asunto, `Requerimiento de materiales N.º ${sidMail} — Intervención N.º ${intMail} — ${mCodigo}`);
       assert.strictEqual(m.responderA, R.email);
       assert.strictEqual(m.adjuntos?.length, 1);
       assert.strictEqual(m.adjuntos![0].nombre, `requerimiento-${sidMail}.csv`);
@@ -313,6 +317,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
 
       // El texto, legible sin abrir el adjunto, y sin links al sistema
       for (const parte of [
+        `Requerimiento de materiales N.º ${sidMail}`,
         'Pide: Resp Prueba',
         `Máquina: ${mCodigo} ${mNombre}`,
         `Sector: Sector SC ${suf}`,
@@ -325,7 +330,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
         '   Código en el sistema contable: sin código',
         `3. Correa ${suf} - lado motor: 1 (unidad)`,
         `Observación: ${observacionGeneral}`,
-        `Al cargar la orden de compra, anotá el número de intervención: ${intMail}. Sirve para que la factura se asocie sola.`,
+        `Al cargarlo en el sistema contable, anotá el número de intervención: ${intMail}. Sirve para que el costo se asocie solo.`,
         'El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.',
       ]) {
         assert.ok(m.texto.includes(parte), `El texto tiene "${parte}"\n${m.texto}`);
@@ -457,7 +462,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       await previsto(tareaInt[1], RC.id, 1, 2);
       await previsto(tareaInt[2], RD.id, 5, 1); // tarea hecha
       await previsto(tareaInt[3], RE.id, 4, 1); // con el uso ya cargado
-      const uso = await pedir('POST', `/api/intervenciones/${intId}/repuestos`, R.token, { repuesto_id: RE.id, cantidad: 4 });
+      const uso = await pedir('POST', `/api/intervenciones/${intId}/repuestos`, R.token, { repuesto_id: RE.id, cantidad: 4, motivo_sin_pedido: 'YA_DISPONIBLE' });
       assert.strictEqual(uso.status, 201, JSON.stringify(uso.cuerpo));
       await client.query('UPDATE intervencion_tarea_repuestos SET consumo_id = $1 WHERE intervencion_tarea_id = $2', [uso.cuerpo.id, tareaInt[3]]);
 
@@ -619,6 +624,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
     // SC-07: reenviar una enviada
     // =========================================================================
     await t.test('SC-07: Reenviar una enviada: mismo número y mismo CSV, aunque el repuesto cambie de nombre', async () => {
+      await atrasarEnvio(sidMail); // 8.2: pasados los 15 minutos
       const antes = await solicitudFila(sidMail);
       const renombrar = await pedir('PUT', `/api/repuestos/${rulemán.id}`, R.token, { nombre: `Rodamiento renombrado ${suf}` });
       assert.strictEqual(renombrar.status, 200, JSON.stringify(renombrar.cuerpo));
@@ -630,15 +636,17 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       assert.strictEqual(r.cuerpo.enviado_ahora, true);
       const m = mailsACompras();
       assert.strictEqual(m.length, 1);
-      assert.strictEqual(m[0].asunto, antes.asunto);
-      assert.strictEqual(m[0].texto, antes.texto);
-      assert.strictEqual(m[0].html, antes.html);
+      // 8.2: con la marca de reenvío; lo demás, lo guardado
+      assert.strictEqual(m[0].asunto, `[Reenvío] ${antes.asunto}`);
+      assert.strictEqual(m[0].texto, `${avisoReenvio(sidMail)}\n\n${antes.texto}`);
+      assert.strictEqual(m[0].html, `<p><strong>${avisoReenvio(sidMail)}</strong></p>${antes.html}`);
       assert.ok(Buffer.from(m[0].adjuntos![0].contenido).equals(Buffer.from(csvMail!)), 'El mismo CSV');
       assert.ok(m[0].texto.includes(`Rulemán 6204 ${suf}`) && !m[0].texto.includes('renombrado'));
       const despues = await solicitudFila(sidMail);
       assert.ok(new Date(despues.enviado_en).getTime() >= new Date(antes.enviado_en).getTime(), 'Actualiza enviado_en');
 
       // Si el reenvío de una enviada falla, sigue ENVIADO y la respuesta lo dice
+      await atrasarEnvio(sidMail);
       simularFallaEmail(true);
       let fallido: Respuesta;
       try {
@@ -911,6 +919,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       const listaFin = await pedir('GET', `/api/intervenciones/${intFin}/solicitudes`, R.token);
       assert.strictEqual(listaFin.cuerpo.solicitudes[0].puede_reenviar, true);
       assert.strictEqual(listaFin.cuerpo.puede_solicitar, false, 'Finalizada: no se piden cosas nuevas');
+      await atrasarEnvio(sFin.id); // 8.2: pasados los 15 minutos
       const okFin = await reenviar(intFin, sFin.id);
       assert.strictEqual(okFin.status, 200, JSON.stringify(okFin.cuerpo));
 
@@ -996,7 +1005,7 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
         assert.deepStrictEqual([fila.estado_envio, fila.ultimo_error], ['ERROR', 'Cancelada antes de enviarse'], `Solicitud ${x.sid}`);
       }
       // La de SC-14 sigue pendiente y el disparador la manda: acá solo cuentan estas tres
-      const asuntos = [a, b, c].map((x) => `Solicitud de compra N.º ${x.sid} — `);
+      const asuntos = [a, b, c].map((x) => `Requerimiento de materiales N.º ${x.sid} — `);
       assert.strictEqual(
         mailsACompras().filter((m) => asuntos.some((s) => m.asunto.startsWith(s))).length,
         0,
@@ -1004,6 +1013,216 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       );
       const lista = await pedir('GET', `/api/intervenciones/${a.intId}/solicitudes`, R.token);
       assert.strictEqual(lista.cuerpo.solicitudes[0].puede_reenviar, false, 'En la pantalla no se ofrece Reenviar');
+    });
+
+    // =========================================================================
+    // SC-17: /publica dice si la función está prendida, sin el email
+    // =========================================================================
+    await t.test('SC-17: compras_habilitado es true con el email y false sin él, y /publica nunca devuelve el email', async () => {
+      const publica = () => pedir('GET', '/api/configuracion/publica', null);
+      const claves = ['actualizado_en', 'archivos_habilitados', 'compras_habilitado', 'nombre_empresa', 'nombre_sistema', 'tiene_logo'];
+      try {
+        await ponerCompras(COMPRAS);
+        const con = await publica();
+        assert.strictEqual(con.status, 200, JSON.stringify(con.cuerpo));
+        assert.strictEqual(con.cuerpo.compras_habilitado, true);
+        assert.deepStrictEqual(Object.keys(con.cuerpo).sort(), claves);
+        assert.ok(!con.bytes.toString('utf-8').toLowerCase().includes(COMPRAS.toLowerCase()), 'Sin el email');
+
+        await ponerCompras(null);
+        const sin = await publica();
+        assert.strictEqual(sin.status, 200, JSON.stringify(sin.cuerpo));
+        assert.strictEqual(sin.cuerpo.compras_habilitado, false);
+        assert.deepStrictEqual(Object.keys(sin.cuerpo).sort(), claves);
+      } finally {
+        await ponerCompras(COMPRAS);
+      }
+    });
+
+    // =========================================================================
+    // SC-18: reenviar sin duplicar
+    // =========================================================================
+    await t.test('SC-18: Reenviar antes de 15 minutos, 409; después, con la marca en asunto, texto y HTML, y el mismo número y CSV', async () => {
+      const intId = await crearIntervencion();
+      const pid = await crearPedido(intId, { descripcion: 'Rodamiento SC18', cantidad: 2 });
+      limpiarMensajesSimulados();
+      const s = await solicitarOk(intId, { pedido_ids: [pid] });
+      const [original] = mailsACompras();
+      const guardada = await solicitudFila(s.id);
+
+      // Recién enviada: 409 con desde cuándo se puede, y no sale nada
+      limpiarMensajesSimulados();
+      const pronto = await reenviar(intId, s.id);
+      assert.deepStrictEqual([pronto.status, pronto.cuerpo.codigo], [409, 'ENVIO_RECIENTE'], JSON.stringify(pronto.cuerpo));
+      const disponible = new Date(pronto.cuerpo.disponible_en).getTime();
+      assert.ok(
+        Math.abs(disponible - (new Date(guardada.enviado_en).getTime() + 15 * 60 * 1000)) < 1000,
+        `disponible_en, 15 minutos después del envío: ${pronto.cuerpo.disponible_en}`
+      );
+      assert.strictEqual(mailsACompras().length, 0, 'No sale nada');
+      assert.deepStrictEqual(await solicitudFila(s.id), guardada, 'No cambia nada');
+
+      // A los 14 minutos, todavía no
+      await client.query(`UPDATE solicitudes_compra SET enviado_en = NOW() - INTERVAL '14 minutes' WHERE id = $1`, [s.id]);
+      const catorce = await reenviar(intId, s.id);
+      assert.deepStrictEqual([catorce.status, catorce.cuerpo.codigo], [409, 'ENVIO_RECIENTE']);
+      assert.strictEqual(mailsACompras().length, 0);
+
+      // Pasados los 15: sale, con la marca
+      await atrasarEnvio(s.id);
+      const antes = await solicitudFila(s.id);
+      const r = await reenviar(intId, s.id);
+      assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+      assert.deepStrictEqual([r.cuerpo.id, r.cuerpo.estado_envio, r.cuerpo.enviado_ahora], [s.id, 'ENVIADO', true]);
+      const mails = mailsACompras();
+      assert.strictEqual(mails.length, 1);
+      const m = mails[0];
+      const aviso = avisoReenvio(s.id);
+      assert.ok(m.asunto.startsWith('[Reenvío] '));
+      assert.strictEqual(m.asunto, `[Reenvío] ${original.asunto}`);
+      assert.ok(m.texto.startsWith(aviso), m.texto);
+      assert.strictEqual(m.texto, `${aviso}\n\n${original.texto}`);
+      assert.ok(m.html.startsWith(`<p><strong>${aviso}</strong></p>`), m.html);
+      assert.strictEqual(m.html, `<p><strong>${aviso}</strong></p>${original.html}`);
+      assert.ok(original.asunto.includes(`N.º ${s.id} `), 'El mismo número');
+      assert.strictEqual(m.adjuntos![0].nombre, original.adjuntos![0].nombre);
+      assert.ok(Buffer.from(m.adjuntos![0].contenido).equals(Buffer.from(original.adjuntos![0].contenido)), 'El mismo CSV');
+      assert.deepStrictEqual([m.para, m.responderA], [original.para, original.responderA]);
+
+      // Lo guardado no cambia: solo la hora del último envío
+      const despues = await solicitudFila(s.id);
+      assert.deepStrictEqual(
+        [despues.asunto, despues.texto, despues.html, despues.csv, despues.estado_envio],
+        [guardada.asunto, guardada.texto, guardada.html, guardada.csv, 'ENVIADO']
+      );
+      assert.ok(new Date(despues.enviado_en).getTime() > new Date(antes.enviado_en).getTime(), 'Actualiza enviado_en');
+
+      // Y vuelve a esperar 15 minutos
+      const otraVez = await reenviar(intId, s.id);
+      assert.deepStrictEqual([otraVez.status, otraVez.cuerpo.codigo], [409, 'ENVIO_RECIENTE']);
+    });
+
+    // =========================================================================
+    // SC-19: "Intentar ahora" en una que no salió
+    // =========================================================================
+    await t.test('SC-19: Intentar ahora en PENDIENTE y en ERROR: sin espera y sin la marca', async () => {
+      const crearSinSalir = async (descripcion: string) => {
+        const intId = await crearIntervencion();
+        const pid = await crearPedido(intId, { descripcion, cantidad: 1 });
+        simularFallaEmail(true);
+        try {
+          const s = await solicitarOk(intId, { pedido_ids: [pid] });
+          assert.strictEqual(s.estado_envio, 'PENDIENTE');
+          return { intId, sid: s.id as number };
+        } finally {
+          simularFallaEmail(false);
+        }
+      };
+      const pendiente = await crearSinSalir('Filtro SC19');
+      const conError = await crearSinSalir('Correa SC19');
+      await client.query(
+        `UPDATE solicitudes_compra SET estado_envio = 'ERROR', intentos = 5, proximo_intento_en = NULL WHERE id = $1`,
+        [conError.sid]
+      );
+
+      for (const [estado, x] of [['PENDIENTE', pendiente], ['ERROR', conError]] as const) {
+        const guardada = await solicitudFila(x.sid);
+        assert.strictEqual(guardada.estado_envio, estado);
+        if (estado === 'PENDIENTE') {
+          assert.ok(new Date(guardada.proximo_intento_en).getTime() > Date.now(), 'El próximo intento todavía no llegó');
+        }
+        limpiarMensajesSimulados();
+        const r = await reenviar(x.intId, x.sid);
+        assert.strictEqual(r.status, 200, `${estado}: ${JSON.stringify(r.cuerpo)}`);
+        assert.deepStrictEqual([r.cuerpo.estado_envio, r.cuerpo.enviado_ahora], ['ENVIADO', true], estado);
+        const mails = mailsACompras();
+        assert.strictEqual(mails.length, 1, estado);
+        assert.ok(!mails[0].asunto.startsWith('[Reenvío]'), `${estado}: sin la marca`);
+        assert.deepStrictEqual([mails[0].asunto, mails[0].texto, mails[0].html], [guardada.asunto, guardada.texto, guardada.html], estado);
+      }
+    });
+
+    // =========================================================================
+    // SC-20: usos sin requerimiento
+    // =========================================================================
+    await t.test('SC-20: Uso sin requerimiento: sin motivo, 422; cada motivo anda; OTRO sin observación, 422; finalizada y función apagada, como hoy', async () => {
+      await ponerCompras(COMPRAS);
+      const rep = await crearRepuesto();
+      const intId = await crearIntervencion();
+      const usar = (body: Record<string, unknown>, int = intId, token = R.token) =>
+        pedir('POST', `/api/intervenciones/${int}/repuestos`, token, { repuesto_id: rep.id, cantidad: 1, ...body });
+      const usos = async (int: number) =>
+        Number((await client.query('SELECT count(*)::int AS n FROM intervencion_repuestos WHERE intervencion_id = $1', [int])).rows[0].n);
+
+      // Con la función prendida y la intervención abierta, el motivo es obligatorio
+      const sinMotivo = await usar({});
+      assert.deepStrictEqual(
+        [sinMotivo.status, sinMotivo.cuerpo.codigo, sinMotivo.cuerpo.campo],
+        [422, 'MOTIVO_SIN_PEDIDO_REQUERIDO', 'motivo_sin_pedido'],
+        JSON.stringify(sinMotivo.cuerpo)
+      );
+      for (const [caso, body] of [
+        ['motivo que no existe', { motivo_sin_pedido: 'CUALQUIERA' }],
+        ['motivo que no es texto', { motivo_sin_pedido: true }],
+        ['OTRO sin observación', { motivo_sin_pedido: 'OTRO' }],
+        ['OTRO con la observación en blanco', { motivo_sin_pedido: 'OTRO', observacion: '   ' }],
+      ] as const) {
+        const r = await usar(body);
+        assert.deepStrictEqual([r.status, r.cuerpo.codigo], [422, 'DATOS_INVALIDOS'], `${caso}: ${JSON.stringify(r.cuerpo)}`);
+      }
+      assert.strictEqual(await usos(intId), 0, 'No se cargó nada');
+
+      for (const [motivo, observacion] of [
+        ['YA_DISPONIBLE', null],
+        ['COMPRA_URGENTE', null],
+        ['OTRO', 'Lo prestó otra planta'],
+      ] as const) {
+        const r = await usar({ motivo_sin_pedido: motivo, ...(observacion ? { observacion } : {}) });
+        assert.strictEqual(r.status, 201, `${motivo}: ${JSON.stringify(r.cuerpo)}`);
+        assert.strictEqual(r.cuerpo.motivo_sin_pedido, motivo);
+      }
+      // Lo que se carga al recibir no lleva motivo
+      const pid = await crearPedido(intId, { repuesto_id: rep.id, cantidad: 1 });
+      const rec = await pedir('POST', `/api/intervenciones/${intId}/pedidos/${pid}/recibir`, R.token, { usar: { cantidad: 1 } });
+      assert.strictEqual(rec.status, 200, JSON.stringify(rec.cuerpo));
+      const lista = await pedir('GET', `/api/intervenciones/${intId}/repuestos`, R.token);
+      assert.strictEqual(lista.status, 200, JSON.stringify(lista.cuerpo));
+      assert.deepStrictEqual(
+        lista.cuerpo.consumos.map((x: any) => [x.id === rec.cuerpo.consumo_id, x.motivo_sin_pedido, x.observacion]),
+        [
+          [false, 'YA_DISPONIBLE', null],
+          [false, 'COMPRA_URGENTE', null],
+          [false, 'OTRO', 'Lo prestó otra planta'],
+          [true, null, `Pedido N.º ${pid}`],
+        ],
+        'El GET devuelve el motivo'
+      );
+
+      // En una finalizada no se pide: la corrección lleva su motivo, como hoy
+      const fin = await crearIntervencion();
+      const finalizada = await pedir('POST', `/api/intervenciones/${fin}/finalizar`, R.token, {
+        estado_esperado: 'EN_PROCESO', trabajo_realizado: 'Arreglo SC-20', ejecucion: 'INTERNA',
+      });
+      assert.strictEqual(finalizada.status, 200, JSON.stringify(finalizada.cuerpo));
+      const enFin = await usar({ motivo: 'Faltó cargarlo' }, fin, A.token);
+      assert.strictEqual(enFin.status, 201, JSON.stringify(enFin.cuerpo));
+      assert.strictEqual(enFin.cuerpo.motivo_sin_pedido, null);
+
+      // Con la función apagada, como hoy: sin motivo anda, y si viene se guarda
+      try {
+        await ponerCompras(null);
+        const apagada = await crearIntervencion();
+        const comoHoy = await usar({}, apagada);
+        assert.strictEqual(comoHoy.status, 201, JSON.stringify(comoHoy.cuerpo));
+        assert.strictEqual(comoHoy.cuerpo.motivo_sin_pedido, null);
+        const conMotivo = await usar({ motivo_sin_pedido: 'COMPRA_URGENTE' }, apagada);
+        assert.strictEqual(conMotivo.status, 201, JSON.stringify(conMotivo.cuerpo));
+        assert.strictEqual(conMotivo.cuerpo.motivo_sin_pedido, 'COMPRA_URGENTE');
+        const malo = await usar({ motivo_sin_pedido: 'CUALQUIERA' }, apagada);
+        assert.deepStrictEqual([malo.status, malo.cuerpo.codigo], [422, 'DATOS_INVALIDOS']);
+      } finally {
+        await ponerCompras(COMPRAS);
+      }
     });
 
     // =========================================================================

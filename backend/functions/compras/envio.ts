@@ -2,6 +2,7 @@ import { pool } from '../db.ts';
 import { obtenerTransporteEmail, sanitizarError, type TiemposSmtp } from '../avisos/transporteEmail.ts';
 import { aWindows1252, nombreArchivoCsv } from './csvSolicitud.ts';
 import { estadoCompras, type EstadoEnvioSolicitud } from './comun.ts';
+import { marcarReenvio } from './mailSolicitud.ts';
 
 /**
  * CO1, 3.7: el envío de una solicitud de compra.
@@ -10,11 +11,15 @@ import { estadoCompras, type EstadoEnvioSolicitud } from './comun.ts';
  * - Los mismos tiempos entre intentos que los avisos; a los 5 intentos, ERROR. No vence.
  * - Una solicitud de una intervención cancelada o eliminada, o con todos sus pedidos cancelados,
  *   no se manda: si estaba PENDIENTE, pasa a ERROR con "Cancelada antes de enviarse".
+ * - 8.2: una que ya salió no se reenvía hasta 15 minutos después del último envío, y el reenvío
+ *   lleva la marca. Una que nunca salió se manda sin espera y sin marca.
  */
 
 export const INTENTOS_MAXIMOS = 5;
 const ESPERA_MINUTOS = [1, 5, 15, 60];
 export const ERROR_CANCELADA = 'Cancelada antes de enviarse';
+/** CO1, 8.2: lo que tiene que pasar desde el último envío para reenviarla. */
+export const ESPERA_REENVIO_MINUTOS = 15;
 
 export type ResultadoEnvio =
   /** Salió. */
@@ -26,11 +31,15 @@ export type ResultadoEnvio =
   /** Cancelada antes de enviarse: no se manda. */
   | 'CANCELADA'
   /** Sin email de compras o sin correo: no se intenta. */
-  | 'DESHABILITADO';
+  | 'DESHABILITADO'
+  /** 8.2: ya salió hace menos de 15 minutos: no se reenvía. */
+  | 'RECIENTE';
 
 export interface ResultadoEnvioSolicitud {
   resultado: ResultadoEnvio;
   estado_envio: EstadoEnvioSolicitud | null;
+  /** Con RECIENTE: desde cuándo se puede reenviar (ISO). */
+  disponible_en?: string;
 }
 
 export interface OpcionesEnvio {
@@ -57,7 +66,9 @@ export async function enviarSolicitud(id: number, opciones: OpcionesEnvio): Prom
         : '';
     const res = await client.query(
       `SELECT s.id, s.asunto, s.texto, s.html, s.csv, s.responder_a, s.estado_envio, s.intentos,
-              ${SQL_CANCELADA} AS cancelada
+              ${SQL_CANCELADA} AS cancelada,
+              (s.enviado_en > NOW() - make_interval(mins => ${ESPERA_REENVIO_MINUTOS})) AS reciente,
+              s.enviado_en + make_interval(mins => ${ESPERA_REENVIO_MINUTOS}) AS disponible_en
        FROM solicitudes_compra s
        JOIN intervenciones i ON i.id = s.intervencion_id
        WHERE s.id = $1 ${filtroPendiente}
@@ -82,6 +93,12 @@ export async function enviarSolicitud(id: number, opciones: OpcionesEnvio): Prom
       return { resultado: 'CANCELADA', estado_envio: estadoActual === 'PENDIENTE' ? 'ERROR' : estadoActual };
     }
 
+    // 8.2: con la fila tomada, para que dos reenvíos seguidos no salgan los dos
+    if (estadoActual === 'ENVIADO' && s.reciente) {
+      await client.query('COMMIT');
+      return { resultado: 'RECIENTE', estado_envio: estadoActual, disponible_en: new Date(s.disponible_en).toISOString() };
+    }
+
     const compras = await estadoCompras(client);
     const transporte = compras.habilitado ? obtenerTransporteEmail(opciones.tiempos) : null;
     if (!compras.habilitado || !compras.email || !transporte) {
@@ -89,12 +106,15 @@ export async function enviarSolicitud(id: number, opciones: OpcionesEnvio): Prom
       return { resultado: 'DESHABILITADO', estado_envio: estadoActual };
     }
 
+    // 8.2: el reenvío de una que ya salió se distingue; la que nunca salió va como se guardó
+    const guardado = { asunto: s.asunto as string, texto: s.texto as string, html: s.html as string };
+    const mail = estadoActual === 'ENVIADO' ? marcarReenvio(guardado, Number(s.id)) : guardado;
     try {
       await transporte.enviar({
         para: compras.email,
-        asunto: s.asunto,
-        texto: s.texto,
-        html: s.html,
+        asunto: mail.asunto,
+        texto: mail.texto,
+        html: mail.html,
         ...(s.responder_a ? { responderA: s.responder_a } : {}),
         adjuntos: [
           { nombre: nombreArchivoCsv(Number(s.id)), contenido: aWindows1252(s.csv), tipo: 'text/csv; charset=windows-1252' },
