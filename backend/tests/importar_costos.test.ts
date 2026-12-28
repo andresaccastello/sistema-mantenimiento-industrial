@@ -551,7 +551,10 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
 
       const fc = todos.items.find((x: any) => x.numero === N + 50);
       assert.deepStrictEqual(
-        { ...fc, id: 0, importacion_id: 0, creado_en: '', renglones: fc.renglones.map((x: any) => ({ ...x, id: 0 })) },
+        {
+          ...fc, id: 0, importacion_id: 0, creado_en: '',
+          renglones: fc.renglones.map((x: any) => ({ ...x, id: 0, asignacion: { ...x.asignacion, actualizado_en: '' } })),
+        },
         {
           id: 0, importacion_id: 0, tipo: 'FC', letra: 'A', punto_venta: 6, numero: N + 50, fecha: '2001-01-01',
           proveedor: { id: provA.id, nombre: `Rodamientos Ejemplo ${suf}` }, proveedor_codigo: provA.codigo,
@@ -561,6 +564,10 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
             id: 0, orden: 1, intervencion_numero: intVig, intervencion_id: intVig, intervencion_estado: 'VALIDA',
             requerimiento: null, repuesto: null, articulo_codigo: null, descripcion: 'Rulemán', cantidad: 1,
             costo_unitario: 10, costo_total: 10,
+            asignacion: {
+              estado: 'ASIGNADO', motivo_pendiente: null, intervencion: { id: intVig, eliminada: false }, repuesto: null,
+              tipo_gasto: 'SERVICIO_EXTERNO', manual: false, motivo: null, usuario: null, actualizado_en: '',
+            },
           }],
         }
       );

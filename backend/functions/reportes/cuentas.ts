@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { parseId } from '../validations.ts';
 import { ErrorNegocio } from '../intervenciones/errores.ts';
+import { SQL_USO_ESPERA_COSTO } from '../compras/recibidos.ts';
 
 /**
  * GR1, 1: las cuentas de /indicadores y /costos, sacadas a funciones que reciben desde y hasta.
@@ -288,6 +289,29 @@ export function consultaGastos(
       )
     `;
   return { sqlGastos, params: [desde, hasta, ...params] };
+}
+
+/** D-048, 6.5: los usos de la selección, en el período, que todavía esperan su costo. */
+export async function usosSinSuCosto(
+  db: Db,
+  alcance: AlcanceReporte,
+  seleccion: Seleccion,
+  desde: string,
+  hasta: string
+): Promise<number> {
+  const { condiciones, params } = filtrosMaquina(alcance, seleccion, 3);
+  const r = await db.query(
+    `SELECT count(*)::int AS n
+     FROM intervencion_repuestos ir
+     JOIN intervenciones i ON i.id = ir.intervencion_id
+     JOIN maquinas m ON m.id = i.maquina_id
+     JOIN sectores s ON s.id = m.sector_id
+     WHERE ${['i.eliminado_en IS NULL', ...condiciones].join(' AND ')}
+       AND ir.creado_en >= $1::timestamptz AND ir.creado_en <= $2::timestamptz
+       AND ${SQL_USO_ESPERA_COSTO}`,
+    [desde, hasta, ...params]
+  );
+  return Number(r.rows[0].n);
 }
 
 /** El total, las intervenciones y el importe por tipo de /costos. */

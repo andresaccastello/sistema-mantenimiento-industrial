@@ -4,10 +4,22 @@ import { getUserScope } from '../middleware.ts';
 import { parseId } from '../validations.ts';
 import { responderError, ErrorNegocio } from '../intervenciones/errores.ts';
 import { validarIntervaloReporte } from '../intervalos.ts';
+import { nombreComprobante } from '../compras/asignarCostos.ts';
 import { leerMaquinaId } from './cuentas.ts';
 
 function numeroONull(v: unknown): number | null {
   return v === null || v === undefined ? null : Number(v);
+}
+
+/** Uno del catálogo, o como vino en el comprobante si no está (id nulo). */
+interface ProveedorCompra {
+  id: number | null;
+  nombre: string;
+}
+
+function proveedorDeFila(r: any): ProveedorCompra | null {
+  if (r.proveedor_id !== null) return { id: Number(r.proveedor_id), nombre: r.proveedor_nombre };
+  return r.proveedor_recibido ? { id: null, nombre: r.proveedor_recibido } : null;
 }
 
 /**
@@ -15,7 +27,11 @@ function numeroONull(v: unknown): number | null {
  * Lo que se compró en el período (D-029). Una compra es:
  * 1. un movimiento INGRESO con proveedor, o que viene de un pedido (un pedido recibido es
  *    compra siempre, aunque no tenga proveedor: va en "Sin proveedor");
- * 2. un pedido RECIBIDO sin movimiento: un repuesto sin stock, o uno de texto libre.
+ * 2. un pedido RECIBIDO sin movimiento: un repuesto sin stock, o uno de texto libre;
+ * 3. cada renglón de una factura, nota de débito o nota de crédito recibida del sistema contable
+ *    (D-048), esté asignado, en stock o por revisar. Un remito interno no es una compra, y lo que
+ *    se descartó tampoco cuenta.
+ * Un pedido que fue en un requerimiento no cuenta, aunque haya entrado al stock: su compra es la factura.
  * Un pedido que entró al stock cuenta por su movimiento, una sola vez. El uso de algo
  * comprado no es otra compra. Los ingresos manuales sin proveedor no son compra: se cuentan aparte.
  */
@@ -67,24 +83,37 @@ export async function reporteCompras(c: Context) {
          -- 1. Ingresos al stock con proveedor, o de un pedido
          SELECT 1 AS clase, ms.id, ms.realizado_en AS momento, ms.proveedor_id, ms.comprobante,
                 ms.repuesto_id, NULL::text AS descripcion, ms.cantidad, ms.costo_unitario,
-                'STOCK'::text AS origen, pr.intervencion_id
+                'STOCK'::text AS origen, pr.intervencion_id,
+                ROUND(ms.cantidad * ms.costo_unitario, 2) AS importe, NULL::text AS proveedor_recibido,
+                NULL::text AS c_tipo, NULL::text AS c_letra, NULL::integer AS c_punto_venta, NULL::bigint AS c_numero
          FROM movimientos_stock ms
          LEFT JOIN pedidos_repuesto pr ON pr.movimiento_id = ms.id
-         WHERE ms.tipo = 'INGRESO' AND (ms.proveedor_id IS NOT NULL OR pr.id IS NOT NULL)
+         WHERE ms.tipo = 'INGRESO' AND (ms.proveedor_id IS NOT NULL OR pr.id IS NOT NULL) AND pr.solicitud_id IS NULL
          UNION ALL
          -- 2. Pedidos recibidos sin ingreso al stock
          SELECT 2, pr.id, pr.recibido_en, pr.proveedor_id, pr.comprobante,
                 pr.repuesto_id, pr.descripcion, pr.cantidad, pr.costo_unitario,
-                'INTERVENCION'::text, pr.intervencion_id
+                'INTERVENCION'::text, pr.intervencion_id,
+                ROUND(pr.cantidad * pr.costo_unitario, 2), NULL::text, NULL::text, NULL::text, NULL::integer, NULL::bigint
          FROM pedidos_repuesto pr
-         WHERE pr.estado = 'RECIBIDO' AND pr.movimiento_id IS NULL
+         WHERE pr.estado = 'RECIBIDO' AND pr.movimiento_id IS NULL AND pr.solicitud_id IS NULL
+         UNION ALL
+         -- 3. Lo recibido del sistema contable, por la fecha del comprobante
+         SELECT 3, cr.id, cc.fecha::timestamp AT TIME ZONE (SELECT zona FROM zona), cc.proveedor_id, NULL::text,
+                ra.repuesto_id, cr.descripcion, cr.cantidad, cr.costo_unitario,
+                CASE WHEN ra.estado = 'STOCK' THEN 'STOCK' ELSE 'INTERVENCION' END, ra.intervencion_id,
+                cr.costo_total, COALESCE(cc.proveedor_nombre, cc.proveedor_cuit), cc.tipo, cc.letra, cc.punto_venta, cc.numero
+         FROM comprobante_renglones cr
+         JOIN comprobantes_costo cc ON cc.id = cr.comprobante_id
+         LEFT JOIN renglon_asignaciones ra ON ra.renglon_id = cr.id
+         WHERE cc.tipo IN ('FC', 'ND', 'NC') AND ra.estado IS DISTINCT FROM 'DESCARTADO'
        )
        SELECT to_char((x.momento AT TIME ZONE z.zona)::date, 'YYYY-MM-DD') AS fecha,
               x.clase, x.id, x.proveedor_id, p.nombre AS proveedor_nombre, x.comprobante,
               r.id AS repuesto_id, r.codigo AS repuesto_codigo, r.nombre AS repuesto_nombre,
               COALESCE(r.unidad, 'unidad') AS unidad, x.descripcion,
-              x.cantidad, x.costo_unitario, ROUND(x.cantidad * x.costo_unitario, 2) AS importe,
-              x.origen, i.id AS intervencion_id, m.id AS maquina_id, m.codigo AS maquina_codigo
+              x.cantidad, x.costo_unitario, x.importe, x.proveedor_recibido,
+              x.c_tipo, x.c_letra, x.c_punto_venta, x.c_numero, x.origen, i.id AS intervencion_id, m.id AS maquina_id, m.codigo AS maquina_codigo
        FROM compras x
        CROSS JOIN zona z
        LEFT JOIN proveedores p ON p.id = x.proveedor_id
@@ -115,8 +144,11 @@ export async function reporteCompras(c: Context) {
 
     const filas = res.rows.map((r) => ({
       fecha: r.fecha as string,
-      proveedor: r.proveedor_id === null ? null : { id: Number(r.proveedor_id), nombre: r.proveedor_nombre as string },
-      comprobante: (r.comprobante as string | null) || null,
+      proveedor: proveedorDeFila(r),
+      comprobante:
+        r.c_tipo === null
+          ? (r.comprobante as string | null) || null
+          : nombreComprobante({ tipo: r.c_tipo, letra: r.c_letra, punto_venta: Number(r.c_punto_venta), numero: Number(r.c_numero) }),
       repuesto:
         r.repuesto_id === null
           ? null
@@ -136,11 +168,11 @@ export async function reporteCompras(c: Context) {
     }));
 
     // Por proveedor: importe de mayor a menor; sin proveedor, como uno más (proveedor null)
-    const grupos = new Map<string, { proveedor: { id: number; nombre: string } | null; compras: number; importe: number }>();
+    const grupos = new Map<string, { proveedor: ProveedorCompra | null; compras: number; importe: number }>();
     let total = 0;
     let sinCosto = 0;
     for (const f of filas) {
-      const clave = f.proveedor ? String(f.proveedor.id) : 'sin';
+      const clave = !f.proveedor ? 'sin' : f.proveedor.id !== null ? String(f.proveedor.id) : `nombre:${f.proveedor.nombre.trim().toUpperCase()}`;
       let g = grupos.get(clave);
       if (!g) {
         g = { proveedor: f.proveedor, compras: 0, importe: 0 };

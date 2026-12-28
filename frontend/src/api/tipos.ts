@@ -1228,6 +1228,8 @@ export interface ReporteCostosRespuesta {
   hasta: string;
   total: number;
   intervenciones: number;
+  /** CO3 (D-048): los usos de la selección que esperan su costo del sistema contable. */
+  costos_pendientes: number;
   por_tipo: {
     repuestos: number;
     mano_obra: number;

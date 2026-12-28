@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { pool } from '../db.ts';
 import { jwtVerify, dbVerify, requirePermission } from '../middleware.ts';
 import { ErrorNegocio, responderError } from '../intervenciones/errores.ts';
@@ -7,11 +7,24 @@ import { parseEnteroTexto } from '../validations.ts';
 import { estadoCompras } from './comun.ts';
 import { importarCostos } from './importarCostos.ts';
 import { TIPOS_COMPROBANTE } from './leerCostos.ts';
+import { ESTADOS_ASIGNACION } from './asignarCostos.ts';
+import {
+  SQL_ASIGNACION_COLUMNAS,
+  SQL_ASIGNACION_JOINS,
+  armarAsignacion,
+  costosPorRevisar,
+  decidirRenglon,
+  opcionesRenglon,
+  volverAAutomatico,
+} from './revisarCostos.ts';
 
 /**
  * Etapa CO2, 4 (D-047): los costos recibidos del sistema contable, en /api/costos-recibidos.
  * - POST /importaciones (CONFIGURACION_GESTIONAR): sube un archivo; con ?simular=true no guarda nada.
  * - GET  /importaciones, GET /importaciones/:id y GET /comprobantes (REPUESTOS_GESTIONAR).
+ * Etapa CO3, 3 y 5.4 (D-048), en revisarCostos.ts:
+ * - GET /por-revisar y GET /renglones/:id/opciones (REPUESTOS_GESTIONAR);
+ * - PUT y DELETE /renglones/:id/asignacion (COSTOS_REGISTRAR y REPUESTOS_GESTIONAR).
  * Con la función apagada (como la CO1), todo da 409 COMPRAS_NO_CONFIGURADO.
  */
 const costosRecibidosApp = new Hono();
@@ -56,6 +69,16 @@ function fechaConsulta(valor: string | undefined, campo: string): string | null 
   return valor;
 }
 
+/** Con la función apagada, 409. */
+const siHabilitada: MiddlewareHandler = async (c, next) => {
+  try {
+    await exigirHabilitada();
+  } catch (err) {
+    return responderError(c, err);
+  }
+  await next();
+};
+
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 const SQL_IMPORTACION = `
@@ -80,6 +103,9 @@ function armarImportacion(row: any, conDetalle: boolean) {
     con_error: Number(row.con_error),
     renglones: Number(detalle.renglones ?? 0),
     sin_intervencion: Number(detalle.sin_intervencion ?? 0),
+    asignados: Number(detalle.asignados ?? 0),
+    por_revisar: Number(detalle.por_revisar ?? 0),
+    al_stock: Number(detalle.al_stock ?? 0),
     total: Number(detalle.total ?? 0),
     creado_en: iso(row.creado_en),
     creado_por: row.u_id ? { id: Number(row.u_id), nombre: row.u_nombre, apellido: row.u_apellido } : null,
@@ -175,6 +201,11 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
       intervencion = parseEnteroTexto(rawIntervencion, 1);
       if (intervencion === null) throw invalido('intervencion tiene que ser un número de intervención', 'intervencion');
     }
+    const rawEstado = c.req.query('estado');
+    if (rawEstado !== undefined && rawEstado !== '' && !(ESTADOS_ASIGNACION as readonly string[]).includes(rawEstado)) {
+      throw invalido(`estado tiene que ser ${ESTADOS_ASIGNACION.join(', ')}`, 'estado');
+    }
+    const estado = rawEstado || null;
     const sinIntervencion = booleanoConsulta(c.req.query('sin_intervencion'), 'sin_intervencion');
 
     const condiciones: string[] = [];
@@ -194,7 +225,19 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
     if (intervencion !== null) {
       params.push(intervencion);
       condiciones.push(
-        `EXISTS (SELECT 1 FROM comprobante_renglones ri WHERE ri.comprobante_id = cc.id AND ri.intervencion_numero = $${params.length})`
+        `EXISTS (
+           SELECT 1 FROM comprobante_renglones ri LEFT JOIN renglon_asignaciones ra ON ra.renglon_id = ri.id
+           WHERE ri.comprobante_id = cc.id AND (ri.intervencion_numero = $${params.length} OR ra.intervencion_id = $${params.length})
+         )`
+      );
+    }
+    if (estado) {
+      params.push(estado);
+      condiciones.push(
+        `EXISTS (
+           SELECT 1 FROM comprobante_renglones re JOIN renglon_asignaciones ra ON ra.renglon_id = re.id
+           WHERE re.comprobante_id = cc.id AND ra.estado = $${params.length}
+         )`
       );
     }
     if (sinIntervencion) condiciones.push(SQL_SIN_INTERVENCION);
@@ -223,8 +266,10 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
                       r.articulo_codigo, r.descripcion, r.cantidad, r.costo_unitario, r.costo_total,
                       iv.eliminado_en AS iv_eliminado_en,
                       (r.intervencion_id IS NULL AND r.intervencion_numero IS NOT NULL
-                        AND EXISTS (SELECT 1 FROM intervenciones ix WHERE ix.id = r.intervencion_numero AND ix.eliminado_en IS NOT NULL)) AS numero_eliminada
+                        AND EXISTS (SELECT 1 FROM intervenciones ix WHERE ix.id = r.intervencion_numero AND ix.eliminado_en IS NOT NULL)) AS numero_eliminada,
+                      ${SQL_ASIGNACION_COLUMNAS}
                FROM comprobante_renglones r
+               ${SQL_ASIGNACION_JOINS}
                LEFT JOIN intervenciones iv ON iv.id = r.intervencion_id
                LEFT JOIN repuestos rep ON rep.id = r.repuesto_id
                WHERE r.comprobante_id = ANY($1::bigint[])
@@ -253,6 +298,7 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
         cantidad: Number(r.cantidad),
         costo_unitario: Number(r.costo_unitario),
         costo_total: Number(r.costo_total),
+        asignacion: armarAsignacion(r),
       };
       const lista = porComprobante.get(cid);
       if (lista) lista.push(item);
@@ -289,5 +335,12 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
     return responderError(c, err);
   }
 });
+
+// CO3: revisar lo recibido
+costosRecibidosApp.get('/por-revisar', requirePermission('REPUESTOS_GESTIONAR'), siHabilitada, costosPorRevisar);
+costosRecibidosApp.get('/renglones/:id/opciones', requirePermission('REPUESTOS_GESTIONAR'), siHabilitada, opcionesRenglon);
+const revisar = [requirePermission('REPUESTOS_GESTIONAR'), requirePermission('COSTOS_REGISTRAR'), siHabilitada] as const;
+costosRecibidosApp.put('/renglones/:id/asignacion', ...revisar, decidirRenglon);
+costosRecibidosApp.delete('/renglones/:id/asignacion', ...revisar, volverAAutomatico);
 
 export default costosRecibidosApp;

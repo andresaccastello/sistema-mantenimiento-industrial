@@ -12,6 +12,7 @@ import { reporteRutinas } from './rutinas/reporte.ts';
 import { reporteEvolucion } from './reportes/evolucion.ts';
 import {
   consultaGastos,
+  usosSinSuCosto,
   cuentasIntervenciones,
   disponibilidadDe,
   fueraDeAlcance,
@@ -456,6 +457,7 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
         importe_total: hasVeCostos ? 0 : null,
         por_repuesto: [],
         por_maquina: [],
+        costos_pendientes: 0,
       });
 
     if (scope !== 'TODAS') {
@@ -524,8 +526,8 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
 
     // 2. Por repuesto
     const orderRepuesto = hasVeCostos
-      ? 'ORDER BY importe DESC, r.nombre ASC'
-      : 'ORDER BY cantidad DESC, r.nombre ASC';
+      ? 'ORDER BY importe DESC, r.nombre ASC NULLS LAST'
+      : 'ORDER BY cantidad DESC, r.nombre ASC NULLS LAST';
 
     const qPorRepuesto = `
       SELECT
@@ -541,7 +543,7 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
       JOIN intervenciones i ON i.id = g.intervencion_id
       JOIN maquinas m ON m.id = i.maquina_id
       JOIN sectores s ON s.id = m.sector_id
-      JOIN repuestos r ON r.id = g.repuesto_id
+      LEFT JOIN repuestos r ON r.id = g.repuesto_id
       ${whereClause}
       GROUP BY r.id, r.codigo, r.nombre, r.unidad
       ${orderRepuesto}
@@ -549,12 +551,16 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
 
     const resPorRepuesto = await pool.query(qPorRepuesto, params);
     const porRepuesto = resPorRepuesto.rows.map((r) => ({
-      repuesto: {
-        id: Number(r.repuesto_id),
-        codigo: r.repuesto_codigo,
-        nombre: r.repuesto_nombre,
-        unidad: r.repuesto_unidad,
-      },
+      // Nulo: lo recibido del sistema contable que no está en Repuestos (D-048, 2.1)
+      repuesto:
+        r.repuesto_id === null
+          ? null
+          : {
+              id: Number(r.repuesto_id),
+              codigo: r.repuesto_codigo,
+              nombre: r.repuesto_nombre,
+              unidad: r.repuesto_unidad,
+            },
       cantidad: Number(r.cantidad),
       consumos: Number(r.consumos),
       intervenciones: Number(r.intervenciones),
@@ -608,6 +614,13 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
       importe_total: hasVeCostos ? totalImporte : null,
       por_repuesto: porRepuesto,
       por_maquina: porMaquina,
+      costos_pendientes: await usosSinSuCosto(
+        pool,
+        { scope, sectores: usuario.sectores },
+        { sectorId, plantaId, maquinaId },
+        desde,
+        hasta
+      ),
     });
   } catch (error) {
     return responderError(c, error);
@@ -645,6 +658,7 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
         por_tipo: { repuestos: 0, mano_obra: 0, servicio_externo: 0, transporte: 0, otro: 0, ajuste: 0 },
         por_maquina: [],
         horas_por_persona: [],
+        costos_pendientes: 0,
       });
 
     // GR1, 1: los gastos y los totales están en reportes/cuentas.ts, compartidos con /reportes/evolucion
@@ -715,6 +729,7 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
         horas: Number(r.horas),
         importe: Number(r.importe),
       })),
+      costos_pendientes: await usosSinSuCosto(pool, alcance, seleccion, desde, hasta),
     });
   } catch (error) {
     return responderError(c, error);

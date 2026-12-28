@@ -234,6 +234,7 @@ export const reporteCostosEjemplo: ReporteCostosRespuesta = {
   hasta: '2026-11-01T03:00:00.000Z',
   total: 23700,
   intervenciones: 2,
+  costos_pendientes: 0,
   por_tipo: {
     repuestos: 200,
     mano_obra: 23000,
