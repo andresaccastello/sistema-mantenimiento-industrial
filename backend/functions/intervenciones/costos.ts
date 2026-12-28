@@ -5,10 +5,10 @@ import { ErrorNegocio } from './errores.ts';
 const MAXIMO_COSTO = '999999999999.99';
 
 /**
- * Recalcula los costos de una intervención (D-018 y D-019):
- * - costo_repuestos: los consumos no anulados;
- * - costo_mano_obra: los renglones MANO_OBRA no anulados;
- * - costo_total_estimado: costo_repuestos más todos los renglones no anulados.
+ * Recalcula los costos de una intervención (D-018 y D-019), desde v_gastos_intervencion (D-048):
+ * - costo_repuestos: lo de tipo REPUESTOS (los consumos no anulados);
+ * - costo_mano_obra: lo de tipo MANO_OBRA (los renglones MANO_OBRA no anulados);
+ * - costo_total_estimado: todo lo de la vista.
  *
  * Todo se suma en SQL, con numeric. Si el total daría negativo, lanza 409
  * TOTAL_NEGATIVO con total_resultante; si los repuestos, la mano de obra o el
@@ -31,15 +31,11 @@ export async function recalcularCostosIntervencion(
        (x.total < 0) AS negativo,
        (x.repuestos > ${MAXIMO_COSTO} OR x.mano_obra > ${MAXIMO_COSTO} OR x.total > ${MAXIMO_COSTO}) AS fuera_de_rango
      FROM (
-       SELECT r.repuestos, c.mano_obra, r.repuestos + c.renglones AS total
-       FROM
-         (SELECT COALESCE(SUM(ROUND(cantidad * costo_unitario_aplicado, 2)), 0) AS repuestos
-            FROM intervencion_repuestos
-           WHERE intervencion_id = $1 AND anulado_en IS NULL) r,
-         (SELECT COALESCE(SUM(importe) FILTER (WHERE tipo = 'MANO_OBRA'), 0) AS mano_obra,
-                 COALESCE(SUM(importe), 0) AS renglones
-            FROM intervencion_costos
-           WHERE intervencion_id = $1 AND anulado_en IS NULL) c
+       SELECT COALESCE(SUM(g.importe) FILTER (WHERE g.tipo = 'REPUESTOS'), 0) AS repuestos,
+              COALESCE(SUM(g.importe) FILTER (WHERE g.tipo = 'MANO_OBRA'), 0) AS mano_obra,
+              COALESCE(SUM(g.importe), 0) AS total
+       FROM v_gastos_intervencion g
+       WHERE g.intervencion_id = $1
      ) x`,
     [intervencionId]
   );

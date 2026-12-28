@@ -259,8 +259,8 @@ export interface CostoPorTipo {
 }
 
 /**
- * Cada gasto de /costos, en una sola lista (D-019, punto 8): consumos no anulados por creado_en y
- * renglones no anulados por registrado_en, de intervenciones no eliminadas y de las máquinas
+ * Cada gasto de /costos, en una sola lista (D-019, punto 8, y D-048): lo de v_gastos_intervencion por
+ * su fecha (consumos por creado_en y renglones por registrado_en), de intervenciones no eliminadas y de las máquinas
  * visibles de la selección, activas o no. $1 es desde y $2 hasta; los filtros siguen desde $3.
  */
 export function consultaGastos(
@@ -274,27 +274,17 @@ export function consultaGastos(
   const filtrosSql = ['i.eliminado_en IS NULL', ...condiciones].join(' AND ');
   const hastaOp = hastaIncluido ? '<=' : '<';
 
+  // D-048: los gastos salen de v_gastos_intervencion, la misma suma que el costo de la intervención
   const sqlGastos = `
       WITH gastos AS (
-        SELECT i.id AS intervencion_id, m.id AS maquina_id, 'REPUESTOS'::text AS tipo,
-               ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2) AS importe,
-               NULL::numeric AS horas, NULL::bigint AS usuario_id, NULL::bigint AS proveedor_id
-        FROM intervencion_repuestos ir
-        JOIN intervenciones i ON i.id = ir.intervencion_id
+        SELECT i.id AS intervencion_id, m.id AS maquina_id, g.tipo, g.importe,
+               g.horas, g.usuario_id, g.proveedor_id, g.repuesto_id, g.origen, g.cantidad
+        FROM v_gastos_intervencion g
+        JOIN intervenciones i ON i.id = g.intervencion_id
         JOIN maquinas m ON m.id = i.maquina_id
         JOIN sectores s ON s.id = m.sector_id
         WHERE ${filtrosSql}
-          AND ir.anulado_en IS NULL
-          AND ir.creado_en >= $1::timestamptz AND ir.creado_en ${hastaOp} $2::timestamptz
-        UNION ALL
-        SELECT i.id, m.id, ic.tipo::text, ic.importe, ic.horas, ic.usuario_id, ic.proveedor_id
-        FROM intervencion_costos ic
-        JOIN intervenciones i ON i.id = ic.intervencion_id
-        JOIN maquinas m ON m.id = i.maquina_id
-        JOIN sectores s ON s.id = m.sector_id
-        WHERE ${filtrosSql}
-          AND ic.anulado_en IS NULL
-          AND ic.registrado_en >= $1::timestamptz AND ic.registrado_en ${hastaOp} $2::timestamptz
+          AND g.fecha >= $1::timestamptz AND g.fecha ${hastaOp} $2::timestamptz
       )
     `;
   return { sqlGastos, params: [desde, hasta, ...params] };

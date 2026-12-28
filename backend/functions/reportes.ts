@@ -467,11 +467,12 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
       }
     }
 
+    // D-048: desde v_gastos_intervencion, lo de tipo REPUESTOS. La cantidad y los consumos, solo de los usos
     const conditions: string[] = [
       'i.eliminado_en IS NULL',
-      'ir.anulado_en IS NULL',
-      'ir.creado_en >= $1::timestamptz',
-      'ir.creado_en <= $2::timestamptz',
+      "g.tipo = 'REPUESTOS'",
+      'g.fecha >= $1::timestamptz',
+      'g.fecha <= $2::timestamptz',
     ];
     const params: any[] = [desde, hasta];
     let pIdx = 3;
@@ -505,11 +506,11 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
     // 1. Totales generales
     const qTotales = `
       SELECT
-        COUNT(ir.id)::INTEGER AS total_consumos,
+        (COUNT(*) FILTER (WHERE g.origen = 'USO'))::INTEGER AS total_consumos,
         COUNT(DISTINCT i.id)::INTEGER AS total_intervenciones,
-        COALESCE(SUM(ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2)), 0)::NUMERIC AS total_importe
-      FROM intervencion_repuestos ir
-      JOIN intervenciones i ON i.id = ir.intervencion_id
+        COALESCE(SUM(g.importe), 0)::NUMERIC AS total_importe
+      FROM v_gastos_intervencion g
+      JOIN intervenciones i ON i.id = g.intervencion_id
       JOIN maquinas m ON m.id = i.maquina_id
       JOIN sectores s ON s.id = m.sector_id
       ${whereClause}
@@ -532,15 +533,15 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
         r.codigo AS repuesto_codigo,
         r.nombre AS repuesto_nombre,
         r.unidad AS repuesto_unidad,
-        COALESCE(SUM(ir.cantidad), 0)::NUMERIC AS cantidad,
-        COUNT(ir.id)::INTEGER AS consumos,
-        COUNT(DISTINCT ir.intervencion_id)::INTEGER AS intervenciones,
-        COALESCE(SUM(ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2)), 0)::NUMERIC AS importe
-      FROM intervencion_repuestos ir
-      JOIN intervenciones i ON i.id = ir.intervencion_id
+        COALESCE(SUM(g.cantidad) FILTER (WHERE g.origen = 'USO'), 0)::NUMERIC AS cantidad,
+        (COUNT(*) FILTER (WHERE g.origen = 'USO'))::INTEGER AS consumos,
+        COUNT(DISTINCT g.intervencion_id)::INTEGER AS intervenciones,
+        COALESCE(SUM(g.importe), 0)::NUMERIC AS importe
+      FROM v_gastos_intervencion g
+      JOIN intervenciones i ON i.id = g.intervencion_id
       JOIN maquinas m ON m.id = i.maquina_id
       JOIN sectores s ON s.id = m.sector_id
-      JOIN repuestos r ON r.id = ir.repuesto_id
+      JOIN repuestos r ON r.id = g.repuesto_id
       ${whereClause}
       GROUP BY r.id, r.codigo, r.nombre, r.unidad
       ${orderRepuesto}
@@ -572,10 +573,10 @@ reportesApp.get('/repuestos', requirePermission('REPORTES_CONSULTAR'), async (c)
         m.nombre AS maquina_nombre,
         s.id AS sector_id,
         s.nombre AS sector_nombre,
-        COUNT(ir.id)::INTEGER AS consumos,
-        COALESCE(SUM(ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2)), 0)::NUMERIC AS importe
-      FROM intervencion_repuestos ir
-      JOIN intervenciones i ON i.id = ir.intervencion_id
+        (COUNT(*) FILTER (WHERE g.origen = 'USO'))::INTEGER AS consumos,
+        COALESCE(SUM(g.importe), 0)::NUMERIC AS importe
+      FROM v_gastos_intervencion g
+      JOIN intervenciones i ON i.id = g.intervencion_id
       JOIN maquinas m ON m.id = i.maquina_id
       JOIN sectores s ON s.id = m.sector_id
       ${whereClause}

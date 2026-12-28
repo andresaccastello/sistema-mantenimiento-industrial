@@ -244,8 +244,8 @@ intervencionCostosApp.get('/:id/costos', requirePermission('INTERVENCIONES_VER')
          COALESCE(SUM(importe) FILTER (WHERE tipo = 'OTRO'), 0) AS otro,
          COALESCE(SUM(importe) FILTER (WHERE tipo = 'AJUSTE'), 0) AS ajuste,
          COALESCE(SUM(horas) FILTER (WHERE tipo = 'MANO_OBRA'), 0) AS horas_mano_obra
-       FROM intervencion_costos
-       WHERE intervencion_id = $1 AND anulado_en IS NULL`,
+       FROM v_gastos_intervencion
+       WHERE intervencion_id = $1`,
       [id]
     );
     const s = resSum.rows[0];
