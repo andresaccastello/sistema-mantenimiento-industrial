@@ -3,6 +3,8 @@ import { Navigate, useLocation, Outlet } from 'react-router';
 import { Center, Loader } from '@mantine/core';
 import { useAuth } from '../auth/AuthContext';
 import { SinPermiso } from '../componentes/SinPermiso';
+import { SinRespuesta } from '../componentes/SinRespuesta';
+import { vistaSesion } from '../lib/sesion';
 
 interface RutaProtegidaProps {
   permiso?: string;
@@ -10,10 +12,11 @@ interface RutaProtegidaProps {
 }
 
 export function RutaProtegida({ permiso, children }: RutaProtegidaProps) {
-  const { token, usuario, cargando, tienePermiso } = useAuth();
+  const { token, usuario, cargando, sinRespuesta, tienePermiso } = useAuth();
   const location = useLocation();
+  const vista = vistaSesion({ cargando, token, usuario, sinRespuesta });
 
-  if (cargando) {
+  if (vista === 'cargando') {
     return (
       <Center style={{ minHeight: '50vh' }}>
         <Loader color="marca" />
@@ -21,8 +24,11 @@ export function RutaProtegida({ permiso, children }: RutaProtegidaProps) {
     );
   }
 
+  // Sin red o con el servidor caído, la sesión sigue: se reintenta desde acá
+  if (vista === 'sin_respuesta') return <SinRespuesta />;
+
   // 1. Exige sesión
-  if (!token || !usuario) {
+  if (vista === 'ingreso' || !usuario) {
     return <Navigate to="/ingreso" state={{ from: location }} replace />;
   }
 
