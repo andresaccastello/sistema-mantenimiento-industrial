@@ -126,14 +126,17 @@ Abrí `http://localhost:5173`. La variable vale solo en esa terminal. Sin ella, 
 3. **Te llega el mail** con el requerimiento y su CSV adjunto.
 4. **Armá el archivo de costos** con el Bloc de notas, como lo haría el sistema contable: el formato y un ejemplo están en `docs/formatos-compras.md`, sección 2. Poné el número de tu intervención y el del requerimiento, y una fecha que no sea futura. **Guardar como**, codificación **ANSI**, con nombre `costos-prueba.csv`.
 5. **Mandalo desde tu Gmail** a la dirección del paso 5, como adjunto.
-6. **Te llega la respuesta:** "Se leyó costos-prueba.csv: …". Si no aparece, mirá en Spam y después la tabla del final de esta sección.
+6. **Te llega la respuesta,** de "Sistema de Mantenimiento", en el mismo hilo: "Los costos se cargaron bien.", con el archivo, cuántos comprobantes entraron, cuánto fue a cada intervención y "No tenés que hacer nada más.". Si no aparece, mirá en Spam y después la tabla del final de esta sección.
 7. **En el sistema:** Repuestos → Costos recibidos muestra el archivo, "Por mail, de" tu dirección, y la intervención tiene el costo.
 8. **Las otras respuestas:**
 
    | Qué mandás | Qué tiene que pasar |
    |---|---|
-   | El mismo archivo otra vez | "No había nada nuevo: … ya estaba." |
-   | Un archivo con una fecha mal escrita en un comprobante | "No se pudo leer 1 comprobante:" y la línea |
+   | El mismo archivo otra vez | "Este archivo ya estaba cargado: no se cambió nada." |
+   | Un archivo con dos comprobantes nuevos, uno con la fecha mal escrita | "Se cargó una parte: hay 1 comprobante para corregir.", la línea con el error y "Corregilo en el sistema contable y volvé a mandar el archivo." |
+   | Ese mismo comprobante que ya entró, con otro importe | "… ya estaba cargada con otros datos y no se cambió." y "Avisale a mantenimiento." |
+   | Un archivo de texto cualquiera, con nombre `.csv` | "No se pudo leer el archivo." y "Volvé a exportarlo del sistema contable, sin abrirlo en Excel." |
+   | Un archivo con un renglón sin intervención ni requerimiento | Se suma "1 renglón lo va a revisar mantenimiento." |
    | Un mail sin adjunto | "El mail no traía ningún archivo .csv." |
    | Un Excel | Lo mismo, y que lo mandes sin abrirlo en Excel |
    | El archivo, desde otra dirección que no está autorizada | Vuelve rechazado, con un texto general, y no queda nada en el sistema |

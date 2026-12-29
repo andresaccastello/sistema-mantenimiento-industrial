@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import worker, { type Env, type MensajeEntrante } from '../src/index.ts';
+import { bloqueImportacion, armarRespuesta } from '../src/respuesta.ts';
 
 /** Los mails se arman a mano y la API es un fetch de mentira: nada sale a la red. */
 
@@ -83,7 +84,9 @@ type RespuestaApi = { status: number; cuerpo?: unknown } | 'corte';
 
 const resultado = (o: Record<string, unknown> = {}) => ({
   id: 7, simulada: false, estado: 'IMPORTADA', nuevos: 4, repetidos: 0, distintos: 0, con_error: 0, renglones: 5,
-  sin_intervencion: 0, asignados: 5, por_revisar: 0, al_stock: 0, total: 237500, errores: [], advertencias: [], ...o,
+  sin_intervencion: 0, asignados: 5, por_revisar: 0, al_stock: 0, total: 237500, errores: [], advertencias: [],
+  por_intervencion: [{ intervencion: { id: 29607, maquina: { codigo: 'PRUEBA-01', nombre: 'prueba' } }, importe: 237500 }],
+  comprobantes_distintos: [], ...o,
 });
 const ok = (o: Record<string, unknown> = {}): RespuestaApi => ({ status: 201, cuerpo: resultado(o) });
 const NO_AUTORIZADO: RespuestaApi = { status: 403, cuerpo: { error: 'x', codigo: 'REMITENTE_NO_AUTORIZADO' } };
@@ -98,7 +101,7 @@ async function recibir(
 ) {
   const pedidos: PedidoApi[] = [];
   const rechazos: string[] = [];
-  const contestados: { from: string; subject: string; text: string }[] = [];
+  const contestados: Parameters<MensajeEntrante['reply']>[0][] = [];
   const registros: string[] = [];
   let lecturas = 0;
 
@@ -156,6 +159,12 @@ function rechazadoSinApi(r: Resultado, caso: string) {
   assert.strictEqual(r.pedidos.length, 0, `${caso}: sin llamar a la API`);
   assert.strictEqual(r.contestados.length, 0, `${caso}: sin respuesta`);
 }
+const PIE = 'Este mail es automático: no lo respondas, porque nadie lo lee. Si algo no coincide, avisale a mantenimiento.';
+const NADA_MAS = 'No tenés que hacer nada más.';
+const CORREGIR = 'en el sistema contable y volvé a mandar el archivo. Lo que ya entró no se repite.';
+const parrafos = (...p: string[]) => p.join('\n\n');
+/** La fila de `resultado()`. */
+const FILA = '- N.º 29607, PRUEBA-01 prueba: $237.500';
 const textoDe = (r: Resultado) => {
   assert.strictEqual(r.error, null, String(r.error));
   assert.deepStrictEqual(r.rechazos, []);
@@ -183,9 +192,14 @@ test('CW-01: Un mail correcto llama una vez a la API, con los bytes exactos del 
     assert.ok(p.archivo!.bytes.equals(CSV_1252), `${caso}: los bytes, tal cual`);
     assert.strictEqual(r.lecturas, 1, 'raw se lee una sola vez');
     assert.deepStrictEqual(r.rechazos, []);
-    assert.deepStrictEqual(r.contestados, [
-      { from: CASILLA, subject: 'Re: Costos de la semana', text: `Se leyó ${parte.nombre}: 4 comprobantes nuevos por $237.500.` },
-    ], caso);
+    assert.strictEqual(r.contestados.length, 1, caso);
+    const { html, ...contestado } = r.contestados[0];
+    assert.deepStrictEqual(contestado, {
+      from: { name: 'Sistema de Mantenimiento', email: CASILLA },
+      subject: 'Re: Costos de la semana',
+      text: parrafos('Los costos se cargaron bien.', `Archivo: ${parte.nombre}\n4 comprobantes nuevos por $237.500`, FILA, NADA_MAS, PIE),
+    }, caso);
+    assert.ok(html.startsWith('<p><strong>Los costos se cargaron bien.</strong></p>'), html);
   }
 });
 
@@ -261,51 +275,76 @@ test('CW-05: Cada respuesta, con su texto', async () => {
   // Bien
   assert.strictEqual(
     await contesta(ok({ repetidos: 1, por_revisar: 2 })),
-    `Se leyó ${N}: 4 comprobantes nuevos por $237.500. 1 ya estaba. 2 renglones quedaron por revisar por mantenimiento.`
+    parrafos(
+      'Los costos se cargaron bien.',
+      `Archivo: ${N}\n4 comprobantes nuevos por $237.500\n1 comprobante ya estaba cargado`,
+      `${FILA}\n2 renglones los va a revisar mantenimiento.`,
+      NADA_MAS,
+      PIE
+    )
   );
   assert.strictEqual(
-    await contesta(ok({ nuevos: 1, total: -8500.5, repetidos: 3, distintos: 1, por_revisar: 1 })),
-    `Se leyó ${N}: 1 comprobante nuevo por -$8.500,50. 3 ya estaban. 1 ya estaba con otros datos y no se cambió. 1 renglón quedó por revisar por mantenimiento.`
+    await contesta(ok({
+      nuevos: 1, total: -8500.5, repetidos: 3, distintos: 1, por_revisar: 1,
+      por_intervencion: [], comprobantes_distintos: ['la factura A 0003-00001542'],
+    })),
+    parrafos(
+      'Los costos se cargaron bien.',
+      `Archivo: ${N}\n1 comprobante nuevo por -$8.500,50\n3 comprobantes ya estaban cargados`,
+      'La factura A 0003-00001542 ya estaba cargada con otros datos y no se cambió.\n1 renglón lo va a revisar mantenimiento.',
+      'Avisale a mantenimiento.',
+      PIE
+    )
   );
-  assert.strictEqual(await contesta(ok({ nuevos: 0, repetidos: 4, total: 0 })), `Se leyó ${N}. No había nada nuevo: 4 ya estaban.`);
+  assert.strictEqual(
+    await contesta(ok({ nuevos: 0, repetidos: 4, total: 0, por_intervencion: [] })),
+    parrafos('Este archivo ya estaba cargado: no se cambió nada.', `Archivo: ${N}`, NADA_MAS, PIE)
+  );
 
   // Con errores
   assert.strictEqual(
     await contesta(ok({ estado: 'CON_ERRORES', con_error: 2, errores: ['Línea 3: la fecha no es válida', 'Línea 5: falta el número'] })),
-    [
-      `Se leyó ${N}: 4 comprobantes nuevos por $237.500.`,
-      'No se pudieron leer 2 comprobantes:',
-      '- Línea 3: la fecha no es válida',
-      '- Línea 5: falta el número',
-      'Corregilos y volvé a mandar el archivo: lo que ya entró no se repite.',
-    ].join('\n')
+    parrafos(
+      'Se cargó una parte: hay 2 comprobantes para corregir.',
+      `Archivo: ${N}\n4 comprobantes nuevos por $237.500`,
+      FILA,
+      '- Línea 3: la fecha no es válida\n- Línea 5: falta el número',
+      `Corregilos ${CORREGIR}`,
+      PIE
+    )
   );
   assert.ok(
     (await contesta(ok({ estado: 'CON_ERRORES', con_error: 1, errores: ['Línea 3: la fecha no es válida'] }))).endsWith(
-      'No se pudo leer 1 comprobante:\n- Línea 3: la fecha no es válida\nCorregilo y volvé a mandar el archivo: lo que ya entró no se repite.'
+      parrafos('', '- Línea 3: la fecha no es válida', `Corregilo ${CORREGIR}`, PIE)
     )
   );
   const muchos = await contesta(ok({ estado: 'CON_ERRORES', con_error: 30, errores: Array.from({ length: 30 }, (_, i) => `Línea ${i + 2}: mal`) }));
-  assert.strictEqual(muchos.split('\n').filter((l) => l.startsWith('- ')).length, 20, 'Las primeras 20');
+  assert.strictEqual(muchos.split('\n').filter((l) => l.startsWith('- Línea ')).length, 20, 'Las primeras 20');
   assert.ok(muchos.includes('Hay más errores'));
 
   // Rechazado
   assert.strictEqual(
-    await contesta(ok({ estado: 'RECHAZADA', nuevos: 0, total: 0, errores: ['Falta la columna numero'] })),
-    `No se pudo leer ${N}:\n- Falta la columna numero`
+    await contesta(ok({ estado: 'RECHAZADA', nuevos: 0, total: 0, errores: ['Falta la columna numero'], por_intervencion: [] })),
+    parrafos(
+      'No se pudo leer el archivo.',
+      `Archivo: ${N}`,
+      '- Falta la columna numero',
+      'Volvé a exportarlo del sistema contable, sin abrirlo en Excel.',
+      PIE
+    )
   );
   // Muy grande
-  assert.strictEqual(await contesta({ status: 413, cuerpo: { codigo: 'ARCHIVO_MUY_GRANDE' } }), `${N}: el archivo pesa más de 1 MB y no se leyó.`);
+  assert.strictEqual(await contesta({ status: 413, cuerpo: { codigo: 'ARCHIVO_MUY_GRANDE' } }), parrafos(`${N}: el archivo pesa más de 1 MB y no se leyó.`, PIE));
 
   // Sin CSV, y con un Excel
-  assert.strictEqual(await contesta(FALTA_ARCHIVO, [firma]), 'El mail no traía ningún archivo .csv.');
+  assert.strictEqual(await contesta(FALTA_ARCHIVO, [firma]), parrafos('El mail no traía ningún archivo .csv.', PIE));
   assert.strictEqual(
     await contesta(FALTA_ARCHIVO, [{ nombre: 'costos.XLSX', bytes: Buffer.from('PK') }]),
-    'El mail no traía ningún archivo .csv. Mandá el archivo como lo genera el sistema contable, sin abrirlo ni guardarlo en Excel.'
+    parrafos('El mail no traía ningún archivo .csv. Mandá el archivo como lo genera el sistema contable, sin abrirlo ni guardarlo en Excel.', PIE)
   );
   // Apagado, con archivo y sin él
-  assert.strictEqual(await contesta(APAGADO), 'El sistema todavía no está recibiendo costos.');
-  assert.strictEqual(await contesta(APAGADO, []), 'El sistema todavía no está recibiendo costos.');
+  assert.strictEqual(await contesta(APAGADO), parrafos('El sistema todavía no está recibiendo costos.', PIE));
+  assert.strictEqual(await contesta(APAGADO, []), parrafos('El sistema todavía no está recibiendo costos.', PIE));
 
   // El asunto
   const asunto = async (a: string) => (await recibir(armarMail({ asunto: a }))).contestados[0].subject;
@@ -320,15 +359,22 @@ test('CW-05: Cada respuesta, con su texto', async () => {
 
 test('CW-06: Dos CSV y la imagen de una firma: dos importaciones y una sola respuesta', async () => {
   const otro = Buffer.from('otro;archivo\r\n');
-  const r = await recibir(armarMail({ partes: [csv('a.csv'), firma, csv('b.csv', otro)] }), [ok(), ok({ nuevos: 1, total: 100 })]);
-  assert.strictEqual(textoDe(r), 'Se leyó a.csv: 4 comprobantes nuevos por $237.500.\n\nSe leyó b.csv: 1 comprobante nuevo por $100.');
+  const r = await recibir(armarMail({ partes: [csv('a.csv'), firma, csv('b.csv', otro)] }), [ok(), ok({ nuevos: 1, total: 100, por_intervencion: [] })]);
+  assert.strictEqual(
+    textoDe(r),
+    parrafos(
+      'Los costos se cargaron bien.', 'Archivo: a.csv\n4 comprobantes nuevos por $237.500', FILA,
+      'Los costos se cargaron bien.', 'Archivo: b.csv\n1 comprobante nuevo por $100',
+      NADA_MAS, PIE
+    )
+  );
   assert.deepStrictEqual(r.pedidos.map((p) => p.archivo?.nombre), ['a.csv', 'b.csv']);
   assert.ok(r.pedidos[1].archivo!.bytes.equals(otro));
 
   // Más de 5: los primeros 5, y lo dice
   const siete = await recibir(armarMail({ partes: Array.from({ length: 7 }, (_, i) => csv(`${i}.csv`)) }), Array.from({ length: 5 }, () => ok()));
   assert.strictEqual(siete.pedidos.length, 5);
-  assert.ok(textoDe(siete).endsWith('\n\nSe leen hasta 5 archivos por mail: mandá los demás en otro.'));
+  assert.ok(textoDe(siete).endsWith(parrafos('', 'Se leen hasta 5 archivos por mail: mandá los demás en otro.', PIE)));
 });
 
 test('CW-07: Una respuesta automática no se contesta', async () => {
@@ -419,4 +465,99 @@ test('CW-10: El From: un solo encabezado, con una sola dirección, y del dominio
     await recibir(armarMail({ resultados: ['mx.cloudflare.net; dmarc=pass header.from=ejemplo.com header.from=otro.com'] })),
     'dos header.from'
   );
+});
+
+test('CW-11: Cada caso, en HTML: lo mismo que en texto, sin links, imágenes ni scripts', async () => {
+  const casos: [string, RespuestaApi, string, string | null, Parte[]?][] = [
+    ['bien', ok(), 'Los costos se cargaron bien.', NADA_MAS],
+    ['ya estaba', ok({ nuevos: 0, repetidos: 4, total: 0, por_intervencion: [] }), 'Este archivo ya estaba cargado: no se cambió nada.', NADA_MAS],
+    ['con errores', ok({ estado: 'CON_ERRORES', con_error: 2, errores: ['Línea 3: mal', 'Línea 5: mal'] }), 'Se cargó una parte: hay 2 comprobantes para corregir.', `Corregilos ${CORREGIR}`],
+    ['con errores y nada nuevo', ok({ estado: 'CON_ERRORES', nuevos: 0, con_error: 1, errores: ['Línea 3: mal'], por_intervencion: [] }), 'No se cargó ningún comprobante: hay 1 para corregir.', `Corregilo ${CORREGIR}`],
+    ['rechazado', ok({ estado: 'RECHAZADA', nuevos: 0, total: 0, errores: ['Falta la columna numero'], por_intervencion: [] }), 'No se pudo leer el archivo.', 'Volvé a exportarlo del sistema contable, sin abrirlo en Excel.'],
+    ['por revisar', ok({ por_revisar: 1 }), 'Los costos se cargaron bien.', NADA_MAS],
+    ['con otros datos', ok({ nuevos: 0, distintos: 1, total: 0, por_intervencion: [], comprobantes_distintos: ['el remito interno 0000-00000215'] }), 'No se cargó nada nuevo.', 'Avisale a mantenimiento.'],
+    ['muy grande', { status: 413 }, 'costos-20261228-1030.csv: el archivo pesa más de 1 MB y no se leyó.', null],
+    ['sin CSV', FALTA_ARCHIVO, 'El mail no traía ningún archivo .csv.', null, []],
+    ['apagado', APAGADO, 'El sistema todavía no está recibiendo costos.', null],
+  ];
+  const plano = (html: string) => html.replace(/<li>/g, '- ').replace(/<[^>]+>/g, '\n').replace(/\n+/g, '\n').trim();
+  for (const [caso, respuesta, primera, cierre, partes] of casos) {
+    const r = await recibir(armarMail({ partes }), [respuesta]);
+    const texto = textoDe(r);
+    const { html, from } = r.contestados[0];
+    assert.deepStrictEqual(from, { name: 'Sistema de Mantenimiento', email: CASILLA }, caso);
+    assert.strictEqual(texto.split('\n')[0], primera, caso);
+    assert.ok(html.startsWith(`<p><strong>${primera}</strong></p>`), `${caso}: ${html}`);
+    const final = texto.split('\n\n').slice(-2);
+    assert.strictEqual(final[1], PIE, caso);
+    if (cierre) {
+      assert.strictEqual(final[0], cierre, caso);
+      assert.ok(html.includes(`<p>${cierre}</p>`), caso);
+    } else {
+      assert.strictEqual(final[0], primera, `${caso}: sin cierre`);
+    }
+    // Cada línea del texto está en el HTML; la tabla parte la suya en dos celdas
+    const enHtml = plano(html);
+    for (const linea of texto.split('\n').filter(Boolean)) {
+      for (const trozo of linea.startsWith('- N.º') ? linea.slice(2).split(': ') : [linea]) assert.ok(enHtml.includes(trozo), `${caso}: falta "${trozo}" en ${html}`);
+    }
+    assert.ok(!/<(a|img|script|link|iframe)\b|href|src=|http/i.test(html), `${caso}: ${html}`);
+  }
+  const distinto = await recibir(armarMail(), [casos[6][1]]);
+  assert.ok(textoDe(distinto).includes('El remito interno 0000-00000215 ya estaba cargado con otros datos y no se cambió.'));
+});
+
+test('CW-12: Lo que viene del mail o del archivo sale escapado', async () => {
+  const malo = '<script>alert(1)</script>';
+  const r = await recibir(armarMail({ partes: [csv(`${malo}.csv`)] }), [
+    ok({
+      estado: 'CON_ERRORES', con_error: 1, distintos: 1,
+      errores: [`Línea 3, fecha: «${malo}» & "otra" no es una fecha`],
+      por_intervencion: [{ intervencion: { id: 5, maquina: { codigo: malo, nombre: "<img src=x onerror='x'>" } }, importe: 1 }],
+      comprobantes_distintos: [`la factura ${malo}`],
+    }),
+  ]);
+  textoDe(r);
+  const { html } = r.contestados[0];
+  assert.ok(!/<script|<img/i.test(html), html);
+  assert.strictEqual(html.split('&lt;script&gt;alert(1)&lt;/script&gt;').length - 1, 4, 'El archivo, el error, la máquina y el comprobante');
+  assert.ok(html.includes('&lt;img src=x onerror=&#039;x&#039;&gt;') && html.includes('&amp; &quot;otra&quot;'), html);
+  // Un salto de línea no agrega líneas al texto
+  const { texto } = armarRespuesta([bloqueImportacion('a\r\nNo tenés.csv', resultado({ errores: ['x\ny'] }) as any)]);
+  assert.ok(texto.includes('Archivo: a No tenés.csv') && texto.includes('- x y'), texto);
+});
+
+test('CW-13: A qué intervención fue cada costo: hasta 10, y el stock en su fila', () => {
+  const fila = (id: number) => ({ intervencion: { id, maquina: { codigo: id % 2 ? null : `M-${id}`, nombre: 'Máquina' } }, importe: id });
+  const con = (n: number) =>
+    armarRespuesta([bloqueImportacion('a.csv', resultado({ por_intervencion: [...Array.from({ length: n }, (_, i) => fila(i + 1)), { intervencion: null, importe: 50 }] }) as any)]);
+  const diez = con(10);
+  assert.ok(diez.texto.includes('- N.º 9, Máquina: $9\n- N.º 10, M-10 Máquina: $10\n- Al stock: $50'), diez.texto);
+  assert.ok(!diez.texto.includes('intervenciones más'));
+  for (const { texto, html } of [con(14)]) {
+    assert.ok(texto.includes('- N.º 10, M-10 Máquina: $10\n- Al stock: $50\ny 4 intervenciones más'), texto);
+    assert.ok(!texto.includes('N.º 11'));
+    assert.strictEqual(html.split('<tr>').length - 1, 1 + 10 + 1, 'El encabezado, diez y el stock');
+  }
+  assert.ok(con(11).texto.includes('y 1 intervención más'));
+  // Una API que todavía no los manda
+  const vieja = resultado({ distintos: 2 }) as any;
+  delete vieja.por_intervencion;
+  delete vieja.comprobantes_distintos;
+  assert.ok(armarRespuesta([bloqueImportacion('a.csv', vieja)]).texto.includes('2 comprobantes ya estaban cargados con otros datos y no se cambiaron.'));
+});
+
+test('CW-14: Con varios archivos, un solo cierre: el del caso más grave', async () => {
+  const bien = ok();
+  const distintos = ok({ distintos: 1, comprobantes_distintos: ['la factura A 0003-00000001'] });
+  const errores = ok({ estado: 'CON_ERRORES', con_error: 1, errores: ['Línea 2: mal'] });
+  const rechazado = ok({ estado: 'RECHAZADA', nuevos: 0, total: 0, errores: ['Vacío'], por_intervencion: [] });
+  const cierreDe = async (...respuestas: RespuestaApi[]) =>
+    textoDe(await recibir(armarMail({ partes: respuestas.map((_, i) => csv(`${i}.csv`)) }), respuestas)).split('\n\n').at(-2);
+  assert.strictEqual(await cierreDe(bien, bien), NADA_MAS);
+  assert.strictEqual(await cierreDe(distintos, bien), 'Avisale a mantenimiento.');
+  assert.strictEqual(await cierreDe(bien, errores, distintos), `Corregilo ${CORREGIR}`);
+  assert.strictEqual(await cierreDe(errores, errores), `Corregilos ${CORREGIR}`);
+  assert.strictEqual(await cierreDe(rechazado, errores, bien), 'Volvé a exportarlo del sistema contable, sin abrirlo en Excel.');
+  assert.strictEqual(await cierreDe(bien, { status: 413 }), '1.csv: el archivo pesa más de 1 MB y no se leyó.', 'No dice que no hay nada más que hacer');
 });

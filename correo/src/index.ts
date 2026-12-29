@@ -14,8 +14,12 @@ import {
   DEMASIADOS,
   ES_UN_EXCEL,
   SIN_CSV,
-  textoImportacion,
-  textoMuyGrande,
+  armarRespuesta,
+  bloqueImportacion,
+  bloqueMuyGrande,
+  bloqueSimple,
+  type Bloque,
+  type Respuesta,
   type ResultadoImportacion,
 } from './respuesta.ts';
 
@@ -34,7 +38,7 @@ export interface MensajeEntrante {
   readonly raw: ReadableStream<Uint8Array>;
   readonly rawSize: number;
   setReject(motivo: string): void;
-  reply(respuesta: { from: string; subject: string; text: string }): Promise<unknown>;
+  reply(respuesta: { from: { name: string; email: string }; subject: string; text: string; html: string }): Promise<unknown>;
 }
 
 const MAXIMO_MAIL = 3 * 1024 * 1024;
@@ -42,6 +46,9 @@ const MAXIMO_ARCHIVOS = 5;
 const ESPERA_MS = 30_000;
 /** El mismo que acepta la API. */
 const MAXIMO_MESSAGE_ID = 998;
+
+/** CO4, 4.1: el nombre de quien contesta. */
+const NOMBRE = 'Sistema de Mantenimiento';
 
 const NO_SE_ACEPTA = 'Este mail no se puede recibir en esta dirección.';
 
@@ -66,7 +73,7 @@ class LectorMail extends PostalMime {
   }
 }
 
-type Respuesta =
+type RespuestaApi =
   | { tipo: 'IMPORTADO'; resultado: ResultadoImportacion }
   | { tipo: 'NO_AUTORIZADO' | 'APAGADO' | 'MUY_GRANDE' | 'SIN_ARCHIVO' };
 
@@ -74,7 +81,7 @@ type Respuesta =
  * Un archivo a la API. Sin archivo, solo pregunta si el remitente está autorizado: así, a quien no lo
  * está tampoco se le contesta que faltó el adjunto (2.3).
  */
-async function mandarALaApi(env: Env, remitente: string, messageId: string, csv: Csv | null): Promise<Respuesta> {
+async function mandarALaApi(env: Env, remitente: string, messageId: string, csv: Csv | null): Promise<RespuestaApi> {
   if (!env.API_ORIGEN || !env.ENTRADA_COSTOS_SECRETO) throw new Error('Falta configurar API_ORIGEN o ENTRADA_COSTOS_SECRETO');
   const cuerpo = new FormData();
   cuerpo.append('remitente', remitente);
@@ -105,8 +112,8 @@ async function mandarALaApi(env: Env, remitente: string, messageId: string, csv:
   throw new Error(`La API respondió ${respuesta.status}`);
 }
 
-/** El texto para quien lo mandó, o nulo si no está autorizado. */
-async function procesar(mail: Email, env: Env, remitente: string): Promise<string | null> {
+/** La respuesta para quien lo mandó, o nula si no está autorizado. */
+async function procesar(mail: Email, env: Env, remitente: string): Promise<Respuesta | null> {
   const messageId = (mail.messageId ?? '').slice(0, MAXIMO_MESSAGE_ID);
   const todos: Csv[] = mail.attachments
     .filter((a) => terminaEn(a.filename, ES_CSV))
@@ -116,28 +123,29 @@ async function procesar(mail: Email, env: Env, remitente: string): Promise<strin
     const r = await mandarALaApi(env, remitente, messageId, null);
     registrar('sin_csv', { respuesta: r.tipo });
     if (r.tipo === 'NO_AUTORIZADO') return null;
-    if (r.tipo === 'APAGADO') return CIRCUITO_APAGADO;
-    return mail.attachments.some((a) => terminaEn(a.filename, ES_EXCEL)) ? `${SIN_CSV} ${ES_UN_EXCEL}` : SIN_CSV;
+    if (r.tipo === 'APAGADO') return armarRespuesta([bloqueSimple(CIRCUITO_APAGADO)]);
+    const conExcel = mail.attachments.some((a) => terminaEn(a.filename, ES_EXCEL));
+    return armarRespuesta([bloqueSimple(conExcel ? `${SIN_CSV} ${ES_UN_EXCEL}` : SIN_CSV)]);
   }
 
-  const textos: string[] = [];
+  const bloques: Bloque[] = [];
   for (const csv of todos.slice(0, MAXIMO_ARCHIVOS)) {
     const r = await mandarALaApi(env, remitente, messageId, csv);
     if (r.tipo === 'IMPORTADO') {
       registrar('importado', { importacion: r.resultado.id, estado: r.resultado.estado });
-      textos.push(textoImportacion(csv.nombre, r.resultado));
+      bloques.push(bloqueImportacion(csv.nombre, r.resultado));
       continue;
     }
     registrar('no_importado', { respuesta: r.tipo });
     if (r.tipo === 'NO_AUTORIZADO') return null;
-    if (r.tipo === 'APAGADO') return CIRCUITO_APAGADO;
-    textos.push(textoMuyGrande(csv.nombre));
+    if (r.tipo === 'APAGADO') return armarRespuesta([bloqueSimple(CIRCUITO_APAGADO)]);
+    bloques.push(bloqueMuyGrande(csv.nombre));
   }
-  if (todos.length > MAXIMO_ARCHIVOS) textos.push(DEMASIADOS);
-  return textos.join('\n\n');
+  if (todos.length > MAXIMO_ARCHIVOS) bloques.push(bloqueSimple(DEMASIADOS));
+  return armarRespuesta(bloques);
 }
 
-/** "Re: " y el asunto, en una línea. */
+/** "Re: " y el asunto, en una línea. Con otro asunto, la respuesta puede quedar fuera del hilo (CO4, 4.2). */
 function asuntoRespuesta(asunto: string | undefined): string {
   const limpio = (asunto ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (limpio === '') return 'Costos recibidos';
@@ -167,15 +175,20 @@ export default {
     // El segundo control: el lector tiene que entender la misma dirección
     if (remitente === null || mail.from?.address?.toLowerCase() !== remitente) return rechazar('no_autentico');
 
-    const texto = await procesar(mail, env, remitente);
-    if (texto === null) return rechazar('no_autorizado');
+    const respuesta = await procesar(mail, env, remitente);
+    if (respuesta === null) return rechazar('no_autorizado');
 
     // 2.6, y a otra dirección que la del `From` no se le cuenta nada
     if (esAutomatico(mail.headers)) return registrar('sin_respuesta', { motivo: 'automatico' });
     if (mensaje.from.trim().toLowerCase() !== remitente) return registrar('sin_respuesta', { motivo: 'otro_sobre' });
 
     try {
-      await mensaje.reply({ from: mensaje.to, subject: asuntoRespuesta(mail.subject), text: texto });
+      await mensaje.reply({
+        from: { name: NOMBRE, email: mensaje.to },
+        subject: asuntoRespuesta(mail.subject),
+        text: respuesta.texto,
+        html: respuesta.html,
+      });
       registrar('respondido');
     } catch (error) {
       // La importación ya está hecha: que falte la respuesta no la deshace ni la repite
