@@ -1919,6 +1919,10 @@ export interface ConfiguracionCompras {
   email: string | null;
   /** Si el correo del sistema está configurado: sin eso, la función queda apagada. */
   correo_configurado: boolean;
+  /** CO2b: los que también pueden mandar los costos por mail, además de `email`. */
+  remitentes: string[];
+  /** CO2b: a dónde se mandan los costos. Es de solo lectura; sin configurar, nulo. */
+  direccion_costos: string | null;
 }
 
 /** Una solicitud de `GET /api/intervenciones/:id/solicitudes`. */

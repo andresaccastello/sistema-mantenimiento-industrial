@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Group, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Card, Divider, Group, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import type { ConfiguracionCompras } from '../../api/tipos';
 import { mensajeError } from '../../lib/errores';
+import { RecibirCostos } from './RecibirCostos';
 
-/** CO1, 4.1 y 8.1: el email al que llegan los requerimientos de materiales. */
+/** CO1, 4.1 y 8.1: el email al que llegan los requerimientos de materiales. CO2b: y cómo vuelven los costos. */
 export function TarjetaCompras() {
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery<ConfiguracionCompras>({
@@ -17,9 +18,10 @@ export function TarjetaCompras() {
   const [email, setEmail] = useState('');
   const [guardando, setGuardando] = useState(false);
 
+  const guardado = data?.email;
   useEffect(() => {
-    if (data) setEmail(data.email ?? '');
-  }, [data]);
+    if (guardado !== undefined) setEmail(guardado ?? '');
+  }, [guardado]);
 
   if (isLoading) return <Skeleton height={160} />;
   if (error || !data) {
@@ -48,6 +50,21 @@ export function TarjetaCompras() {
       notifications.show({ message: mensajeError(err), color: 'red' });
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const guardarRemitentes = async (remitentes: string[]) => {
+    try {
+      const nueva = await clienteApi.put<ConfiguracionCompras>('/api/configuracion/compras', { remitentes });
+      // Solo la lista: el email que se esté escribiendo arriba no se pisa
+      queryClient.setQueryData<ConfiguracionCompras>(['configuracion', 'compras'], (antes) =>
+        antes ? { ...antes, remitentes: nueva.remitentes } : nueva
+      );
+      notifications.show({ message: 'Lista guardada', color: 'green', autoClose: 2000 });
+      return true;
+    } catch (err) {
+      notifications.show({ message: mensajeError(err), color: 'red' });
+      return false;
     }
   };
 
@@ -82,6 +99,13 @@ export function TarjetaCompras() {
           )}
         </Stack>
       </form>
+      <Divider my="lg" />
+      <RecibirCostos
+        direccion={data.direccion_costos}
+        remitentes={data.remitentes}
+        emailAdministracion={data.email}
+        onGuardar={guardarRemitentes}
+      />
     </Card>
   );
 }

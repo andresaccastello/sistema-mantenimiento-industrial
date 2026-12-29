@@ -17,7 +17,7 @@ import {
 
 // Respuestas reales de la rama de pruebas (CO1), con datos genéricos
 
-const configuracionCompras: ConfiguracionCompras = { "email": "compras@ejemplo.test", "correo_configurado": true };
+const configuracionCompras: ConfiguracionCompras = { "email": "compras@ejemplo.test", "correo_configurado": true, "remitentes": ["contable@ejemplo.test"], "direccion_costos": "costos@ejemplo.test" };
 
 const solicitudCreada: SolicitudEnviadaRespuesta = {
   "id": 45,
