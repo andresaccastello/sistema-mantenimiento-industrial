@@ -1,0 +1,26 @@
+// CO2b (D-049): el Worker que recibe por mail los costos del sistema contable. No tiene dirección
+// web: solo lo llama Email Routing, con una regla que se crea en el panel de Cloudflare.
+// ENTRADA_COSTOS_SECRETO se carga en el panel, como secreto, en cada uno de los dos.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "costos-entrada",
+  "compatibility_date": "2026-12-23",
+  "main": "./src/index.ts",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // La misma dirección que frontend/wrangler.jsonc. No es un secreto
+    "API_ORIGEN": "https://br-little-lab-b5x1ak77-api.compute.c-7.us-east-2.aws.neon.tech"
+  },
+  "env": {
+    // Para el ensayo, contra la rama de pruebas: docs/ensayo-circuito-compras.md
+    "prueba": {
+      "name": "costos-entrada-prueba",
+      "workers_dev": false,
+      "preview_urls": false,
+      "vars": {
+        "API_ORIGEN": "https://br-sparkling-feather-b5dcnrqp-api.compute.c-7.us-east-2.aws.neon.tech"
+      }
+    }
+  }
+}

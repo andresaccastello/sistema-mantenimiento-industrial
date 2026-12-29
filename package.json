@@ -7,14 +7,15 @@
     "node": ">=20.19.0"
   },
   "workspaces": [
-    "frontend"
+    "frontend",
+    "correo"
   ],
   "scripts": {
     "dev:backend": "tsx watch --env-file=.env backend/server.ts",
     "dev:frontend": "npm run dev --workspace frontend",
     "typecheck:backend": "tsc --noEmit -p backend/tsconfig.json",
     "typecheck:tests": "tsc --noEmit -p backend/tsconfig.tests.json",
-    "typecheck": "npm run typecheck:backend && npm run typecheck:tests && npm run typecheck --workspace frontend",
+    "typecheck": "npm run typecheck:backend && npm run typecheck:tests && npm run typecheck --workspace frontend && npm run typecheck --workspace correo",
     "test:migration": "tsx --env-file=.env --test backend/tests/migration_003.test.ts",
     "test:migration-005": "tsx --env-file=.env --test backend/tests/migration_005.test.ts",
     "test:migration-006": "tsx --env-file=.env --test backend/tests/migration_006.test.ts",
@@ -88,6 +89,7 @@
     "test:importar-costos": "tsx --env-file=.env --test backend/tests/importar_costos.test.ts",
     "test:migration-037": "tsx --env-file=.env --test backend/tests/migration_037.test.ts",
     "test:entrada-costos": "tsx --env-file=.env --test backend/tests/entrada_costos.test.ts",
+    "test:correo": "tsx --test correo/tests/*.test.ts",
     "test:preferencias": "tsx --env-file=.env --test backend/tests/preferencias.test.ts",
     "test:lecturas-ronda": "tsx --env-file=.env --test backend/tests/lecturas_ronda.test.ts",
     "test:estimacion-uso": "tsx --env-file=.env --test backend/tests/estimacion_uso.test.ts",

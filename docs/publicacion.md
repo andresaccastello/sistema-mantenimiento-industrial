@@ -194,6 +194,8 @@ Antes de desplegar en `production`, se despliega en una rama de prueba con el co
    R2_ACCESS_KEY_ID=<el del token de producción>
    R2_SECRET_ACCESS_KEY=<el del token de producción>
    R2_BUCKET=mantenimiento-archivos
+   ENTRADA_COSTOS_SECRETO=<el de la sección 18>
+   ENTRADA_COSTOS_DIRECCION=<la dirección de la sección 18>
    ```
    - `JWT_SECRET`, `EMAIL_TRANSPORTE` y `APP_URL_PUBLICA` son **obligatorias**: sin alguna, el despliegue frena antes de cambiar nada.
    - Las otras son opcionales: si una falta, la función se queda con el valor que ya tenía.
@@ -350,7 +352,7 @@ Después, en la consola de Neon, **Functions → ⋮ → Manage Triggers** de la
 
 El front pasa de Vercel a **Cloudflare Workers con archivos estáticos**. La API y la base siguen en Neon. **Vercel queda andando** hasta el paso 5 de esta sección: si algo sale mal antes, no hay nada que deshacer.
 
-**La dirección `workers.dev` es provisoria.** Vercel sigue siendo la dirección oficial. El corte del paso 5 (`APP_URL_PUBLICA` y `CORS_ORIGIN`) queda en espera de un dominio propio: hasta entonces se hacen los pasos 1 a 4 y no se avisa a nadie de la dirección nueva.
+**El dominio propio ya está:** `gruposoltec.ar` está activo en Cloudflare y el front anda en **`https://mantenimiento.gruposoltec.ar`**. Esa es la dirección nueva que se usa en los pasos de abajo. La `workers.dev` queda solo para probar: no se le pasa a nadie.
 
 En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `sistema-mantenimiento-industrial` y la dirección de la API en `API_ORIGEN`), el Worker de `/api/*` en `frontend/worker/` y los encabezados de los archivos en `frontend/public/_headers`.
 
@@ -370,7 +372,7 @@ En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `sistema-m
    - Sin `VITE_API_URL` ni otras variables: la dirección de la API ya está en `wrangler.jsonc`.
 
    Node no hace falta fijarlo: la imagen de build de Cloudflare trae Node 24.
-2. **Anotá la dirección** `https://sistema-mantenimiento-industrial.<cuenta>.workers.dev`.
+2. **La dirección** es `https://mantenimiento.gruposoltec.ar`, el dominio propio de ese Worker. La `https://sistema-mantenimiento-industrial.<cuenta>.workers.dev` sigue andando, porque `frontend/wrangler.jsonc` la deja prendida (`workers_dev`). Las vistas previas quedan apagadas (`preview_urls`).
 3. **CORS de R2:** agregá la dirección nueva en `AllowedOrigins`, **sin sacar la de Vercel** (`docs/archivos-r2.md`, paso 4).
 4. **Probá la dirección nueva**, con Vercel todavía andando:
    - el ingreso;
@@ -379,7 +381,7 @@ En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `sistema-m
    - subir y ver una foto;
    - descargar un CSV;
    - y todo eso también desde el celular.
-5. **El corte** (en espera de un dominio propio; mientras tanto, Vercel sigue siendo la dirección oficial): en `.env.funcion`, `APP_URL_PUBLICA` y `CORS_ORIGIN` con la dirección nueva, sin `/` al final (y con LF, ver el principio de este instructivo), y desplegá la API:
+5. **El corte:** en `.env.funcion`, `APP_URL_PUBLICA` y `CORS_ORIGIN` con `https://mantenimiento.gruposoltec.ar`, sin `/` al final (y con LF, ver el principio de este instructivo), y desplegá la API:
    ```
    neon.cmd deploy --branch production --env .env.funcion --no-env-pull
    ```
@@ -394,3 +396,42 @@ En el repositorio ya está todo: `frontend/wrangler.jsonc` (el nombre `sistema-m
 $env:CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV="false"; npx.cmd wrangler dev --var API_ORIGEN:http://localhost:3000
 ```
 Sin esa variable, `wrangler dev` carga como secretos del Worker el archivo de variables que encuentre. `API_ORIGEN` va siempre al backend local, nunca a producción.
+
+## 18. Los costos por mail (D-049)
+
+El Worker `costos-entrada` (carpeta `correo/`) recibe los mails con los costos del sistema contable y se los pasa a la API. Antes de publicarlo en producción, ensayalo en la rama de pruebas: `docs/ensayo-circuito-compras.md`.
+
+**Se publica siempre desde GitHub, nunca con `wrangler deploy` desde la PC:** así lo que corre es lo que está en `main`, y ninguna variable de la PC termina en el Worker.
+
+El orden importa: primero la base, después la API, después el Worker y al final la dirección. Con la dirección creada antes que el resto, los mails quedarían rebotando.
+
+1. **La migración 037** en `production`, con el respaldo hecho (sección 2) y mirando el Endpoint como en la sección 5. **Acá no se vacía nada:**
+   ```
+   node --env-file=.env.produccion scripts/migrar.mjs --desde 037
+   ```
+   Si las anteriores todavía no están aplicadas, `--desde` lleva el número de la primera que falte.
+2. **El secreto.** Generá uno nuevo, distinto del del ensayo:
+   ```
+   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+   ```
+3. **La API:** en `.env.funcion`, `ENTRADA_COSTOS_SECRETO` con ese valor y `ENTRADA_COSTOS_DIRECCION` con la dirección que va a recibir los mails (con LF, ver el principio de este instructivo). Desplegá con el comando de la sección 16. Sin el secreto, o con menos de 32 caracteres, la entrada da 503. Sin la dirección, Configuración dice que falta.
+4. **El Worker.** En Cloudflare, creá un Worker importando el repositorio, con:
+   - **Nombre del Worker:** `costos-entrada`, igual al `name` de `correo/wrangler.jsonc`.
+   - **Rama:** `main`.
+   - **Root directory:** `correo`
+   - **Build command:**
+     ```
+     cd .. && npm ci
+     ```
+   - **Deploy command.** El `--env=""` dice que es el de producción y no el de prueba:
+     ```
+     npx wrangler deploy --env=""
+     ```
+   - **Build variable:** `SKIP_DEPENDENCY_INSTALL` con el valor `1`.
+5. **El secreto del Worker:** en **Settings → Variables and Secrets**, `ENTRADA_COSTOS_SECRETO` como secreto, con el mismo valor que en la API.
+6. **La dirección.** En **Compute → Email Service → Email Routing → Routing Rules**, una regla con esa dirección, la acción *Send to a Worker* y el Worker `costos-entrada`. **Si el dominio ya recibe mails con otro proveedor, no borres sus `MX`:** se cortaría ese correo.
+7. **Probalo** con un archivo de costos desde el email de administración, y mirá la respuesta y Repuestos → Costos recibidos.
+
+**Para cambiar el secreto:** primero en la API y enseguida en el Worker. Los mails que lleguen en el medio fallan y el servidor de quien los mandó los reintenta.
+
+**Para cortarlo:** desactivá la regla de Email Routing. Subir el archivo a mano sigue andando.

@@ -1,0 +1,16 @@
+{
+  "name": "sistema-mantenimiento-industrial-correo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "postal-mime": "4.3.1"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "wrangler": "4.177.0"
+  }
+}
