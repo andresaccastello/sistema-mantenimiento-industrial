@@ -206,13 +206,44 @@ configuracionApp.delete('/logo', ...gestiona, async (c) => {
   }
 });
 
+/** CO2b, 2.2 (D-049): cuántos emails pueden mandar los costos, además del de administración. */
+const MAXIMO_REMITENTES = 5;
+
 /**
- * CO1, 3.1: el email de compras. `{ email }`, y el GET suma `correo_configurado`.
- * Vacío o null: la función queda apagada. El cambio queda en el log, como la identidad.
+ * CO1, 3.1: el email de compras. Vacío o null: la función queda apagada. El cambio queda en el log,
+ * como la identidad. CO2b, 3.2: suma `remitentes` y `direccion_costos`, que es de solo lectura.
  */
 async function configuracionCompras() {
   const estado = await estadoCompras();
-  return { email: estado.email, correo_configurado: estado.correo_configurado };
+  const { rows } = await pool.query('SELECT costos_remitentes FROM configuracion_sistema WHERE id = 1');
+  return {
+    email: estado.email,
+    correo_configurado: estado.correo_configurado,
+    remitentes: (rows[0]?.costos_remitentes ?? []) as string[],
+    direccion_costos: process.env.ENTRADA_COSTOS_DIRECCION?.trim() || null,
+  };
+}
+
+/** Un email de compras: con formato, en minúscula y de hasta 150 caracteres. Vacío, nulo. */
+function emailDeCompras(valor: unknown): string | null {
+  const email = validarEmail(valor);
+  if (email !== null && email.length > 150) {
+    throw new ErrorNegocio(422, 'EMAIL_INVALIDO', 'El email no puede superar los 150 caracteres');
+  }
+  return email;
+}
+
+function validarRemitentes(valor: unknown): string[] {
+  const mal = (mensaje: string) => new ErrorNegocio(422, 'DATOS_INVALIDOS', mensaje, { campo: 'remitentes' });
+  if (!Array.isArray(valor)) throw mal('remitentes tiene que ser una lista de emails');
+  if (valor.length > MAXIMO_REMITENTES) throw mal(`Se pueden cargar hasta ${MAXIMO_REMITENTES} remitentes`);
+  const emails = valor.map((v) => {
+    const email = emailDeCompras(v);
+    if (email === null) throw mal('Hay un remitente vacío');
+    return email;
+  });
+  if (new Set(emails).size !== emails.length) throw mal('Hay un remitente repetido');
+  return emails;
 }
 
 configuracionApp.get('/compras', ...gestiona, async (c) => {
@@ -235,16 +266,24 @@ configuracionApp.put('/compras', ...gestiona, async (c) => {
       return invalido(c, 'El cuerpo de la solicitud debe ser un objeto JSON');
     }
     const b = body as Record<string, unknown>;
-    const desconocidos = Object.keys(b).filter((k) => k !== 'email');
+    const desconocidos = Object.keys(b).filter((k) => k !== 'email' && k !== 'remitentes');
     if (desconocidos.length > 0) return invalido(c, `Campo desconocido: ${desconocidos.join(', ')}`);
-    if (!('email' in b)) return invalido(c, 'Falta el campo email');
+    if (!('email' in b) && !('remitentes' in b)) return invalido(c, 'Falta el campo email o remitentes');
 
-    const email = validarEmail(b.email);
-    if (email !== null && email.length > 150) {
-      throw new ErrorNegocio(422, 'EMAIL_INVALIDO', 'El email no puede superar los 150 caracteres');
-    }
-    await pool.query('UPDATE configuracion_sistema SET compras_email = $1, actualizado_en = NOW() WHERE id = 1', [email]);
-    registrarCambio(c, `Compras: email ${email === null ? 'borrado (función apagada)' : `"${email}"`}`);
+    // Primero se validan los dos: si uno está mal, no cambia ninguno
+    const cambiaEmail = 'email' in b;
+    const email = cambiaEmail ? emailDeCompras(b.email) : null;
+    const remitentes = 'remitentes' in b ? validarRemitentes(b.remitentes) : null;
+    await pool.query(
+      `UPDATE configuracion_sistema
+       SET compras_email = CASE WHEN $1 THEN $2 ELSE compras_email END,
+           costos_remitentes = COALESCE($3::text[], costos_remitentes),
+           actualizado_en = NOW()
+       WHERE id = 1`,
+      [cambiaEmail, email, remitentes]
+    );
+    if (cambiaEmail) registrarCambio(c, `Compras: email ${email === null ? 'borrado (función apagada)' : `"${email}"`}`);
+    if (remitentes !== null) registrarCambio(c, `Compras: remitentes de los costos (${remitentes.length})`);
     return c.json(await configuracionCompras());
   } catch (error) {
     return responderError(c, error);

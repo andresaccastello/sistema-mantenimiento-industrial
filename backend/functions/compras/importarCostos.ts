@@ -1,7 +1,7 @@
 /**
  * Etapa CO2, 1.2 y 4 (D-047): el único motor de importación de los costos del sistema contable.
- * Recibe los bytes, el nombre y el origen (`ARCHIVO` o `MAIL`) y no sabe cómo llegó el archivo: la
- * CO2b lo va a usar para lo que entre por mail.
+ * Recibe los bytes, el nombre y el origen (`ARCHIVO` o `MAIL`) y no sabe cómo llegó el archivo: lo que
+ * entra por mail (CO2b, entradaCostos.ts) usa el mismo.
  *
  * Todo en una transacción, con un bloqueo que impide dos importaciones a la vez (4.1). Con
  * `simular`, hace lo mismo y lo revierte: el resultado es igual y no queda nada.
@@ -29,6 +29,8 @@ export interface EntradaImportacion {
   nombreArchivo: string;
   origen: OrigenImportacion;
   remitente?: string | null;
+  /** CO2b: el Message-ID del mail, para poder rastrearlo. Queda en el detalle. */
+  messageId?: string | null;
   usuarioId?: number | null;
   simular?: boolean;
 }
@@ -385,6 +387,7 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
           total: resultado.total,
           errores: resultado.errores,
           advertencias: resultado.advertencias,
+          ...(entrada.messageId ? { message_id: entrada.messageId } : {}),
         }),
       ]
     );

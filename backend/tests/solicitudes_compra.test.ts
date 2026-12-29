@@ -831,7 +831,10 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       assert.strictEqual((await pedir('GET', '/api/configuracion/compras', R.token)).status, 403);
 
       const leer = await pedir('GET', '/api/configuracion/compras', A.token);
-      assert.deepStrictEqual(leer.cuerpo, { email: COMPRAS, correo_configurado: true });
+      // CO2b: los dos campos nuevos, como estén en esta base
+      const remitentes = (await client.query('SELECT costos_remitentes FROM configuracion_sistema WHERE id = 1')).rows[0].costos_remitentes;
+      const direccion_costos = process.env.ENTRADA_COSTOS_DIRECCION?.trim() || null;
+      assert.deepStrictEqual(leer.cuerpo, { email: COMPRAS, correo_configurado: true, remitentes, direccion_costos });
 
       for (const email of ['sin-arroba', 'a@b', 123, `${'x'.repeat(140)}@ejemplo.com`]) {
         const r = await pedir('PUT', '/api/configuracion/compras', A.token, { email });
@@ -843,10 +846,10 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
       const otro = `Otro_${suf}@Sistema.Test`;
       const cambio = await pedir('PUT', '/api/configuracion/compras', A.token, { email: ` ${otro} ` });
       assert.strictEqual(cambio.status, 200, JSON.stringify(cambio.cuerpo));
-      assert.deepStrictEqual(cambio.cuerpo, { email: otro.toLowerCase(), correo_configurado: true });
+      assert.deepStrictEqual(cambio.cuerpo, { email: otro.toLowerCase(), correo_configurado: true, remitentes, direccion_costos });
 
       const borrado = await pedir('PUT', '/api/configuracion/compras', A.token, { email: '' });
-      assert.deepStrictEqual(borrado.cuerpo, { email: null, correo_configurado: true });
+      assert.deepStrictEqual(borrado.cuerpo, { email: null, correo_configurado: true, remitentes, direccion_costos });
       const intId = createdIntervencionIds[createdIntervencionIds.length - 1];
       const lista = await pedir('GET', `/api/intervenciones/${intId}/solicitudes`, R.token);
       assert.strictEqual(lista.cuerpo.habilitado, false, 'Borrado: apagada');

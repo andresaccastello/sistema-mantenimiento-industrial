@@ -23,6 +23,7 @@ import medidoresApp from './medidores.ts';
 import { maquinaRutinasApp, rutinasApp } from './rutinas/api.ts';
 import { maquinaDocumentosApp, documentosApp } from './documentos.ts';
 import costosRecibidosApp from './compras/costosRecibidos.ts';
+import entradaCostosApp from './compras/entradaCostos.ts';
 
 import { JWT_SECRET } from './config.ts';
 
@@ -59,6 +60,8 @@ app.route('/api/plantas', plantasApp);
 app.route('/api/proveedores', proveedoresApp);
 app.route('/api/repuestos', repuestosApp);
 app.route('/api/pedidos-repuesto', pedidosRepuestoApp);
+// CO2b: antes que los costos recibidos, que piden sesión; esta se autentica con su secreto
+app.route('/api/costos-recibidos/entrada', entradaCostosApp);
 app.route('/api/costos-recibidos', costosRecibidosApp);
 app.route('/api/costos', costosApp);
 app.route('/api/planes', planesApp);

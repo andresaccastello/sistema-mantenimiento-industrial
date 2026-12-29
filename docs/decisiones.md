@@ -692,3 +692,22 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 14. **Lo que se había recibido antes de esta etapa** queda por revisar, `SIN_PROCESAR`, y sale con "Volver a automático".
 
 **Motivo:** un costo estimado se confunde con un costo. Si se carga uno y después llega la factura, hay que decidir si es lo mismo o es otra cosa, y si nadie lo decide el gasto se cuenta dos veces. Sin estimados, lo que se ve es lo que se pagó, y lo que falta se dice.
+
+---
+
+## D-049 — Los costos entran por mail
+
+**Estado:** Aceptada
+
+1. **Por qué.** Administración no entra al sistema: manda el archivo de costos por mail, y le vuelve una respuesta que dice qué se leyó. Subirlo a mano queda de respaldo.
+2. **Un Worker y no revisar una casilla cada tanto.** Cloudflare recibe el mail y llama al Worker `costos-entrada` (`correo/`), que se lo pasa a la API. Sin mails no hay pedidos a la API ni a la base, que se puede suspender (D-042), y no hay que guardar la contraseña de ninguna casilla.
+3. **Doble control de quién lo manda.** El Worker controla que el mail sea **auténtico**: `dmarc=pass` en el primer `Authentication-Results`, y solo si es el de Cloudflare, porque los demás los puede escribir cualquiera. La API controla que esté **autorizado**, por la dirección del `From`, que es la que cubre DMARC. Un `From` vacío, repetido, con varias direcciones o dudoso no se acepta.
+4. **Los autorizados:** el email de administración y hasta 5 más, en `configuracion_sistema.costos_remitentes`.
+5. **Un mail no autorizado se rechaza** con un texto general, que no dice quiénes sí. No se contesta ni se guarda nada. Si no trae archivo, el Worker igual le pregunta a la API si el remitente está autorizado, antes de contestar que faltó el adjunto.
+6. **Un fallo pasajero no pierde el mail:** el Worker deja salir el error y el servidor de quien lo mandó lo reintenta. Un secreto mal cargado cuenta como pasajero. Si el mail se entrega dos veces no pasa nada: el motor de importación (D-047) ya saltea lo repetido.
+7. **La API no usa sesión en esa ruta:** se autentica con `ENTRADA_COSTOS_SECRETO`, comparado en tiempo constante. Sin la variable, o con menos de 32 caracteres, da 503. Lo que entra queda a nombre del usuario del sistema, con origen `MAIL`, el remitente y el `Message-ID`.
+8. **Nunca se responde a una respuesta automática,** ni si la dirección del sobre no es la del `From`. El archivo se lee igual.
+9. **Los registros del Worker no llevan** el contenido del archivo, los importes ni el secreto. La dirección que recibe los mails no está en el repositorio: es la variable `ENTRADA_COSTOS_DIRECCION` y una regla del panel de Cloudflare.
+10. **Límite conocido.** El plan gratis de Workers da 10 ms de CPU por mail. Medido en una PC y con el Worker recién arrancado, un CSV de 10 KB pide unos 6 ms, uno de 100 KB unos 11 y uno de 1 MB unos 30. En Cloudflare falta medirlo. Si un archivo grande no entra, se manda en partes o se sube a mano.
+
+**Motivo:** el circuito tiene que andar sin que administración entre al sistema, y sin dejar que cualquiera que sepa la dirección cargue costos.

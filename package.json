@@ -86,6 +86,8 @@
     "test:costos-asignados": "tsx --env-file=.env --test backend/tests/costos_asignados.test.ts",
     "test:leer-costos": "tsx --test backend/tests/leer_costos.test.ts",
     "test:importar-costos": "tsx --env-file=.env --test backend/tests/importar_costos.test.ts",
+    "test:migration-037": "tsx --env-file=.env --test backend/tests/migration_037.test.ts",
+    "test:entrada-costos": "tsx --env-file=.env --test backend/tests/entrada_costos.test.ts",
     "test:preferencias": "tsx --env-file=.env --test backend/tests/preferencias.test.ts",
     "test:lecturas-ronda": "tsx --env-file=.env --test backend/tests/lecturas_ronda.test.ts",
     "test:estimacion-uso": "tsx --env-file=.env --test backend/tests/estimacion_uso.test.ts",

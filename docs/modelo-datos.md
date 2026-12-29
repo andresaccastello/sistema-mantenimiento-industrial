@@ -200,7 +200,7 @@ Las lecturas acumuladas de un medidor: `medidor_id`, `valor` (`numeric(14,2)`, m
 Las fotos de una intervención (D-044, migración 033), en el almacenamiento de objetos: `intervencion_id` (con índice), `clave` (única, `intervenciones/<intervencion_id>/<uuid>.<ext>`), `nombre_archivo`, `tipo_mime` (`image/jpeg`, `image/png` o `image/webp`), `tamano_bytes` (mayor que 0), `estado` (`PENDIENTE` hasta que se confirma la subida, después `LISTO`), `creado_por_usuario_id` y `creado_en`. Hasta 5 por intervención, contando las pendientes. No van en la auditoría.
 
 ### configuracion_sistema
-La configuración de la instalación, en una sola fila (`id` = 1). `compras_email` (`VARCHAR(150)`, nulo, migración 034) es el buzón al que llegan las solicitudes de compra, con el mismo formato que `proveedores.email`; vacío, la función queda apagada (D-046).
+La configuración de la instalación, en una sola fila (`id` = 1). `compras_email` (`VARCHAR(150)`, nulo, migración 034) es el buzón al que llegan las solicitudes de compra, con el mismo formato que `proveedores.email`; vacío, la función queda apagada (D-046). `costos_remitentes` (`TEXT[]`, vacío por omisión, hasta 5, migración 037) son los emails que también pueden mandar los costos por mail, en minúscula (D-049).
 
 ### documentos
 Metadatos de documentación asociada a máquinas o intervenciones.

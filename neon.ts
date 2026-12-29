@@ -31,6 +31,9 @@ export default defineConfig({
         R2_ACCESS_KEY_ID: opcional(process.env.R2_ACCESS_KEY_ID),
         R2_SECRET_ACCESS_KEY: opcional(process.env.R2_SECRET_ACCESS_KEY),
         R2_BUCKET: opcional(process.env.R2_BUCKET),
+        // CO2b: los costos por mail. Sin el secreto, la entrada da 503
+        ENTRADA_COSTOS_SECRETO: opcional(process.env.ENTRADA_COSTOS_SECRETO),
+        ENTRADA_COSTOS_DIRECCION: opcional(process.env.ENTRADA_COSTOS_DIRECCION),
       },
     },
   },
