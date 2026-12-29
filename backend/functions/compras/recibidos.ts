@@ -14,12 +14,62 @@ export const SQL_USO_CON_COSTO_RECIBIDO = `EXISTS (
     WHERE ar.intervencion_id = ir.intervencion_id AND ar.repuesto_id = ir.repuesto_id AND ar.estado = 'ASIGNADO'
   )`;
 
-/** El uso `ir` espera su costo. Lo que mantenimiento ya tenía no espera nada. */
-export const SQL_USO_ESPERA_COSTO = `(
-    ir.costo_por_recibir AND ir.anulado_en IS NULL
-    AND ir.motivo_sin_pedido IS DISTINCT FROM 'YA_DISPONIBLE'
-    AND NOT ${SQL_USO_CON_COSTO_RECIBIDO}
+/**
+ * D-050, 2: los usos sin su costo por repuesto, con el requerimiento del que salieron. Es la única
+ * cuenta de lo pendiente: la usan la intervención y los reportes. Lo que mantenimiento ya tenía no
+ * espera nada.
+ *
+ * - `solicitud_id`: la del pedido que se usó. Uno cargado al marcar una tarea no queda unido al
+ *   pedido: es del requerimiento si ese repuesto se pidió en uno solo de la intervención.
+ * - `recibidos`: los renglones de repuestos de ese requerimiento, asignados y sin un repuesto
+ *   reconocido, de una factura o un remito interno. Cada uno cubre un uso, no se sabe cuál.
+ * - `usos`: cuántos usos del requerimiento están sin su costo.
+ * - `pendiente`: para que las cuentas por período cierren, los que faltan son los más nuevos.
+ */
+export const SQL_USOS_SIN_SU_COSTO = `(
+    SELECT e.id, e.intervencion_id, e.creado_en, e.solicitud_id, rec.n AS recibidos,
+           (count(*) OVER (PARTITION BY e.intervencion_id, e.solicitud_id))::int AS usos,
+           row_number() OVER (PARTITION BY e.intervencion_id, e.solicitud_id ORDER BY e.id) > rec.n AS pendiente
+    FROM (
+      SELECT ir.id, ir.intervencion_id, ir.creado_en,
+             COALESCE(
+               (SELECT min(pu.solicitud_id) FROM pedidos_repuesto pu WHERE pu.consumo_id = ir.id),
+               (SELECT CASE WHEN count(DISTINCT pt.solicitud_id) = 1 THEN min(pt.solicitud_id) END
+                FROM pedidos_repuesto pt
+                WHERE pt.intervencion_id = ir.intervencion_id AND pt.repuesto_id = ir.repuesto_id
+                  AND pt.solicitud_id IS NOT NULL AND pt.estado <> 'CANCELADO'
+                  AND EXISTS (SELECT 1 FROM intervencion_tarea_repuestos itr WHERE itr.consumo_id = ir.id))
+             ) AS solicitud_id
+      FROM intervencion_repuestos ir
+      WHERE ir.costo_por_recibir AND ir.anulado_en IS NULL
+        AND ir.motivo_sin_pedido IS DISTINCT FROM 'YA_DISPONIBLE'
+        AND NOT ${SQL_USO_CON_COSTO_RECIBIDO}
+    ) e
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS n
+      FROM renglon_asignaciones a
+      JOIN comprobante_renglones cr ON cr.id = a.renglon_id
+      JOIN comprobantes_costo cc ON cc.id = cr.comprobante_id
+      WHERE a.intervencion_id = e.intervencion_id AND cr.requerimiento = e.solicitud_id
+        AND a.estado = 'ASIGNADO' AND a.tipo_gasto = 'REPUESTOS' AND a.repuesto_id IS NULL
+        AND cc.tipo IN ('FC', 'RI')
+    ) rec
   )`;
+
+/**
+ * D-050, 2.1: qué se sabe del costo de un uso por su requerimiento. `INCLUIDO`: llegaron tantos
+ * renglones como usos. `SIN_IDENTIFICAR`: llegó una parte, y no se sabe de cuáles.
+ */
+export interface CostoPorRequerimiento {
+  id: number;
+  estado: 'INCLUIDO' | 'SIN_IDENTIFICAR';
+}
+
+/** De `solicitud_id`, `recibidos` y `usos` de SQL_USOS_SIN_SU_COSTO; nulo si no llegó nada. */
+export function costoPorRequerimiento(solicitudId: unknown, recibidos: unknown, usos: unknown): CostoPorRequerimiento | null {
+  if (solicitudId === null || solicitudId === undefined || Number(recibidos) === 0) return null;
+  return { id: Number(solicitudId), estado: Number(recibidos) >= Number(usos) ? 'INCLUIDO' : 'SIN_IDENTIFICAR' };
+}
 
 export interface CostoRecibido {
   renglon_id: number;
@@ -91,8 +141,73 @@ export async function recibidosDeIntervencion(db: Db, intervencionId: number, ve
 /** Cuántos usos de la intervención esperan su costo. */
 export async function costosPendientes(db: Db, intervencionId: number): Promise<number> {
   const r = await db.query(
-    `SELECT count(*)::int AS n FROM intervencion_repuestos ir WHERE ir.intervencion_id = $1 AND ${SQL_USO_ESPERA_COSTO}`,
+    `SELECT count(*)::int AS n FROM ${SQL_USOS_SIN_SU_COSTO} u WHERE u.intervencion_id = $1 AND u.pendiente`,
     [intervencionId]
   );
   return Number(r.rows[0].n);
+}
+
+/** D-050, 1.2: lo que se sabe del costo de un requerimiento. */
+export interface CostoDeSolicitud {
+  comprobantes: {
+    id: number;
+    tipo: TipoComprobante;
+    letra: string | null;
+    punto_venta: number;
+    numero: number;
+    /** Todo lo de este requerimiento fue al stock: llegó, y no suma en la intervención. */
+    al_stock: boolean;
+    /** De sus renglones con este requerimiento. Nulo sin permiso para ver costos. */
+    importe: number | null;
+  }[];
+  /** La suma de los comprobantes. Nula sin permiso para ver costos. */
+  total: number | null;
+  /** Los renglones con este requerimiento que espera decidir una persona. */
+  por_revisar: number;
+}
+
+/** El costo de cada requerimiento, por su número. Los que no tienen nada también están. */
+export async function costosDeSolicitudes(db: Db, ids: number[], veCostos: boolean): Promise<Map<number, CostoDeSolicitud>> {
+  const costos = new Map<number, CostoDeSolicitud>(
+    ids.map((id) => [id, { comprobantes: [], total: veCostos ? 0 : null, por_revisar: 0 }])
+  );
+  if (ids.length === 0) return costos;
+  // Uno por revisar puede no tener intervención: cuenta por su número de requerimiento
+  const r = await db.query(
+    `SELECT s.id AS solicitud_id, c.id, c.tipo, c.letra, c.punto_venta, c.numero,
+            count(*) FILTER (WHERE a.estado = 'PENDIENTE')::int AS por_revisar,
+            count(*) FILTER (WHERE a.estado <> 'PENDIENTE')::int AS llegaron,
+            count(*) FILTER (WHERE a.estado = 'ASIGNADO')::int AS asignados,
+            COALESCE(SUM(cr.costo_total) FILTER (WHERE a.estado <> 'PENDIENTE'), 0) AS importe
+     FROM solicitudes_compra s
+     JOIN comprobante_renglones cr ON cr.requerimiento = s.id
+     JOIN comprobantes_costo c ON c.id = cr.comprobante_id
+     JOIN renglon_asignaciones a ON a.renglon_id = cr.id
+     WHERE s.id = ANY($1::bigint[])
+       AND (a.estado = 'PENDIENTE' AND (a.intervencion_id IS NULL OR a.intervencion_id = s.intervencion_id)
+            OR a.estado IN ('ASIGNADO', 'STOCK') AND a.intervencion_id = s.intervencion_id)
+     GROUP BY s.id, c.id
+     ORDER BY c.fecha, c.id`,
+    [ids]
+  );
+  const centavos = new Map<number, number>();
+  for (const f of r.rows) {
+    const solicitud = Number(f.solicitud_id);
+    const costo = costos.get(solicitud)!;
+    costo.por_revisar += Number(f.por_revisar);
+    if (Number(f.llegaron) === 0) continue;
+    const importe = Number(f.importe);
+    centavos.set(solicitud, (centavos.get(solicitud) ?? 0) + Math.round(importe * 100));
+    costo.comprobantes.push({
+      id: Number(f.id),
+      tipo: f.tipo,
+      letra: f.letra || null,
+      punto_venta: Number(f.punto_venta),
+      numero: Number(f.numero),
+      al_stock: Number(f.asignados) === 0,
+      importe: veCostos ? importe : null,
+    });
+  }
+  if (veCostos) for (const [id, c] of centavos) costos.get(id)!.total = c / 100;
+  return costos;
 }

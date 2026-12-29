@@ -68,6 +68,8 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
   const avisoAdjunto =
     'El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.';
+  // CO4, 4.4
+  const avisoAutomatico = `Este mail es automático: no lo respondas, porque nadie lo lee. Por consultas, hablá con ${d.solicitante}, que hizo el pedido.`;
 
   // --- Texto ---
   const lineas: string[] = [
@@ -90,7 +92,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   if (d.observacionGeneral) {
     lineas.push('', `Observación: ${d.observacionGeneral}`);
   }
-  lineas.push('', avisoIntervencion(String(d.intervencion)), '', avisoAdjunto, '', `— ${d.firma}`);
+  lineas.push('', avisoIntervencion(String(d.intervencion)), '', avisoAdjunto, '', avisoAutomatico, '', `— ${d.firma}`);
   const texto = lineas.join('\n');
 
   // --- HTML ---
@@ -125,6 +127,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     d.observacionGeneral ? `<p>Observación: ${escaparHtml(d.observacionGeneral)}</p>` : '',
     `<p>${escaparHtml(avisoIntervencion('§')).replace('§', `<strong>${d.intervencion}</strong>`)}</p>`,
     `<p>${escaparHtml(avisoAdjunto)}</p>`,
+    `<p style="color:#666;font-size:12px">${escaparHtml(avisoAutomatico)}</p>`,
     `<p>— ${escaparHtml(d.firma)}</p>`,
   ].join('');
 

@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { parseId } from '../validations.ts';
 import { ErrorNegocio } from '../intervenciones/errores.ts';
-import { SQL_USO_ESPERA_COSTO } from '../compras/recibidos.ts';
+import { SQL_USOS_SIN_SU_COSTO } from '../compras/recibidos.ts';
 
 /**
  * GR1, 1: las cuentas de /indicadores y /costos, sacadas a funciones que reciben desde y hasta.
@@ -302,13 +302,13 @@ export async function usosSinSuCosto(
   const { condiciones, params } = filtrosMaquina(alcance, seleccion, 3);
   const r = await db.query(
     `SELECT count(*)::int AS n
-     FROM intervencion_repuestos ir
-     JOIN intervenciones i ON i.id = ir.intervencion_id
+     FROM ${SQL_USOS_SIN_SU_COSTO} u
+     JOIN intervenciones i ON i.id = u.intervencion_id
      JOIN maquinas m ON m.id = i.maquina_id
      JOIN sectores s ON s.id = m.sector_id
      WHERE ${['i.eliminado_en IS NULL', ...condiciones].join(' AND ')}
-       AND ir.creado_en >= $1::timestamptz AND ir.creado_en <= $2::timestamptz
-       AND ${SQL_USO_ESPERA_COSTO}`,
+       AND u.creado_en >= $1::timestamptz AND u.creado_en <= $2::timestamptz
+       AND u.pendiente`,
     [desde, hasta, ...params]
   );
   return Number(r.rows[0].n);

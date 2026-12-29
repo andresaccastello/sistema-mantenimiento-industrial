@@ -15,6 +15,7 @@ import { sanitizarError } from '../avisos/transporteEmail.ts';
 import { armarCsvSolicitud, aWindows1252, fechaCsv, nombreArchivoCsv, type RenglonCsv } from './csvSolicitud.ts';
 import { armarMailSolicitud, textoMaquina } from './mailSolicitud.ts';
 import { ESTADOS_PARA_REENVIAR, ESTADOS_PARA_SOLICITAR, estadoCompras } from './comun.ts';
+import { costosDeSolicitudes, type CostoDeSolicitud } from './recibidos.ts';
 import { ESPERA_REENVIO_MINUTOS, SQL_CANCELADA, enviarSolicitud } from './envio.ts';
 
 /**
@@ -79,7 +80,7 @@ const SQL_SOLICITUD = `
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 /** Una solicitud, sin el texto ni el CSV. `puedeReenviarla`: habilitada, gestiona y en un estado que lo permite. */
-function armarSolicitud(row: any, puedeReenviarla: boolean) {
+function armarSolicitud(row: any, puedeReenviarla: boolean, costo: CostoDeSolicitud) {
   const cancelada = Boolean(row.cancelada);
   return {
     id: Number(row.id),
@@ -94,6 +95,8 @@ function armarSolicitud(row: any, puedeReenviarla: boolean) {
     puede_reenviar: puedeReenviarla && !cancelada,
     creado_por: { id: Number(row.u_id), nombre: row.u_nombre as string, apellido: (row.u_apellido as string | null) || null },
     creado_en: iso(row.creado_en) as string,
+    // D-050, 1.2: si llegó su costo
+    costo,
   };
 }
 
@@ -115,11 +118,12 @@ solicitudesCompraApp.get('/:id/solicitudes', requirePermission('INTERVENCIONES_V
     const reenvia = compras.habilitado && gestiona(usuario, intervencion) && ESTADOS_PARA_REENVIAR.includes(intervencion.estado);
 
     const res = await pool.query(`${SQL_SOLICITUD} WHERE s.intervencion_id = $1 ORDER BY s.id DESC`, [id]);
+    const costos = await costosDeSolicitudes(pool, res.rows.map((r) => Number(r.id)), veCostos(c));
     return c.json({
       habilitado: compras.habilitado,
       puede_solicitar: compras.habilitado && puede_crear,
       email_compras: compras.habilitado ? compras.email : null,
-      solicitudes: res.rows.map((r) => armarSolicitud(r, reenvia)),
+      solicitudes: res.rows.map((r) => armarSolicitud(r, reenvia, costos.get(Number(r.id))!)),
     });
   } catch (err) {
     return responderError(c, err);
@@ -284,9 +288,10 @@ async function firmaDelSistema(db: Pick<pg.PoolClient, 'query'>): Promise<string
   return (row?.nombre_empresa as string) || (row?.nombre_sistema as string) || 'Sistema de Mantenimiento Industrial';
 }
 
-async function leerSolicitud(sid: number, puedeReenviarla: boolean) {
+async function leerSolicitud(sid: number, puedeReenviarla: boolean, conCostos: boolean) {
   const res = await pool.query(`${SQL_SOLICITUD} WHERE s.id = $1`, [sid]);
-  return armarSolicitud(res.rows[0], puedeReenviarla);
+  const costos = await costosDeSolicitudes(pool, [sid], conCostos);
+  return armarSolicitud(res.rows[0], puedeReenviarla, costos.get(sid)!);
 }
 
 solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
@@ -460,7 +465,7 @@ solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
     console.error(`No se pudo mandar la solicitud de compra ${sid}: ${sanitizarError(err)}`);
   }
   try {
-    return c.json({ ...(await leerSolicitud(sid, true)), enviado_ahora: enviadoAhora }, 201);
+    return c.json({ ...(await leerSolicitud(sid, true, veCostos(c))), enviado_ahora: enviadoAhora }, 201);
   } catch (err) {
     return responderError(c, err);
   }
@@ -502,7 +507,7 @@ solicitudesCompraApp.post('/:id/solicitudes/:sid/reenviar', async (c) => {
     if (r.resultado === 'NO_TOMADA') {
       throw new ErrorNegocio(409, 'ENVIO_EN_CURSO', 'El requerimiento se está mandando en este momento. Probá de nuevo en un rato.');
     }
-    return c.json({ ...(await leerSolicitud(sid, true)), enviado_ahora: r.resultado === 'ENVIADO' }, 200);
+    return c.json({ ...(await leerSolicitud(sid, true, veCostos(c))), enviado_ahora: r.resultado === 'ENVIADO' }, 200);
   } catch (err) {
     return responderError(c, err);
   }

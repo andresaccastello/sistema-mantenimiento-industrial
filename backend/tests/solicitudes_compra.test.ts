@@ -13,6 +13,7 @@ import app from '../functions/api.ts';
 import { JWT_SECRET } from '../functions/config.ts';
 import { limpiarMensajesSimulados, mensajesSimulados, simularFallaEmail } from '../functions/avisos/transporteEmail.ts';
 import { aWindows1252 } from '../functions/compras/csvSolicitud.ts';
+import { armarMailSolicitud } from '../functions/compras/mailSolicitud.ts';
 import { procesarSolicitudesPendientes } from '../functions/compras/envio.ts';
 
 // Identificación estricta de la rama de Neon
@@ -413,6 +414,19 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
     // =========================================================================
     // SC-04: los previstos de una preventiva
     // =========================================================================
+    await t.test('CL-10: El mail del requerimiento dice que es automático y a quién consultar; el CSV no cambia', async () => {
+      const aviso = 'Este mail es automático: no lo respondas, porque nadie lo lee. Por consultas, hablá con Resp Prueba, que hizo el pedido.';
+      const fila = await solicitudFila(sidMail);
+      for (const cuerpo of [fila.texto, fila.html]) assert.strictEqual(cuerpo.split(aviso).length, 2, 'Una sola vez');
+      assert.ok(!fila.csv.includes('automático'));
+
+      const m = armarMailSolicitud({
+        solicitud: 1, intervencion: 2, maquinaCodigo: null, maquinaNombre: 'Prensa', sector: 'Taller',
+        solicitante: 'Ana <script>', observacionGeneral: null, renglones: [], firma: 'Sistema',
+      });
+      assert.ok(m.html.includes('hablá con Ana &lt;script&gt;, que hizo el pedido.') && !m.html.includes('<script>'));
+    });
+
     await t.test('SC-04: Previstos: suma por repuesto, resta lo pedido y el stock, sin lo usado ni lo hecho', async () => {
       const RA = await crearRepuesto({ llevaStock: true, stock: 1, proveedorId: provA.id });
       const RB = await crearRepuesto();

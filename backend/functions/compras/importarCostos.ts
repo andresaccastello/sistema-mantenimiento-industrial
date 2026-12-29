@@ -36,6 +36,12 @@ export interface EntradaImportacion {
 }
 
 /** 4.3: la respuesta, igual con `simular` (sin `id`). */
+/** CO4, 4.3: lo que sumó este archivo en una intervención, o lo que fue al stock (`intervencion` nula). */
+export interface ImportePorIntervencion {
+  intervencion: { id: number; maquina: { codigo: string | null; nombre: string } } | null;
+  importe: number;
+}
+
 export interface ResultadoImportacion {
   id: number | null;
   simulada: boolean;
@@ -56,6 +62,10 @@ export interface ResultadoImportacion {
   al_stock: number;
   /** La suma de costo_total de los nuevos. */
   total: number;
+  /** Solo lo nuevo que quedó asignado, por intervención, y al final lo del stock. */
+  por_intervencion: ImportePorIntervencion[];
+  /** Los que ya estaban con otros datos: "la factura A 0003-00001542". */
+  comprobantes_distintos: string[];
   errores: string[];
   advertencias: string[];
 }
@@ -139,6 +149,8 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
       por_revisar: 0,
       al_stock: 0,
       total: 0,
+      por_intervencion: [],
+      comprobantes_distintos: [],
       errores: lectura.errores,
       advertencias: [],
     };
@@ -193,6 +205,7 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
           resultado.repetidos++;
         } else {
           resultado.distintos++;
+          resultado.comprobantes_distintos.push(textoComprobante(c));
           advertencias.push({
             linea: c.linea,
             texto: `Línea ${c.linea}: ${textoComprobante(c)} ya estaba, con datos distintos. No se cambió nada`,
@@ -351,6 +364,21 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
       resultado.asignados = Number(e.rows[0].asignados);
       resultado.por_revisar = Number(e.rows[0].por_revisar);
       resultado.al_stock = Number(e.rows[0].al_stock);
+
+      const p = await client.query(
+        `SELECT i.id, m.codigo, m.nombre, SUM(r.costo_total) AS importe
+         FROM renglon_asignaciones a
+         JOIN comprobante_renglones r ON r.id = a.renglon_id
+         LEFT JOIN intervenciones i ON i.id = a.intervencion_id AND a.estado = 'ASIGNADO'
+         LEFT JOIN maquinas m ON m.id = i.maquina_id
+         WHERE a.renglon_id = ANY($1::bigint[]) AND a.estado IN ('ASIGNADO', 'STOCK')
+         GROUP BY i.id, m.id ORDER BY i.id NULLS LAST`,
+        [idsNuevos]
+      );
+      resultado.por_intervencion = p.rows.map((f) => ({
+        intervencion: f.id === null ? null : { id: Number(f.id), maquina: { codigo: f.codigo || null, nombre: f.nombre } },
+        importe: Number(f.importe),
+      }));
     }
 
     for (const [codigo, d] of articulosFaltantes) {

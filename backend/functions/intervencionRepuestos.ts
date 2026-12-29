@@ -22,7 +22,13 @@ import {
   anularConsumo,
 } from './repuestos/consumos.ts';
 import { costoDelSistemaContable, estadoCompras, solicitudDePedido } from './compras/comun.ts';
-import { costosPendientes, recibidosDeIntervencion, SQL_USO_CON_COSTO_RECIBIDO } from './compras/recibidos.ts';
+import {
+  costoPorRequerimiento,
+  costosPendientes,
+  recibidosDeIntervencion,
+  SQL_USO_CON_COSTO_RECIBIDO,
+  SQL_USOS_SIN_SU_COSTO,
+} from './compras/recibidos.ts';
 
 const intervencionRepuestosApp = new Hono();
 
@@ -139,6 +145,9 @@ const SQL_CONSUMO_COMPLETO = `
     ir.*,
     ROUND(ir.cantidad * ir.costo_unitario_aplicado, 2) AS importe,
     ${SQL_USO_CON_COSTO_RECIBIDO} AS costo_recibido,
+    esp.solicitud_id AS esp_solicitud_id,
+    esp.recibidos AS esp_recibidos,
+    esp.usos AS esp_usos,
     r.codigo AS repuesto_codigo,
     r.nombre AS repuesto_nombre,
     r.unidad AS repuesto_unidad,
@@ -152,6 +161,10 @@ const SQL_CONSUMO_COMPLETO = `
   JOIN repuestos r ON r.id = ir.repuesto_id
   LEFT JOIN usuarios reg ON reg.id = ir.registrado_por_usuario_id
   LEFT JOIN usuarios anul ON anul.id = ir.anulado_por_usuario_id
+  LEFT JOIN LATERAL (
+    SELECT u.solicitud_id, u.recibidos, u.usos FROM ${SQL_USOS_SIN_SU_COSTO} u
+    WHERE u.intervencion_id = ir.intervencion_id AND u.id = ir.id
+  ) esp ON TRUE
 `;
 
 function armarConsumoRespuesta(row: any, tienePermisoCostos: boolean) {
@@ -197,6 +210,8 @@ function armarConsumoRespuesta(row: any, tienePermisoCostos: boolean) {
     // CO3, 5.5 (D-048): su costo llega del sistema contable, y si ya llegó
     costo_por_recibir: Boolean(row.costo_por_recibir),
     costo_recibido: Boolean(row.costo_por_recibir && row.costo_recibido),
+    // D-050: sin su costo por repuesto, lo que se sabe por su requerimiento
+    costo_requerimiento: costoPorRequerimiento(row.esp_solicitud_id, row.esp_recibidos, row.esp_usos),
   };
 }
 

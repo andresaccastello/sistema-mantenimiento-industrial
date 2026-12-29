@@ -238,6 +238,8 @@ test('Etapa CO2b — Los costos entran por mail, del lado de la API (BUZ-01 a BU
         {
           id: 0, simulada: false, estado: 'IMPORTADA', nuevos: 1, repetidos: 0, distintos: 0, con_error: 0, renglones: 2,
           sin_intervencion: 0, asignados: 2, por_revisar: 0, al_stock: 0, total: 55000.5, errores: [], advertencias: [],
+          por_intervencion: [{ intervencion: { id: intMail, maquina: { codigo: `BUZ-${suf}`, nombre: 'Máquina de prueba' } }, importe: 55000.5 }],
+          comprobantes_distintos: [],
         }
       );
       // Uno rechazado también es 201, y queda

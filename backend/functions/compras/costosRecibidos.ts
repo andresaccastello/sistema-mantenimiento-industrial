@@ -227,7 +227,9 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
       condiciones.push(
         `EXISTS (
            SELECT 1 FROM comprobante_renglones ri LEFT JOIN renglon_asignaciones ra ON ra.renglon_id = ri.id
-           WHERE ri.comprobante_id = cc.id AND (ri.intervencion_numero = $${params.length} OR ra.intervencion_id = $${params.length})
+           WHERE ri.comprobante_id = cc.id AND (ri.intervencion_numero = $${params.length} OR ra.intervencion_id = $${params.length}
+             -- CO4: también lo de sus requerimientos, aunque diga otro número
+             OR ri.requerimiento IN (SELECT s.id FROM solicitudes_compra s WHERE s.intervencion_id = $${params.length}))
          )`
       );
     }

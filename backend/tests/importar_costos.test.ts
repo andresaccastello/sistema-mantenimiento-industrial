@@ -266,6 +266,11 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
         {
           id: 0, simulada: false, estado: 'IMPORTADA', nuevos: 4, repetidos: 0, distintos: 0, con_error: 0,
           renglones: 5, sin_intervencion: 0, asignados: 2, por_revisar: 0, al_stock: 3, total: 237500, errores: [], advertencias: [],
+          por_intervencion: [
+            { intervencion: { id: intVig, maquina: { codigo: `IC-${suf}`, nombre: 'Pintadora de prueba' } }, importe: 206000 },
+            { intervencion: null, importe: 31500 },
+          ],
+          comprobantes_distintos: [],
         }
       );
 
@@ -348,6 +353,7 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
         {
           id: 0, simulada: false, estado: 'IMPORTADA', nuevos: 0, repetidos: 4, distintos: 0, con_error: 0,
           renglones: 0, sin_intervencion: 0, asignados: 0, por_revisar: 0, al_stock: 0, total: 0, errores: [], advertencias: [],
+          por_intervencion: [], comprobantes_distintos: [],
         }
       );
       assert.deepStrictEqual(await comprobantesDe([CUIT1, CUIT2], numerosEjemplo), antes.comprobantes, 'Sin filas nuevas');
@@ -406,6 +412,7 @@ test('Etapa CO2 — Importar los costos del sistema contable (IC-01 a IC-12)', a
           {
             id: 0, simulada: false, estado: 'RECHAZADA', nuevos: 0, repetidos: 0, distintos: 0, con_error: 0,
             renglones: 0, sin_intervencion: 0, asignados: 0, por_revisar: 0, al_stock: 0, total: 0, errores: [error], advertencias: [],
+            por_intervencion: [], comprobantes_distintos: [],
           },
           caso
         );

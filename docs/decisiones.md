@@ -711,3 +711,21 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 10. **Límite conocido.** El plan gratis de Workers da 10 ms de CPU por mail. Medido en una PC y con el Worker recién arrancado, un CSV de 10 KB pide unos 6 ms, uno de 100 KB unos 11 y uno de 1 MB unos 30. En Cloudflare falta medirlo. Si un archivo grande no entra, se manda en partes o se sube a mano.
 
 **Motivo:** el circuito tiene que andar sin que administración entre al sistema, y sin dejar que cualquiera que sepa la dirección cargue costos.
+
+---
+
+## D-050 — La factura no es la llegada del material
+
+**Estado:** Aceptada
+
+1. **El pedido y su costo son dos cosas.** Que llegue la factura no cambia el estado de un pedido ni reanuda una intervención: "Recibido" lo marca solo una persona. La tarjeta del requerimiento dice, aparte, qué se sabe de su costo.
+2. **Lo que llegó de un requerimiento** son los renglones recibidos con ese número: los asignados a su intervención y los que fueron al stock, por comprobante. Lo que está por revisar se cuenta aparte, también si no coincide con la intervención. Nunca se dice "completo": con el número solo no se sabe si falta otra factura. Sin `COSTOS_VER` la API no manda ningún importe.
+3. **Cuándo un uso deja de esperar su costo.** Como antes, si llegó un renglón con su mismo repuesto (D-048). Si no, por su requerimiento: se comparan los usos que salieron de él y siguen sin su costo (U) con los renglones de repuestos asignados, de una factura o un remito interno, sin un repuesto reconocido (R):
+   - R ≥ U: ninguno está pendiente ("Incluido en los costos del requerimiento 216");
+   - R < U: quedan pendientes U − R, y no se sabe cuáles ("Costo sin identificar"). En los reportes por período cuentan los usos más nuevos, así los períodos suman lo mismo que la intervención;
+   - R = 0: "Costo pendiente".
+4. **De qué requerimiento es un uso:** del pedido que se usó al recibirlo. Uno cargado al marcar una tarea no queda unido al pedido: es del requerimiento si ese repuesto se pidió en uno solo de la intervención. Si se pidió en varios, no se sabe.
+5. **Una sola cuenta:** `SQL_USOS_SIN_SU_COSTO`, en `compras/recibidos.ts`. La usan la intervención y los reportes.
+6. **No cambia ningún importe ni une el uso con el renglón:** solo cambia lo que se avisa. Unirlos sigue siendo "Es este repuesto", en "Revisar" (D-048, punto 10).
+
+**Motivo:** en el ensayo, una intervención con su factura ya sumada seguía diciendo "Costo pendiente", porque administración carga los repuestos sin código. Un aviso que no se va nunca deja de leerse.
