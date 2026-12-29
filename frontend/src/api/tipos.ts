@@ -2104,6 +2104,7 @@ export type EstadoAsignacionCosto = 'ASIGNADO' | 'PENDIENTE' | 'STOCK' | 'DESCAR
 export type MotivoPendienteCosto =
   | 'SIN_PROCESAR'
   | 'SIN_INTERVENCION'
+  | 'NO_COINCIDE'
   | 'FACTURA_Y_REMITO'
   | 'POSIBLE_REPETIDO'
   | 'ESPERA_FACTURA';
@@ -2141,6 +2142,8 @@ export interface CostoRecibidoItem {
 export interface AsignacionCosto {
   estado: EstadoAsignacionCosto;
   motivo_pendiente: MotivoPendienteCosto | null;
+  /** Solo con `NO_COINCIDE`: la que dice el renglón, y la de su requerimiento. */
+  no_coincide?: { intervencion: number; requerimiento: number; intervencion_requerimiento: number };
   intervencion: { id: number; eliminada: boolean } | null;
   repuesto: { id: number; codigo: string | null; nombre: string; lleva_stock: boolean; codigo_externo: string | null } | null;
   tipo_gasto: TipoGastoRecibido;
@@ -2159,7 +2162,7 @@ export interface CostosPorRevisarRespuesta {
 }
 
 /** Por qué se sugiere una intervención. */
-export type MotivoOpcionCosto = 'COMPROBANTE' | 'REPUESTO' | 'PROVEEDOR';
+export type MotivoOpcionCosto = 'COMPROBANTE' | 'REQUERIMIENTO' | 'REPUESTO' | 'PROVEEDOR';
 
 /** `GET /api/costos-recibidos/renglones/:id/opciones`. */
 export interface OpcionesRenglonRespuesta {

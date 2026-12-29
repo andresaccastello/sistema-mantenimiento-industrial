@@ -22,7 +22,7 @@ if (!testBranchId || !dbUrl.includes(testBranchId) || dbUrl.includes('ep-broad-f
   process.exit(1);
 }
 
-test('Migración 036 — Asignar los costos recibidos (M36-01 a M36-06)', async (t) => {
+test('Migración 036 — Asignar los costos recibidos (M36-01 a M36-07)', async (t) => {
   let client = await pool.connect();
 
   try {
@@ -265,6 +265,22 @@ test('Migración 036 — Asignar los costos recibidos (M36-01 a M36-06)', async 
         ]);
         await client.query('UPDATE intervenciones SET costo_total_estimado = 1500 WHERE id = $1', [intervencion]);
         await client.query(sinTransaccion(leer('017_costos_renglones.sql')));
+      });
+    });
+
+    // =========================================================================
+    await t.test('M36-07: NO_COINCIDE es un motivo de lo pendiente, y no lleva intervención', async () => {
+      await conDatos(async ({ intervencion, renglon }) => {
+        const poner = (int: number | null) =>
+          intentar(
+            `INSERT INTO renglon_asignaciones (renglon_id, estado, motivo_pendiente, intervencion_id, tipo_gasto)
+             VALUES ($1, 'PENDIENTE', 'NO_COINCIDE', $2, 'SERVICIO_EXTERNO')`,
+            [renglon, int]
+          );
+        assert.strictEqual(await poner(intervencion), 'ck_renglon_asignaciones_intervencion');
+        assert.strictEqual(await poner(null), null);
+        // Con filas así, la 036 se puede reaplicar
+        await client.query(sinTransaccion(sql036));
       });
     });
   } finally {

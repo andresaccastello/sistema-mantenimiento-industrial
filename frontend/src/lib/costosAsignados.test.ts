@@ -241,3 +241,20 @@ describe('FE-233: lo recibido en los reportes y en el historial (CO3)', () => {
     assert.equal(etiquetaOrigenCosto('COMPROBANTE'), 'Comprobante');
   });
 });
+
+describe('FE-234: el número y el requerimiento no coinciden (CO3, 9.2)', () => {
+  const a = asignacion({
+    motivo_pendiente: 'NO_COINCIDE',
+    no_coincide: { intervencion: 57, requerimiento: 12, intervencion_requerimiento: 60 },
+  });
+
+  it('dice los dos números', () => {
+    assert.equal(textoEstadoRenglon(a), 'Por revisar: dice N.º 57, pero el requerimiento 12 es de la N.º 60');
+  });
+
+  it('en "Revisar", el porqué de cada una, y ninguna viene elegida', () => {
+    assert.equal(textoMotivosOpcion(['REQUERIMIENTO', 'PROVEEDOR']), 'Es la del requerimiento · Tiene algo del mismo proveedor');
+    assert.equal(decisionInicial({ asignacion: a, intervencion_id: 57 }).intervencionId, null);
+    assert.equal(cuerpoDecision(decisionInicial({ asignacion: a, intervencion_id: 57 })), null, 'Falta elegir');
+  });
+});

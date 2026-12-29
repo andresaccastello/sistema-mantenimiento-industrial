@@ -376,3 +376,92 @@ test('CNC-30: El texto del historial', () => {
   assert.strictEqual(textoHistorial(r, { estado: 'STOCK', motivo_pendiente: null }), 'Factura A 0003-00001542, Rulemán 6204: no suma, fue al stock');
   assert.strictEqual(textoHistorial(r, { estado: 'DESCARTADO', motivo_pendiente: null }), 'Factura A 0003-00001542, Rulemán 6204: no suma, no corresponde');
 });
+
+// =============================================================================
+// Ajustes de la sección 9
+// =============================================================================
+
+test('CNC-36: Si el número y el requerimiento no coinciden, NO_COINCIDE: va antes que las demás reglas y no cambia nada del ejemplo, en ningún orden', () => {
+  const noCoincide = { intervencion: X, requerimiento: 12, intervencion_requerimiento: OTRA };
+  // Una factura del mismo rulemán, para que ninguna otra regla la tome: ni la 3, ni la 4 del remito
+  const conDuda: Paso = {
+    nombre: 'no coincide',
+    renglones: [
+      {
+        comprobante: { numero: 2000, fecha: '2026-12-20' },
+        intervencion_id: null,
+        no_coincide: noCoincide,
+        articulo_codigo: '004512',
+        descripcion: 'Rulemán 6204',
+        costo_unitario: 9000,
+        costo_total: 9000,
+        repuesto: RULEMAN,
+      },
+    ],
+  };
+  const ordenes = permutaciones([...PASOS, conDuda]);
+  assert.strictEqual(ordenes.length, 120);
+  for (const orden of ordenes) {
+    const nombres = orden.map((p) => p.nombre).join(' → ');
+    const pasos = aplicar(orden);
+    const final = pasos[pasos.length - 1];
+    assert.deepStrictEqual(
+      final.estados,
+      {
+        'factura 1': 'ASIGNADO',
+        'factura 2': 'ASIGNADO',
+        'remito 1': 'PENDIENTE FACTURA_Y_REMITO',
+        'nota de crédito 1': 'ASIGNADO',
+        'no coincide 1': 'PENDIENTE NO_COINCIDE',
+      },
+      nombres
+    );
+    assert.strictEqual(final.total, 46500, nombres);
+    for (const p of pasos) {
+      if ('no coincide 1' in p.estados) assert.strictEqual(p.estados['no coincide 1'], 'PENDIENTE NO_COINCIDE', `${nombres}, después de ${p.clave}`);
+      // No es una factura de la intervención: el remito suma igual, y la nota de crédito no se apoya en ella
+      if ('remito 1' in p.estados && !('factura 1' in p.estados)) assert.strictEqual(p.estados['remito 1'], 'ASIGNADO', nombres);
+    }
+  }
+
+  // Entre la 2 y la 3: antes que el stock. Y lo que decidió una persona se conserva
+  const stock = renglon({ intervencion_id: null, no_coincide: noCoincide, repuesto: { id: S, lleva_stock: true } });
+  const decidido = renglon({
+    intervencion_id: null,
+    no_coincide: noCoincide,
+    decision: { estado: 'ASIGNADO', intervencion_id: OTRA, tipo_gasto: 'REPUESTOS', repuesto_id: null },
+  });
+  const res = clasificar([stock, decidido], { [X]: contexto(), [OTRA]: contexto() });
+  assert.deepStrictEqual(res.get(stock.id), {
+    estado: 'PENDIENTE', motivo_pendiente: 'NO_COINCIDE', intervencion_id: null, repuesto_id: S, tipo_gasto: 'REPUESTOS', manual: false,
+  });
+  assert.deepStrictEqual([res.get(decidido.id)!.estado, res.get(decidido.id)!.intervencion_id], ['ASIGNADO', OTRA]);
+  assert.strictEqual(
+    textoHistorial(renglon({ descripcion: 'Rulemán 6204' }), { estado: 'PENDIENTE', motivo_pendiente: 'NO_COINCIDE' }),
+    'Factura A 0003-00001542, Rulemán 6204: no suma, por revisar (el requerimiento es de otra intervención)'
+  );
+});
+
+test('CNC-37: El tipo del gasto sin un pedido igual: "Repuestos" solo si todos los pedidos del requerimiento son materiales', () => {
+  const con = (tipos: ('MATERIAL' | 'SERVICIO')[], descripcion = 'RODAMIENTO SKF RIGIDO', extra: Parcial = {}) =>
+    tipoGastoAutomatico(renglon({ descripcion, pedidos: tipos.map((tipo, i) => ({ descripcion: `Pedido ${i + 1}`, tipo })), ...extra }));
+  assert.strictEqual(con(['MATERIAL']), 'REPUESTOS');
+  assert.strictEqual(con(['MATERIAL', 'MATERIAL', 'MATERIAL']), 'REPUESTOS');
+  assert.strictEqual(con(['SERVICIO']), 'SERVICIO_EXTERNO');
+  assert.strictEqual(con(['MATERIAL', 'SERVICIO']), 'SERVICIO_EXTERNO', 'Hay de los dos');
+  assert.strictEqual(con([]), 'SERVICIO_EXTERNO', 'Sin requerimiento');
+  // El pedido con la misma descripción manda sobre los demás
+  assert.strictEqual(con(['MATERIAL', 'SERVICIO'], 'pedido 1'), 'REPUESTOS');
+  assert.strictEqual(con(['MATERIAL', 'SERVICIO'], 'pedido 2'), 'SERVICIO_EXTERNO');
+  // Con código o en un remito, Repuestos, aunque el requerimiento sea de servicios
+  assert.strictEqual(con(['SERVICIO'], 'Rulemán', { articulo_codigo: '004512' }), 'REPUESTOS');
+  assert.strictEqual(con(['SERVICIO'], 'Rulemán', { comprobante: { tipo: 'RI' } }), 'REPUESTOS');
+  // El tipo se sabe aunque no coincida la intervención
+  const r = renglon({
+    intervencion_id: null,
+    no_coincide: { intervencion: X, requerimiento: 12, intervencion_requerimiento: OTRA },
+    descripcion: 'RODAMIENTO',
+    pedidos: [{ descripcion: 'Rulemán', tipo: 'MATERIAL' }],
+  });
+  assert.strictEqual(clasificar([r]).get(r.id)!.tipo_gasto, 'REPUESTOS');
+});

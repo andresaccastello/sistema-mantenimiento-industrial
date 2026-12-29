@@ -163,16 +163,23 @@ export function textoTipoGasto(tipo: TipoGastoRecibido): string {
 const MOTIVO_PENDIENTE: Record<MotivoPendienteCosto, string> = {
   SIN_PROCESAR: 'llegó antes de que los costos se asignaran',
   SIN_INTERVENCION: 'no tiene intervención',
+  NO_COINCIDE: 'el requerimiento es de otra intervención',
   FACTURA_Y_REMITO: 'hay una factura y un remito de lo mismo',
   POSIBLE_REPETIDO: 'puede estar cargado a mano',
   ESPERA_FACTURA: 'espera su factura',
 };
 
 /** 6.3: a dónde fue un renglón: "Intervención N.º 57", "Por revisar: no tiene intervención", "Al stock" o "No corresponde". */
-export function textoEstadoRenglon(a: Pick<AsignacionCosto, 'estado' | 'motivo_pendiente' | 'intervencion'>): string {
+export function textoEstadoRenglon(
+  a: Pick<AsignacionCosto, 'estado' | 'motivo_pendiente' | 'intervencion' | 'no_coincide'>
+): string {
   if (a.estado === 'ASIGNADO') return a.intervencion ? `Intervención N.º ${a.intervencion.id}` : 'Asignado';
   if (a.estado === 'STOCK') return 'Al stock';
   if (a.estado === 'DESCARTADO') return 'No corresponde';
+  if (a.no_coincide) {
+    const n = a.no_coincide;
+    return `Por revisar: dice N.º ${n.intervencion}, pero el requerimiento ${n.requerimiento} es de la N.º ${n.intervencion_requerimiento}`;
+  }
   return a.motivo_pendiente ? `Por revisar: ${MOTIVO_PENDIENTE[a.motivo_pendiente]}` : 'Por revisar';
 }
 
@@ -256,6 +263,7 @@ export function textoCostoUso(
 
 const MOTIVO_OPCION: Record<MotivoOpcionCosto, string> = {
   COMPROBANTE: 'Vino en el comprobante',
+  REQUERIMIENTO: 'Es la del requerimiento',
   REPUESTO: 'Usó o pidió el mismo repuesto',
   PROVEEDOR: 'Tiene algo del mismo proveedor',
 };
@@ -298,10 +306,11 @@ export interface BorradorDecision {
   motivo: string;
 }
 
-/** Al abrir "Revisar": lo que el renglón ya tiene. */
+/** Al abrir "Revisar": lo que el renglón ya tiene. Si no coinciden, ninguna viene elegida. */
 export function decisionInicial(r: Pick<RenglonComprobanteCosto, 'asignacion' | 'intervencion_id'>): BorradorDecision {
   const a = r.asignacion;
-  const propia = a.intervencion && !a.intervencion.eliminada ? a.intervencion.id : r.intervencion_id;
+  const delRenglon = a.motivo_pendiente === 'NO_COINCIDE' ? null : r.intervencion_id;
+  const propia = a.intervencion && !a.intervencion.eliminada ? a.intervencion.id : delRenglon;
   return {
     decision: 'ASIGNAR',
     intervencionId: propia,

@@ -90,8 +90,8 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
   const repuesto = b.repuestoId !== null && elegido?.id === b.repuestoId ? elegido : null;
   const ofreceCodigo = b.decision === 'ASIGNAR' && Boolean(r.articulo_codigo) && repuesto !== null && !repuesto.codigo_externo;
 
-  // Con una sola sugerida y nada elegido, queda elegida
-  const unica = sugeridas?.opciones.length === 1 ? sugeridas.opciones[0].id : null;
+  // Con una sola sugerida y nada elegido, queda elegida. Si no coinciden, la elige la persona
+  const unica = a.motivo_pendiente !== 'NO_COINCIDE' && sugeridas?.opciones.length === 1 ? sugeridas.opciones[0].id : null;
   useEffect(() => {
     if (unica !== null) setB((prev) => (prev.intervencionId === null && !prev.otra ? { ...prev, intervencionId: unica } : prev));
   }, [unica]);

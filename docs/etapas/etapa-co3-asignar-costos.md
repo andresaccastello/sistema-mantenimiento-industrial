@@ -181,3 +181,18 @@ Cuatro commits en `feat/compras`, cada uno con el typecheck en verde:
 No se empuja a `main`, no se mezcla con `feat/base-neon` y no se despliega.
 
 **Informe:** las salidas tal cual, los hashes, la comparación de los totales antes y después, y los desvíos y dudas. Y **un ejemplo completo con números**: una intervención con dos usos y un servicio, la importación del ejemplo de `formatos-compras.md` y cómo quedó.
+
+## 9. Ajustes después del informe (28/12)
+
+La etapa está aprobada (`d3e8203`, `3559a67`, `c19aefb`, `a0547fe`). Dos ajustes, porque lo que viene del sistema contable lo escribe una persona.
+
+9.1. **El tipo del gasto (2.3), con un paso más.** Si el renglón no tiene repuesto ni código, no es un `RI` y no hay un pedido con la misma descripción: cuando **todos** los pedidos de su `requerimiento` son materiales, es "Repuestos"; cuando son servicios o hay de los dos, servicio externo, como ahora. La descripción de una factura casi nunca es igual a la que escribió mantenimiento.
+
+9.2. **Si el número de intervención y el requerimiento no coinciden,** el renglón no se asigna solo. Regla nueva, entre la 2 y la 3: tiene una intervención válida, su `requerimiento` es una solicitud del sistema con otra intervención, también válida, y son distintas → `PENDIENTE`, con el motivo nuevo `NO_COINCIDE` y sin intervención.
+- En la pantalla: "Por revisar: dice N.º 57, pero el requerimiento 12 es de la N.º 60".
+- En "Revisar", las dos van primero entre las sugeridas, con su porqué.
+- La importación lo avisa, con la línea.
+- Si una de las dos está eliminada, vale la otra, como ahora.
+- El motivo se suma al `CHECK` de la 036, que todavía no está en producción y es reaplicable.
+
+Pruebas: en `test:asignar-costos`, los tipos de 9.1 y la regla nueva, también dentro de la prueba del orden; `CNC-34`, un requerimiento con solo materiales y otro mezclado; `CNC-35`, los que no coinciden: por revisar, sin sumar en ninguna, y asignado al elegir. Si alguna prueba existente cambia por esto, avisar antes de tocarla.

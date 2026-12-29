@@ -265,8 +265,9 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         // 1.6: el número se guarda como vino; la intervención, solo si existe y no está eliminada
         const intervencionId = vigente(r.intervencion);
         // CO3, regla 2: si no, la de su requerimiento
-        const delRequerimiento =
-          intervencionId === null && r.requerimiento !== null ? vigente(intervencionDeRequerimiento.get(r.requerimiento)) : null;
+        const delRequerimiento = r.requerimiento !== null ? vigente(intervencionDeRequerimiento.get(r.requerimiento)) : null;
+        // 9.2: con dos intervenciones distintas, no va a ninguna
+        const noCoincide = intervencionId !== null && delRequerimiento !== null && intervencionId !== delRequerimiento;
         const porRequerimiento = delRequerimiento === null ? '' : `. Va a la N.º ${delRequerimiento}, la del requerimiento ${r.requerimiento}`;
         if (r.intervencion === null) {
           if (delRequerimiento === null) {
@@ -276,9 +277,14 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
           advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} no existe${porRequerimiento}` });
         } else if (intervencionId === null) {
           advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: la intervención N.º ${r.intervencion} está eliminada${porRequerimiento}` });
+        } else if (noCoincide) {
+          advertencias.push({
+            linea: r.linea,
+            texto: `Línea ${r.linea}: dice N.º ${intervencionId}, pero el requerimiento ${r.requerimiento} es de la N.º ${delRequerimiento}. Mantenimiento la elige a mano`,
+          });
         }
-        const destino = intervencionId ?? delRequerimiento;
-        if (destino === null) resultado.sin_intervencion++;
+        const destino = noCoincide ? null : (intervencionId ?? delRequerimiento);
+        if (destino === null && !noCoincide) resultado.sin_intervencion++;
 
         const ins = await client.query(
           `INSERT INTO comprobante_renglones

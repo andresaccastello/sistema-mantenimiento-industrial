@@ -49,6 +49,7 @@ const MAXIMO_MOTIVO = 500;
 export const SQL_ASIGNACION_COLUMNAS = `
   a.estado AS a_estado, a.motivo_pendiente AS a_motivo_pendiente, a.tipo_gasto AS a_tipo_gasto, a.manual AS a_manual,
   a.motivo AS a_motivo, a.actualizado_en AS a_actualizado_en,
+  r.intervencion_id AS a_dice, r.requerimiento AS a_requerimiento, asol.intervencion_id AS a_del_requerimiento,
   a.intervencion_id AS a_intervencion_id, (ai.eliminado_en IS NOT NULL) AS a_intervencion_eliminada,
   arep.id AS a_repuesto_id, arep.codigo AS a_repuesto_codigo, arep.nombre AS a_repuesto_nombre,
   arep.lleva_stock AS a_repuesto_lleva_stock, arep.codigo_externo AS a_repuesto_codigo_externo,
@@ -56,6 +57,7 @@ export const SQL_ASIGNACION_COLUMNAS = `
 export const SQL_ASIGNACION_JOINS = `
   LEFT JOIN renglon_asignaciones a ON a.renglon_id = r.id
   LEFT JOIN intervenciones ai ON ai.id = a.intervencion_id
+  LEFT JOIN solicitudes_compra asol ON asol.id = r.requerimiento
   LEFT JOIN repuestos arep ON arep.id = a.repuesto_id
   LEFT JOIN usuarios au ON au.id = a.usuario_id`;
 
@@ -63,6 +65,16 @@ export function armarAsignacion(r: any) {
   return {
     estado: r.a_estado,
     motivo_pendiente: r.a_motivo_pendiente ?? null,
+    // 9.2: "dice N.º 57, pero el requerimiento 12 es de la N.º 60"
+    ...(r.a_motivo_pendiente === 'NO_COINCIDE'
+      ? {
+          no_coincide: {
+            intervencion: Number(r.a_dice),
+            requerimiento: Number(r.a_requerimiento),
+            intervencion_requerimiento: Number(r.a_del_requerimiento),
+          },
+        }
+      : {}),
     intervencion:
       r.a_intervencion_id === null ? null : { id: Number(r.a_intervencion_id), eliminada: Boolean(r.a_intervencion_eliminada) },
     repuesto:
@@ -107,7 +119,10 @@ export async function costosPorRevisar(c: Context) {
 const MAXIMO_OPCIONES = 10;
 const DIAS_CERRADA = 60;
 
-/** Las intervenciones sugeridas: la que ya tiene el renglón y las que usan o pidieron lo mismo. */
+/**
+ * Las intervenciones sugeridas: la que ya tiene el renglón y las que usan o pidieron lo mismo. Si no
+ * coinciden, primero la que dice el renglón y la de su requerimiento (9.2).
+ */
 export async function opcionesRenglon(c: Context) {
   try {
     const id = parseEnteroTexto(c.req.param('id') ?? '', 1);
@@ -118,10 +133,13 @@ export async function opcionesRenglon(c: Context) {
     const { renglon, previa } = cargado;
     const repuestoId = previa?.repuesto_id ?? renglon.repuesto?.id ?? null;
     const propia = previa?.intervencion_id ?? renglon.intervencion_id;
+    const delRequerimiento = renglon.no_coincide?.intervencion_requerimiento ?? null;
+    const delComprobante = sinNulos([renglon.no_coincide?.intervencion ?? null, propia]).filter((i) => i !== delRequerimiento);
 
     const res = await pool.query(
       `WITH porque AS (
-         SELECT $1::bigint AS intervencion_id, 1 AS orden, 'COMPROBANTE' AS motivo WHERE $1::bigint IS NOT NULL
+         SELECT unnest($1::bigint[]) AS intervencion_id, 1 AS orden, 'COMPROBANTE' AS motivo
+         UNION SELECT $5::bigint, 1, 'REQUERIMIENTO' WHERE $5::bigint IS NOT NULL
          UNION SELECT ir.intervencion_id, 2, 'REPUESTO' FROM intervencion_repuestos ir WHERE ir.repuesto_id = $2 AND ir.anulado_en IS NULL
          UNION SELECT pr.intervencion_id, 2, 'REPUESTO' FROM pedidos_repuesto pr WHERE pr.repuesto_id = $2 AND pr.estado <> 'CANCELADO'
          UNION SELECT pr.intervencion_id, 3, 'PROVEEDOR' FROM pedidos_repuesto pr WHERE pr.proveedor_id = $3 AND pr.estado <> 'CANCELADO'
@@ -138,8 +156,8 @@ export async function opcionesRenglon(c: Context) {
          AND (p.orden = 1 OR i.estado NOT IN ('FINALIZADA', 'CANCELADA')
               OR COALESCE(i.fecha_finalizacion, i.actualizado_en) >= $4::date - ${DIAS_CERRADA})
        GROUP BY i.id, m.id
-       ORDER BY MIN(p.orden), count(*) DESC, i.id DESC`,
-      [propia, repuestoId, renglon.comprobante.proveedor_id, renglon.comprobante.fecha]
+       ORDER BY MIN(p.orden), bool_or(p.motivo = 'COMPROBANTE') DESC, count(*) DESC, i.id DESC`,
+      [delComprobante, repuestoId, renglon.comprobante.proveedor_id, renglon.comprobante.fecha, delRequerimiento]
     );
     const veCostos = 'COSTOS_VER' in usuario.permisos;
     const opciones = res.rows
@@ -156,7 +174,7 @@ export async function opcionesRenglon(c: Context) {
         descripcion: i.descripcion,
         estado: i.estado,
         maquina: { id: Number(i.maquina_id), codigo: i.maquina_codigo, nombre: i.maquina_nombre },
-        motivos: i.motivos as ('COMPROBANTE' | 'REPUESTO' | 'PROVEEDOR')[],
+        motivos: i.motivos as ('COMPROBANTE' | 'REQUERIMIENTO' | 'REPUESTO' | 'PROVEEDOR')[],
         total: veCostos ? Number(i.costo_total_estimado) : null,
       }));
     return c.json({ opciones });

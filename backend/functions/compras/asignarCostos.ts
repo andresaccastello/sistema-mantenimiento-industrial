@@ -13,6 +13,7 @@ export type EstadoAsignacion = (typeof ESTADOS_ASIGNACION)[number];
 export type MotivoPendiente =
   | 'SIN_PROCESAR'
   | 'SIN_INTERVENCION'
+  | 'NO_COINCIDE'
   | 'FACTURA_Y_REMITO'
   | 'POSIBLE_REPETIDO'
   | 'ESPERA_FACTURA';
@@ -36,12 +37,21 @@ export type DecisionRenglon =
   | { estado: 'ASIGNADO'; intervencion_id: number; tipo_gasto: TipoGasto; repuesto_id: number | null }
   | { estado: 'DESCARTADO'; motivo: string };
 
+/** 9.2: el renglón dice una intervención y su requerimiento es de otra, las dos válidas. */
+export interface NoCoincide {
+  intervencion: number;
+  requerimiento: number;
+  intervencion_requerimiento: number;
+}
+
 export interface RenglonEvaluar {
   id: number;
   orden: number;
   comprobante: ComprobanteEvaluar;
-  /** La intervención válida del renglón: la suya, o la de su requerimiento. Nula si no hay. */
+  /** La intervención válida del renglón: la suya, o la de su requerimiento. Nula si no hay, o si no coinciden. */
   intervencion_id: number | null;
+  /** Cuando la suya y la de su requerimiento son distintas: no se elige ninguna (9.2). */
+  no_coincide?: NoCoincide | null;
   articulo_codigo: string | null;
   descripcion: string;
   cantidad: number;
@@ -96,8 +106,10 @@ export function tipoGastoAutomatico(r: RenglonEvaluar): TipoGasto {
   if (r.repuesto || normalizarCodigo(r.articulo_codigo) || r.comprobante.tipo === 'RI') return 'REPUESTOS';
   const descripcion = normalizarDescripcion(r.descripcion);
   const iguales = r.pedidos.filter((p) => normalizarDescripcion(p.descripcion) === descripcion);
-  // Con dos pedidos iguales de distinto tipo no se puede saber: queda como si no hubiera ninguno
-  return iguales.length > 0 && iguales.every((p) => p.tipo === 'MATERIAL') ? 'REPUESTOS' : 'SERVICIO_EXTERNO';
+  // 9.1: sin uno igual, deciden todos los del requerimiento. La factura casi nunca lo dice con las
+  // palabras de mantenimiento. Si hay de los dos tipos no se puede saber: servicio externo
+  const deciden = iguales.length > 0 ? iguales : r.pedidos;
+  return deciden.length > 0 && deciden.every((p) => p.tipo === 'MATERIAL') ? 'REPUESTOS' : 'SERVICIO_EXTERNO';
 }
 
 /** Un orden por lo que dice el comprobante. Nunca por el id, que es el orden de llegada. */
@@ -134,7 +146,7 @@ const SIN_NADA: ContextoIntervencion = {
 };
 
 /**
- * Clasifica los renglones con las siete reglas de la sección 2: vale la primera que corresponde.
+ * Clasifica los renglones con las reglas de la sección 2 y la de 9.2: vale la primera que corresponde.
  * Tienen que venir todos los de cada intervención, los decididos a mano también.
  */
 export function clasificarRenglones(
@@ -202,9 +214,9 @@ export function clasificarRenglones(
         manual: false,
       });
 
-    // Regla 2
+    // Regla 2, y la de 9.2: con dos intervenciones distintas no se elige ninguna
     if (r.intervencion_id === null) {
-      poner('PENDIENTE', 'SIN_INTERVENCION');
+      poner('PENDIENTE', r.no_coincide ? 'NO_COINCIDE' : 'SIN_INTERVENCION');
       continue;
     }
     // Regla 3
@@ -296,6 +308,7 @@ export function nombreComprobante(c: Pick<ComprobanteEvaluar, 'tipo' | 'letra' |
 const TEXTO_PENDIENTE: Record<MotivoPendiente, string> = {
   SIN_PROCESAR: 'todavía no se procesó',
   SIN_INTERVENCION: 'no tiene intervención',
+  NO_COINCIDE: 'el requerimiento es de otra intervención',
   FACTURA_Y_REMITO: 'hay una factura de lo mismo',
   POSIBLE_REPETIDO: 'puede ser algo ya cargado',
   ESPERA_FACTURA: 'espera su factura',

@@ -147,8 +147,8 @@ A dónde fue cada renglón recibido (D-048, migración 036). Una fila por rengl�
 
 - `renglon_id` (clave primaria, FK a `comprobante_renglones`).
 - `estado`: `ASIGNADO`, `PENDIENTE`, `STOCK` o `DESCARTADO`. Solo suma lo `ASIGNADO`.
-- `motivo_pendiente`: solo en lo `PENDIENTE`: `SIN_PROCESAR`, `SIN_INTERVENCION`, `FACTURA_Y_REMITO`, `POSIBLE_REPETIDO` o `ESPERA_FACTURA`.
-- `intervencion_id` (FK nula, con índice; no nula en lo `ASIGNADO`) y `repuesto_id` (FK nula; no nula en lo `STOCK`).
+- `motivo_pendiente`: solo en lo `PENDIENTE`: `SIN_PROCESAR`, `SIN_INTERVENCION`, `NO_COINCIDE`, `FACTURA_Y_REMITO`, `POSIBLE_REPETIDO` o `ESPERA_FACTURA`.
+- `intervencion_id` (FK nula, con índice; no nula en lo `ASIGNADO`, nula en `SIN_INTERVENCION` y `NO_COINCIDE`) y `repuesto_id` (FK nula; no nula en lo `STOCK`).
 - `tipo_gasto`: `REPUESTOS`, `SERVICIO_EXTERNO`, `TRANSPORTE` u `OTRO`.
 - `manual` y `usuario_id` (FK nula): si lo decidió una persona, y quién. `motivo` (hasta 500): el del descarte, que es siempre de una persona.
 - `actualizado_en`. Un índice parcial sirve a lo que está por revisar.

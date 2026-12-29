@@ -39,19 +39,19 @@ ALTER TABLE renglon_asignaciones
     CHECK (
         CASE WHEN estado = 'PENDIENTE'
              THEN motivo_pendiente IS NOT NULL
-                  AND motivo_pendiente IN ('SIN_PROCESAR', 'SIN_INTERVENCION', 'FACTURA_Y_REMITO', 'POSIBLE_REPETIDO', 'ESPERA_FACTURA')
+                  AND motivo_pendiente IN ('SIN_PROCESAR', 'SIN_INTERVENCION', 'NO_COINCIDE', 'FACTURA_Y_REMITO', 'POSIBLE_REPETIDO', 'ESPERA_FACTURA')
              ELSE motivo_pendiente IS NULL
         END
     );
 
--- Lo asignado tiene intervención; lo que está sin intervención, no
+-- Lo asignado tiene intervención; lo que está sin intervención, o entre dos que no coinciden, no
 ALTER TABLE renglon_asignaciones
     DROP CONSTRAINT IF EXISTS ck_renglon_asignaciones_intervencion;
 ALTER TABLE renglon_asignaciones
     ADD CONSTRAINT ck_renglon_asignaciones_intervencion
     CHECK (
         (estado <> 'ASIGNADO' OR intervencion_id IS NOT NULL)
-        AND (motivo_pendiente IS DISTINCT FROM 'SIN_INTERVENCION' OR intervencion_id IS NULL)
+        AND (motivo_pendiente IS NULL OR motivo_pendiente NOT IN ('SIN_INTERVENCION', 'NO_COINCIDE') OR intervencion_id IS NULL)
     );
 
 -- Lo que va al stock tiene su repuesto

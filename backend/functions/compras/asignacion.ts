@@ -65,7 +65,8 @@ export interface RenglonCargado {
 
 /**
  * Los renglones con lo que hace falta para clasificarlos. `intervencion_id` es la del renglón, si no
- * está eliminada, o si no la de su requerimiento (regla 2). `repuesto`, el del catálogo que hoy tiene
+ * está eliminada, o si no la de su requerimiento (regla 2). Si las dos valen y son distintas, ninguna,
+ * y `no_coincide` dice cuáles son (9.2). `repuesto`, el del catálogo que hoy tiene
  * ese código, o el que se reconoció al importar; en uno asignado a mano, el que eligió la persona.
  */
 export async function cargarRenglones(
@@ -76,8 +77,8 @@ export async function cargarRenglones(
   const res = await db.query(
     `SELECT r.id, r.orden, r.articulo_codigo, r.descripcion, r.cantidad, r.costo_unitario, r.costo_total, r.requerimiento,
             c.tipo, c.letra, c.punto_venta, c.numero, c.proveedor_cuit, to_char(c.fecha, 'YYYY-MM-DD') AS fecha, c.proveedor_id,
-            CASE WHEN i1.eliminado_en IS NULL AND i1.id IS NOT NULL THEN i1.id
-                 WHEN i2.eliminado_en IS NULL AND i2.id IS NOT NULL THEN i2.id END AS destino,
+            CASE WHEN i1.eliminado_en IS NULL THEN i1.id END AS del_renglon,
+            CASE WHEN i2.eliminado_en IS NULL THEN i2.id END AS del_requerimiento,
             rep.id AS rep_id, rep.lleva_stock,
             a.renglon_id AS a_id, a.estado, a.motivo_pendiente, a.intervencion_id AS a_intervencion_id,
             a.repuesto_id AS a_repuesto_id, a.tipo_gasto, a.manual, a.motivo
@@ -107,9 +108,8 @@ export async function cargarRenglones(
       [requerimientos]
     );
     for (const f of p.rows) {
-      if (!f.descripcion) continue;
       const solicitud = Number(f.solicitud_id);
-      pedidos.set(solicitud, [...(pedidos.get(solicitud) ?? []), { descripcion: f.descripcion, tipo: f.tipo }]);
+      pedidos.set(solicitud, [...(pedidos.get(solicitud) ?? []), { descripcion: f.descripcion ?? '', tipo: f.tipo }]);
     }
   }
 
@@ -126,6 +126,9 @@ export async function cargarRenglones(
     } else if (r.manual) {
       decision = { estado: 'DESCARTADO', motivo: r.motivo };
     }
+    const delRenglon = idONull(r.del_renglon);
+    const delRequerimiento = idONull(r.del_requerimiento);
+    const noCoincide = delRenglon !== null && delRequerimiento !== null && delRenglon !== delRequerimiento;
     return {
       renglon: {
         id: Number(r.id),
@@ -139,7 +142,10 @@ export async function cargarRenglones(
           fecha: r.fecha,
           proveedor_id: idONull(r.proveedor_id),
         },
-        intervencion_id: idONull(r.destino),
+        intervencion_id: noCoincide ? null : (delRenglon ?? delRequerimiento),
+        no_coincide: noCoincide
+          ? { intervencion: delRenglon, requerimiento: Number(r.requerimiento), intervencion_requerimiento: delRequerimiento }
+          : null,
         articulo_codigo: r.articulo_codigo ?? null,
         descripcion: r.descripcion,
         cantidad: Number(r.cantidad),
@@ -257,7 +263,8 @@ export async function guardarAsignacion(
   // La que lo tenía y ya no
   const salioDe = previa?.intervencion_id ?? null;
   if (salioDe !== null && salioDe !== nueva.intervencion_id) {
-    const base = textoHistorial(renglon, { estado: 'PENDIENTE', motivo_pendiente: 'SIN_INTERVENCION' });
+    const motivoSalida = nueva.motivo_pendiente === 'NO_COINCIDE' ? 'NO_COINCIDE' : 'SIN_INTERVENCION';
+    const base = textoHistorial(renglon, { estado: 'PENDIENTE', motivo_pendiente: motivoSalida });
     await anotar(
       salioDe,
       nueva.intervencion_id === null
@@ -375,10 +382,12 @@ export async function reevaluarIntervencion(
        AND a.motivo_pendiente IS DISTINCT FROM 'SIN_PROCESAR'`,
       [intervencionId]
     )
-  ).filter(({ renglon }) =>
+  ).filter(({ renglon, previa }) =>
     renglon.decision?.estado === 'ASIGNADO'
       ? renglon.decision.intervencion_id === intervencionId
-      : renglon.intervencion_id === intervencionId
+      : renglon.intervencion_id === intervencionId ||
+        // 9.2: estaba acá, y después apareció el requerimiento en otra: deja de sumar
+        (Boolean(renglon.no_coincide) && !renglon.decision && previa?.intervencion_id === intervencionId)
   );
   if (cargados.length === 0) return;
   const contexto = await contextoIntervencion(client, intervencionId);
@@ -409,11 +418,14 @@ export async function reevaluarSinIntervencion(
 /**
  * Al eliminar una intervención, lo automático deja de tener una intervención válida (regla 2): va a la
  * de su requerimiento, si es otra, o queda por revisar. Lo que asignó una persona se conserva.
+ * Lo que no coincidía entre ella y otra va a la otra (9.2).
  */
 export async function soltarDeEliminada(client: pg.PoolClient, intervencionId: number): Promise<void> {
   const cargados = await cargarRenglones(
     client,
-    `a.intervencion_id = $1 AND NOT a.manual AND a.motivo_pendiente IS DISTINCT FROM 'SIN_PROCESAR'`,
+    `NOT a.manual AND a.motivo_pendiente IS DISTINCT FROM 'SIN_PROCESAR'
+     AND (a.intervencion_id = $1
+          OR (a.motivo_pendiente = 'NO_COINCIDE' AND (r.intervencion_id = $1 OR sc.intervencion_id = $1)))`,
     [intervencionId]
   );
   await reevaluarSinIntervencion(client, cargados.map((c) => c.renglon.id));

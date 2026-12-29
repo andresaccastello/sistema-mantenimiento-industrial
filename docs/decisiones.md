@@ -673,11 +673,14 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 5. **Cada renglón se asigna entero, a una sola intervención,** en una tabla aparte (`renglon_asignaciones`): lo recibido no se edita (D-047, punto 10). Queda `ASIGNADO`, `PENDIENTE`, `STOCK` o `DESCARTADO`, y **solo suma lo `ASIGNADO`**. Vale la primera regla que corresponda:
    1. lo que decidió una persona;
    2. sin intervención válida (se busca antes por el requerimiento): `SIN_INTERVENCION`;
-   3. el repuesto lleva stock: `STOCK`, sin mover stock;
-   4. un remito interno, si en la misma intervención hay una factura del mismo artículo: `FACTURA_Y_REMITO`;
-   5. la intervención ya tiene algo con importe que puede ser lo mismo (un uso del mismo repuesto sin stock, o un costo externo del mismo proveedor): `POSIBLE_REPETIDO`;
-   6. una nota de crédito que dejaría en negativo el total o los repuestos: `ESPERA_FACTURA`;
-   7. cualquier otro: `ASIGNADO`, esté o no el artículo en Repuestos.
+   3. dice una intervención y su requerimiento es de otra, las dos válidas: `NO_COINCIDE`, sin intervención. Lo que viene del sistema contable lo escribe una persona, y no se puede saber cuál de los dos números está mal. Si una está eliminada, vale la otra;
+   4. el repuesto lleva stock: `STOCK`, sin mover stock;
+   5. un remito interno, si en la misma intervención hay una factura del mismo artículo: `FACTURA_Y_REMITO`;
+   6. la intervención ya tiene algo con importe que puede ser lo mismo (un uso del mismo repuesto sin stock, o un costo externo del mismo proveedor): `POSIBLE_REPETIDO`;
+   7. una nota de crédito que dejaría en negativo el total o los repuestos: `ESPERA_FACTURA`;
+   8. cualquier otro: `ASIGNADO`, esté o no el artículo en Repuestos.
+
+   El tipo del gasto es "Repuestos" si tiene repuesto o código, o si es un remito interno. Si no, lo dice el pedido del requerimiento con la misma descripción; y si no hay ninguno igual, es "Repuestos" cuando todos los pedidos del requerimiento son materiales. En cualquier otro caso, servicio externo.
 6. **El orden en que llegan las cosas no cambia el resultado.** Lo automático se vuelve a evaluar cada vez que algo cambia en la intervención; lo que decidió una persona se conserva.
 7. **Se asigna también con la intervención `FINALIZADA` o `CANCELADA`,** sin reabrirla ni pedir `INTERVENCIONES_CORREGIR`. Vale solo para lo que llega del sistema contable.
 8. **Si se elimina una intervención,** lo automático pasa a "sin intervención" (o a la otra intervención de su requerimiento); lo que decidió una persona queda, y no suma en ningún reporte.
