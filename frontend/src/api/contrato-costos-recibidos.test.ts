@@ -37,6 +37,8 @@ const vistaPrevia: ResultadoImportacionCostos = {
   "por_revisar": 0,
   "al_stock": 0,
   "total": 237500,
+  "por_intervencion": [{ "intervencion": { "id": 28431, "maquina": { "codigo": "MAQ-01", "nombre": "Máquina de prueba" } }, "importe": 237500 }],
+  "comprobantes_distintos": [],
   "errores": [],
   "advertencias": []
 };
@@ -55,6 +57,8 @@ const importado: ResultadoImportacionCostos = {
   "por_revisar": 0,
   "al_stock": 0,
   "total": 237500,
+  "por_intervencion": [{ "intervencion": { "id": 28431, "maquina": { "codigo": "MAQ-01", "nombre": "Máquina de prueba" } }, "importe": 237500 }],
+  "comprobantes_distintos": [],
   "errores": [],
   "advertencias": []
 };
@@ -73,6 +77,8 @@ const conErrores: ResultadoImportacionCostos = {
   "por_revisar": 1,
   "al_stock": 0,
   "total": 6000,
+  "por_intervencion": [],
+  "comprobantes_distintos": [],
   "errores": [
     "Línea 2, costo_total: «34.000,00» no puede llevar separador de miles",
     "Línea 4: tiene 17 campos y el encabezado tiene 16. Puede ser que un texto traiga un «;»",

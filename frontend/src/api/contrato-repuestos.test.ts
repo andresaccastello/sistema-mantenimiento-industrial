@@ -103,7 +103,7 @@ const intervencionRepuestos: IntervencionRepuestosRespuesta = {
       "anulado_por": { "id": 552, "nombre": "Responsable", "apellido": "Demo" },
       "anulado_en": "2026-11-06T11:33:01.694Z", "motivo_anulacion": "No se llegó a usar",
       "motivo_sin_pedido": null,
-      "costo_por_recibir": false, "costo_recibido": false
+      "costo_por_recibir": false, "costo_recibido": false, "costo_requerimiento": null
     }
   ],
   "total_repuestos": 2469, "recibidos": [], "costos_pendientes": 0, "ve_costos": true, "puede_registrar": true, "puede_anular": true

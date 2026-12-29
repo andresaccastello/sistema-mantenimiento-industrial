@@ -191,6 +191,8 @@ export function BloquePedidosIntervencion({
                   ? `${p.repuesto.nombre} × ${formatCantidad(p.cantidad)} ${p.repuesto.unidad}`
                   : `${p.descripcion} × ${formatCantidad(p.cantidad)}`;
               const marca = marcaSolicitudPedido(p, habilitado);
+              // CO4, 1.1: una sola etiqueta. "Sin enviar" va en lugar de "Por pedir"
+              const sinEnviar = marca !== null && !p.solicitud;
 
               return (
                 <Paper
@@ -212,19 +214,21 @@ export function BloquePedidosIntervencion({
                         <Text size="sm" fw={600}>
                           {titulo}
                         </Text>
-                        <Badge color={badgeColorStock(info.color)} variant="light" size="sm">
-                          {info.etiqueta}
+                        <Badge color={sinEnviar ? marca.color : badgeColorStock(info.color)} variant="light" size="sm">
+                          {sinEnviar ? marca.texto : info.etiqueta}
                         </Badge>
-                        {marca && (
-                          <Badge color={marca.color} variant="outline" size="sm">
+                        {marca && !sinEnviar && (
+                          <Text size="xs" c={marca.color === 'yellow' ? 'var(--mantine-color-yellow-light-color)' : marca.color}>
                             {marca.texto}
-                          </Badge>
+                          </Text>
                         )}
                       </Group>
+                      {/* CO4, 3.2: el "·" va al final de cada dato, así ningún renglón empieza con uno */}
                       <Group gap="xs" align="center">
                         {p.proveedor && (
                           <Text size="xs" c="dimmed">
                             {habilitado ? 'Proveedor sugerido' : 'Proveedor'}: <FichaProveedor proveedor={p.proveedor} size="xs" />
+                            {(info.plazo || p.observacion) && ' ·'}
                           </Text>
                         )}
                         {info.plazo && (
@@ -233,12 +237,13 @@ export function BloquePedidosIntervencion({
                             c={info.atrasado ? 'red' : 'dimmed'}
                             fw={info.atrasado ? 700 : 400}
                           >
-                            · {info.plazo}
+                            {info.plazo}
+                            {p.observacion && ' ·'}
                           </Text>
                         )}
                         {p.observacion && (
                           <Text size="xs" c="dimmed">
-                            · {p.observacion}
+                            {p.observacion}
                           </Text>
                         )}
                       </Group>
@@ -247,11 +252,12 @@ export function BloquePedidosIntervencion({
                           {p.comprobante && (
                             <Text size="xs" c="dimmed">
                               Comprobante: {p.comprobante}
+                              {p.costo_unitario !== null && ' ·'}
                             </Text>
                           )}
                           {p.costo_unitario !== null && (
                             <Text size="xs" c="dimmed">
-                              · {formatMoneda(p.costo_unitario)} c/u
+                              {formatMoneda(p.costo_unitario)} c/u
                             </Text>
                           )}
                           {p.consumo_id !== null && (
@@ -313,7 +319,7 @@ export function BloquePedidosIntervencion({
           </Stack>
         )}
 
-        {compras && <ListaSolicitudesCompra intervencionId={intervencionId} solicitudes={compras.solicitudes} />}
+        {compras && <ListaSolicitudesCompra intervencionId={intervencionId} solicitudes={compras.solicitudes} habilitado={habilitado} />}
       </Stack>
 
       {/* Modales */}

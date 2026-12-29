@@ -299,7 +299,9 @@ export function eventosHistorial(detalle: {
           detalleTexto = a.motivo ? (v ? `${v}${sep}Motivo: ${a.motivo}` : `Motivo: ${a.motivo}`) : (v || null);
         } else if (a.campo_modificado === 'costo_recibido') {
           // CO3 (D-048): lo que llegó del sistema contable, o lo que alguien decidió sobre eso
-          titulo = 'Costo del sistema contable';
+          // CO4, 1.3: llegó, salvo que se haya descartado o llevado a otra intervención
+          const seFue = /: no suma, (no corresponde$|pasó a la intervención )/.test(a.valor_nuevo ?? '');
+          titulo = seFue ? 'Costo del sistema contable' : 'Llegó un costo del sistema contable';
           detalleTexto = [a.valor_nuevo, a.motivo ? `Motivo: ${a.motivo}` : null].filter(Boolean).join('. ') || null;
         }
       }

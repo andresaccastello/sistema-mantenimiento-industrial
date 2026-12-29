@@ -919,6 +919,8 @@ export interface ConsumoIntervencionItem {
   /** CO3 (D-048): su costo llega del sistema contable; costo_recibido, si ya llegó. */
   costo_por_recibir: boolean;
   costo_recibido: boolean;
+  /** CO4 (D-050): sin su costo por repuesto, lo que se sabe por su requerimiento; o null. */
+  costo_requerimiento: { id: number; estado: 'INCLUIDO' | 'SIN_IDENTIFICAR' } | null;
 }
 
 /** CO1, 8.3: por qué un uso se cargó a mano, sin requerimiento. */
@@ -1925,6 +1927,23 @@ export interface ConfiguracionCompras {
   direccion_costos: string | null;
 }
 
+/** CO4 (D-050): lo que se sabe del costo de un requerimiento. Los importes, null sin COSTOS_VER. */
+export interface CostoSolicitud {
+  comprobantes: Array<{
+    id: number;
+    tipo: TipoComprobanteCosto;
+    letra: string | null;
+    punto_venta: number;
+    numero: number;
+    /** Todo lo de este requerimiento fue al stock. */
+    al_stock: boolean;
+    importe: number | null;
+  }>;
+  total: number | null;
+  /** Los renglones que espera decidir una persona. */
+  por_revisar: number;
+}
+
 /** Una solicitud de `GET /api/intervenciones/:id/solicitudes`. */
 export interface SolicitudCompraItem {
   id: number;
@@ -1941,6 +1960,7 @@ export interface SolicitudCompraItem {
   puede_reenviar: boolean;
   creado_por: { id: number; nombre: string; apellido: string | null };
   creado_en: string;
+  costo: CostoSolicitud;
 }
 
 export interface SolicitudesIntervencionRespuesta {
@@ -2015,6 +2035,13 @@ export interface ResultadoImportacionCostos {
   al_stock: number;
   /** La suma de costo_total de los nuevos, en pesos sin IVA. */
   total: number;
+  /** CO4: lo nuevo que quedó asignado, por intervención; al final, con null, lo del stock. */
+  por_intervencion: Array<{
+    intervencion: { id: number; maquina: { codigo: string | null; nombre: string } } | null;
+    importe: number;
+  }>;
+  /** CO4: los que ya estaban con otros datos: "la factura A 0003-00001542". */
+  comprobantes_distintos: string[];
   errores: string[];
   advertencias: string[];
 }

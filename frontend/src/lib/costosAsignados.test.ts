@@ -66,6 +66,7 @@ const uso = (parcial: Partial<ConsumoIntervencionItem> = {}): ConsumoIntervencio
   motivo_sin_pedido: null,
   costo_por_recibir: true,
   costo_recibido: false,
+  costo_requerimiento: null,
   ...parcial,
 });
 

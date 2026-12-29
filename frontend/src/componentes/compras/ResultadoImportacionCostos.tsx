@@ -1,13 +1,15 @@
-import { Badge, Group, List, Paper, ScrollArea, Stack, Text } from '@mantine/core';
+import { Badge, Divider, Group, List, Paper, ScrollArea, Stack, Text } from '@mantine/core';
 import type { ResultadoImportacionCostos as Resultado } from '../../api/tipos';
 import { formatMoneda } from '../../lib/formato';
-import { infoEstadoImportacion, resumenImportacion, textoReparto } from '../../lib/costosRecibidos';
+import { infoEstadoImportacion, resumenImportacion, textoDestinoImporte, textoReparto } from '../../lib/costosRecibidos';
 
 type Props = {
   resultado: Pick<
     Resultado,
     'estado' | 'nuevos' | 'repetidos' | 'distintos' | 'con_error' | 'renglones' | 'sin_intervencion' | 'asignados' | 'por_revisar' | 'al_stock' | 'total' | 'errores' | 'advertencias'
-  >;
+  > &
+    // CO4: al subir el archivo; en uno ya importado no se guardan
+    Partial<Pick<Resultado, 'por_intervencion' | 'comprobantes_distintos'>>;
   /** En la vista previa se dice lo que "va a entrar"; en un archivo ya importado, lo que entró. */
   previa?: boolean;
 };
@@ -38,6 +40,7 @@ function Mensajes({ titulo, color, mensajes }: { titulo: string; color: string; 
 export function ResultadoImportacionCostos({ resultado: r, previa = false }: Props) {
   const estado = infoEstadoImportacion(r.estado, previa);
   const reparto = textoReparto(r);
+  const destinos = r.por_intervencion ?? [];
   return (
     <Stack gap="sm">
       <Group gap="xs" wrap="wrap">
@@ -57,6 +60,39 @@ export function ResultadoImportacionCostos({ resultado: r, previa = false }: Pro
           {reparto && ` Van ${reparto}.`}
         </Text>
       )}
+      {/* CO4, 4.3: a qué intervención, para que se note un número mal puesto */}
+      {destinos.length > 0 && (
+        <Paper withBorder p="sm">
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Text size="sm" fw={600}>
+              Intervención
+            </Text>
+            <Text size="sm" fw={600}>
+              Importe
+            </Text>
+          </Group>
+          <Divider my={4} />
+          <ScrollArea.Autosize mah={220} type="auto">
+            <Stack gap={4}>
+              {destinos.map((d) => (
+                <Group key={d.intervencion?.id ?? 'stock'} justify="space-between" align="flex-start" gap="xs" wrap="nowrap">
+                  <Text size="sm" style={{ ...ajuste, minWidth: 0 }}>
+                    {textoDestinoImporte(d)}
+                  </Text>
+                  <Text size="sm" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    {formatMoneda(d.importe)}
+                  </Text>
+                </Group>
+              ))}
+            </Stack>
+          </ScrollArea.Autosize>
+        </Paper>
+      )}
+      <Mensajes
+        titulo="Ya estaban con otros datos y no se cambian"
+        color="yellow"
+        mensajes={(r.comprobantes_distintos ?? []).map((t) => t.charAt(0).toUpperCase() + t.slice(1))}
+      />
       <Mensajes titulo="Errores" color="red" mensajes={r.errores} />
       <Mensajes titulo="Advertencias" color="yellow" mensajes={r.advertencias} />
     </Stack>

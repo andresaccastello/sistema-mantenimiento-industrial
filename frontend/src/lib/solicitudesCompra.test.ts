@@ -73,15 +73,15 @@ describe('FE-214: la marca de un pedido con compras (CO1, 4.3)', () => {
     assert.equal(marcaSolicitudPedido({ estado: 'PEDIDO', solicitud: null }, true), null, 'Pedido a mano, sin marca');
     assert.deepEqual(
       marcaSolicitudPedido({ estado: 'PEDIDO', solicitud: { id: 12, estado_envio: 'ENVIADO', enviado_en: '2026-12-24T12:00:00.000Z' } }, true),
-      { texto: 'Requerimiento N.º 12 · enviado', color: 'teal' }
+      { texto: 'Req. 12', color: 'dimmed' }
     );
     assert.equal(
       marcaSolicitudPedido({ estado: 'PEDIDO', solicitud: { id: 12, estado_envio: 'PENDIENTE', enviado_en: null } }, true)?.texto,
-      'Requerimiento N.º 12 · sin salir'
+      'Req. 12: el mail todavía no salió'
     );
     assert.deepEqual(
       marcaSolicitudPedido({ estado: 'RECIBIDO', solicitud: { id: 3, estado_envio: 'ERROR', enviado_en: null } }, false),
-      { texto: 'Requerimiento N.º 3 · no se pudo mandar', color: 'red' },
+      { texto: 'Req. 3: no se pudo mandar el mail', color: 'red' },
       'Lo ya mandado se sigue viendo aunque se apague'
     );
   });
@@ -215,7 +215,7 @@ describe('FE-221: reenviar sin duplicar (CO1, 8.2)', () => {
 
   it('antes de los 15 minutos, el texto en lugar del botón, hasta cuándo', () => {
     const a = accionReenvio(base, minutos(14));
-    assert.deepEqual(a, { tipo: 'ESPERAR', texto: 'Enviado a las 9:40 a admin@ejemplo.test', hasta: minutos(15) });
+    assert.deepEqual(a, { tipo: 'ESPERAR', texto: 'Podés reenviarlo desde las 9:55', hasta: minutos(15) });
     assert.equal(proximoCambioReenvio([a, null, { tipo: 'INTENTAR' }]), minutos(15));
     assert.equal(proximoCambioReenvio([null, { tipo: 'INTENTAR' }]), null);
   });

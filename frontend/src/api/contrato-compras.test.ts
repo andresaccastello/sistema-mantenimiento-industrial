@@ -36,6 +36,7 @@ const solicitudCreada: SolicitudEnviadaRespuesta = {
     "apellido": "Prueba"
   },
   "creado_en": "2026-12-24T15:48:11.315Z",
+  "costo": { "comprobantes": [], "total": 0, "por_revisar": 0 },
   "enviado_ahora": true
 };
 
@@ -60,7 +61,8 @@ const solicitudes: SolicitudesIntervencionRespuesta = {
         "nombre": "Responsable",
         "apellido": "Prueba"
       },
-      "creado_en": "2026-12-24T15:48:11.315Z"
+      "creado_en": "2026-12-24T15:48:11.315Z",
+      "costo": { "comprobantes": [], "total": 0, "por_revisar": 0 }
     }
   ]
 };
@@ -288,7 +290,7 @@ describe('FE-219: contrato de la solicitud de compra (CO1)', () => {
 
   it('los pedidos enviados dicen su solicitud, y la lista su envío', () => {
     const p = pedidosSolicitados.pedidos[0];
-    assert.equal(marcaSolicitudPedido(p, true)?.texto, `Requerimiento N.º ${solicitudCreada.id} · enviado`);
+    assert.equal(marcaSolicitudPedido(p, true)?.texto, `Req. ${solicitudCreada.id}`);
     assert.equal(pedidosSolicitados.pedidos[1].tipo, 'SERVICIO');
     assert.ok(textoEnvioSolicitud(solicitudes.solicitudes[0]).texto.startsWith('Enviado el '));
     assert.equal(textoSolicitudEnviada(solicitudCreada).color, 'green');

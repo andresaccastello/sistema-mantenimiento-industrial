@@ -6,6 +6,7 @@ import type {
   ComprobanteCostoItem,
   ConsumoIntervencionItem,
   CostoRecibidoItem,
+  CostoSolicitud,
   CuerpoDecisionCosto,
   DecisionCostoRespuesta,
   EstadoImportacionCostos,
@@ -245,6 +246,7 @@ function sumar(importes: Array<number | null>): number {
  * 6.2: el costo de un uso. Sin el circuito, su importe, como siempre. Con el circuito: "Sin costo"
  * si mantenimiento ya lo tenía, el importe que llegó, o "Costo pendiente". Si el mismo repuesto se
  * usó más de una vez, lo que llegó es de todos esos usos: "$ 34.000,00 entre 2 usos".
+ * CO4 (D-050): si llegó sin decir de qué repuesto es, lo que se sabe por su requerimiento.
  */
 export function textoCostoUso(
   uso: ConsumoIntervencionItem,
@@ -253,12 +255,65 @@ export function textoCostoUso(
 ): string {
   if (!uso.costo_por_recibir) return formatMoneda(uso.importe);
   if (uso.anulado) return '—';
-  if (!uso.costo_recibido) return uso.motivo_sin_pedido === 'YA_DISPONIBLE' ? 'Sin costo' : 'Costo pendiente';
+  if (!uso.costo_recibido) {
+    if (uso.motivo_sin_pedido === 'YA_DISPONIBLE') return 'Sin costo';
+    if (!uso.costo_requerimiento) return 'Costo pendiente';
+    return uso.costo_requerimiento.estado === 'INCLUIDO'
+      ? `Incluido en los costos del requerimiento ${uso.costo_requerimiento.id}`
+      : 'Costo sin identificar';
+  }
   const importe = formatMoneda(
     sumar(recibidos.filter((r) => r.estado === 'ASIGNADO' && r.repuesto?.id === uso.repuesto.id).map((r) => r.importe))
   );
   const usos = consumos.filter((c) => c.costo_por_recibir && !c.anulado && c.repuesto.id === uso.repuesto.id).length;
   return usos > 1 ? `${importe} entre ${usos} usos` : importe;
+}
+
+export interface TextoCostoSolicitud {
+  texto: string;
+  /** Uno por comprobante, para desplegar, si llegaron varios y se ven los importes. */
+  detalle: string[];
+  /** "Hay 1 costo por revisar"; null si no hay, o si no se muestra. */
+  porRevisar: string | null;
+  /** Hay algo por revisar a la vista: es donde va el enlace. */
+  conEnlace: boolean;
+}
+
+/**
+ * CO4, 1.2 (D-050): lo que se sabe del costo de un requerimiento. Sin `COSTOS_VER`, sin importes ni
+ * números. Nunca "completo": no se sabe si falta otra factura.
+ */
+export function textoCostoSolicitud(costo: CostoSolicitud): TextoCostoSolicitud {
+  const { comprobantes, total, por_revisar: n } = costo;
+  const veCostos = total !== null;
+  if (comprobantes.length === 0) {
+    if (n === 0) return { texto: 'Todavía no llegó la factura', detalle: [], porRevisar: null, conEnlace: false };
+    const texto = n === 1 ? 'Llegó un costo y está por revisar' : `Llegaron ${n} costos y están por revisar`;
+    return { texto, detalle: [], porRevisar: null, conEnlace: true };
+  }
+  const alStock = (c: CostoSolicitud['comprobantes'][number]) => (c.al_stock ? ' (fue al stock)' : '');
+  const conImporte = (c: CostoSolicitud['comprobantes'][number]) => `${numeroComprobante(c)}: ${monedaEnTexto(c.importe ?? 0)}${alStock(c)}`;
+  const porRevisar = !veCostos || n === 0 ? null : n === 1 ? 'Hay 1 costo por revisar' : `Hay ${n} costos por revisar`;
+  const resto = { porRevisar, conEnlace: porRevisar !== null };
+  if (comprobantes.length === 1) {
+    const [c] = comprobantes;
+    const nombre = `${c.tipo === 'RI' ? 'el' : 'la'} ${textoTipoComprobante(c.tipo).toLowerCase()}`;
+    return { texto: `Llegó ${nombre}${veCostos ? ` ${conImporte(c)}` : alStock(c)}`, detalle: [], ...resto };
+  }
+  const varios = `Llegaron ${comprobantes.length} comprobantes`;
+  if (!veCostos) return { texto: varios, detalle: [], ...resto };
+  return {
+    texto: `${varios}: ${monedaEnTexto(total)}`,
+    detalle: comprobantes.map((c) => `${textoTipoComprobante(c.tipo)} ${conImporte(c)}`),
+    ...resto,
+  };
+}
+
+/** CO4, 4.3: "N.º 57, PIN-01 Pintadora 1", o "Al stock". */
+export function textoDestinoImporte(f: ResultadoImportacionCostos['por_intervencion'][number]): string {
+  if (!f.intervencion) return 'Al stock';
+  const { id, maquina } = f.intervencion;
+  return `N.º ${id}, ${maquina.codigo ? `${maquina.codigo} ` : ''}${maquina.nombre}`;
 }
 
 const MOTIVO_OPCION: Record<MotivoOpcionCosto, string> = {

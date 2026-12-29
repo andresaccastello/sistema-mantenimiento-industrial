@@ -48,7 +48,8 @@ export function BloqueRepuestosIntervencion({
   const [modalConsumoAbierto, setModalConsumoAbierto] = useState(false);
   const [consumoParaAnular, setConsumoParaAnular] = useState<ConsumoParaAnular | null>(null);
   // CO1, 8.3: con la función habilitada, el camino normal es el requerimiento; cargarlo a mano es la excepción
-  const sinRequerimiento = pideMotivoSinPedido(useComprasHabilitado(), estadoIntervencion);
+  const comprasHabilitado = useComprasHabilitado();
+  const sinRequerimiento = pideMotivoSinPedido(comprasHabilitado, estadoIntervencion);
 
   const { data, isLoading, error } = useQuery<IntervencionRepuestosRespuesta>({
     queryKey: ['intervencion', intervencionId, 'repuestos'],
@@ -82,6 +83,9 @@ export function BloqueRepuestosIntervencion({
   const tieneConsumosVigentes = consumos.some((c) => !c.anulado);
   const esCancelada = estadoIntervencion === 'CANCELADA';
   const pendientes = textoCostosPendientes(data.costos_pendientes);
+  const llegaronCostos = comprasHabilitado && data.recibidos.some((r) => r.estado === 'ASIGNADO');
+  // CO4, 3.1: con el circuito, el total está en "Costos"
+  const muestraTotal = !comprasHabilitado;
   const notaPrevistos = textoPrevistosSinConfirmar(tareas?.resumen.previstos_sin_confirmar ?? 0);
 
   return (
@@ -117,7 +121,7 @@ export function BloqueRepuestosIntervencion({
 
         {consumos.length === 0 ? (
           <Text size="sm" c="dimmed">
-            Todavía no se registraron repuestos.
+            {llegaronCostos ? 'Todavía no cargaste qué repuestos usaste.' : 'Todavía no se registraron repuestos.'}
           </Text>
         ) : (
           <>
@@ -138,7 +142,14 @@ export function BloqueRepuestosIntervencion({
                       {c.repuesto.codigo ? `${c.repuesto.codigo} · ${c.repuesto.nombre}` : c.repuesto.nombre}
                     </Text>
                     {ve_costos && (
-                      <Text size="sm" fw={600} td={c.anulado ? 'line-through' : undefined} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                      <Text
+                        size="sm"
+                        fw={600}
+                        td={c.anulado ? 'line-through' : undefined}
+                        ta="right"
+                        // "Incluido en los costos del requerimiento 216" no entra en un renglón
+                        style={c.costo_requerimiento ? { flex: '0 1 50%' } : { flexShrink: 0, whiteSpace: 'nowrap' }}
+                      >
                         {textoCostoUso(c, consumos, data.recibidos)}
                       </Text>
                     )}
@@ -262,7 +273,7 @@ export function BloqueRepuestosIntervencion({
                       )}
 
                       {ve_costos && (
-                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                        <Table.Td style={{ whiteSpace: c.costo_requerimiento ? 'normal' : 'nowrap' }}>
                           <Text size="sm">{textoCostoUso(c, consumos, data.recibidos)}</Text>
                         </Table.Td>
                       )}
@@ -315,16 +326,18 @@ export function BloqueRepuestosIntervencion({
           </>
         )}
 
-        {ve_costos && (
+        {ve_costos && (muestraTotal || pendientes) && (
           <Group justify={pendientes ? 'space-between' : 'flex-end'} gap="xs" pt="xs" style={{ borderTop: '1px solid var(--sm-linea)' }}>
             {pendientes && (
               <Text size="sm" c="var(--mantine-color-yellow-light-color)">
                 {pendientes}.
               </Text>
             )}
-            <Text size="sm" fw={700}>
-              Total en repuestos: {formatMoneda(total_repuestos)}
-            </Text>
+            {muestraTotal && (
+              <Text size="sm" fw={700}>
+                Total en repuestos: {formatMoneda(total_repuestos)}
+              </Text>
+            )}
           </Group>
         )}
       </Stack>

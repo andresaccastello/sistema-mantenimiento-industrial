@@ -22,24 +22,24 @@ export interface MarcaSolicitud {
   color: string;
 }
 
-/** El estado del envío, corto, para la marca del pedido. */
-const ENVIO_CORTO: Record<EstadoEnvioSolicitud, { texto: string; color: string }> = {
-  ENVIADO: { texto: 'enviado', color: 'teal' },
-  PENDIENTE: { texto: 'sin salir', color: 'yellow' },
-  ERROR: { texto: 'no se pudo mandar', color: 'red' },
+/** Lo que se avisa del mail en el renglón del pedido: solo si no salió (CO4, 1.1). */
+const AVISO_ENVIO: Record<EstadoEnvioSolicitud, { texto: string; color: string }> = {
+  ENVIADO: { texto: '', color: 'dimmed' },
+  PENDIENTE: { texto: ': el mail todavía no salió', color: 'yellow' },
+  ERROR: { texto: ': no se pudo mandar el mail', color: 'red' },
 };
 
 /**
- * La marca de un pedido con la función habilitada: "Sin enviar" si está pendiente y no se mandó,
- * "Requerimiento N.º 12 · enviado" si ya se mandó (8.1). Null en lo demás, y con la función apagada.
+ * Lo que acompaña al estado de un pedido: "Req. 12" si ya se mandó. Con la función habilitada, uno
+ * pendiente dice "Sin enviar", que va en lugar de su estado. Null en lo demás.
  */
 export function marcaSolicitudPedido(
   pedido: Pick<PedidoBase, 'estado' | 'solicitud'>,
   habilitado: boolean
 ): MarcaSolicitud | null {
   if (pedido.solicitud) {
-    const envio = ENVIO_CORTO[pedido.solicitud.estado_envio];
-    return { texto: `Requerimiento N.º ${pedido.solicitud.id} · ${envio.texto}`, color: envio.color };
+    const aviso = AVISO_ENVIO[pedido.solicitud.estado_envio];
+    return { texto: `Req. ${pedido.solicitud.id}${aviso.texto}`, color: aviso.color };
   }
   if (habilitado && pedido.estado === 'PENDIENTE') {
     return { texto: 'Sin enviar', color: 'gray' };
@@ -88,6 +88,18 @@ export function textoEnvioSolicitud(
   return { texto: 'Todavía no salió; se reintenta solo', color: 'dimmed', resaltado: false };
 }
 
+/**
+ * CO4, 1.2: cuándo, a quién y por quién, una sola vez: "Enviado el 29/12/2026 10:00 a … por …".
+ * Si todavía no salió, quién lo pidió y para quién es; que no salió se dice aparte.
+ */
+export function textoDatosEnvio(
+  s: Pick<SolicitudCompraItem, 'estado_envio' | 'enviado_en' | 'cancelada' | 'destino' | 'creado_en'>,
+  quien: string
+): string {
+  if (s.estado_envio === 'ENVIADO') return `${textoEnvioSolicitud(s).texto} a ${s.destino} por ${quien}`;
+  return `${quien} · ${formatFechaHora(s.creado_en)} · a ${s.destino}`;
+}
+
 // ---------------------------------------------------------------------------
 // 8.2 Reenviar sin duplicar
 // ---------------------------------------------------------------------------
@@ -120,7 +132,7 @@ export function accionReenvio(
   if (s.estado_envio !== 'ENVIADO' || !s.enviado_en) return { tipo: 'INTENTAR' };
   const enviado = new Date(s.enviado_en);
   const hasta = enviado.getTime() + ESPERA_REENVIO_MINUTOS * 60_000;
-  if (ahora < hasta) return { tipo: 'ESPERAR', texto: `Enviado a las ${hora(enviado)} a ${s.destino}`, hasta };
+  if (ahora < hasta) return { tipo: 'ESPERAR', texto: `Podés reenviarlo desde las ${hora(new Date(hasta))}`, hasta };
   return {
     tipo: 'REENVIAR',
     confirmacion: `Ya se envió el ${diaMes(enviado)} a las ${hora(enviado)}. Antes de repetirlo, preguntales si les llegó o si está en el correo no deseado.`,
