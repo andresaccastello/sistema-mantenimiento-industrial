@@ -91,7 +91,9 @@ Hoy un uso deja de estar pendiente solo si el renglón recibido tiene el mismo r
 
 - Con varios archivos en un mail, un bloque por archivo y un solo cierre: el del caso más grave.
 - Al pie: "Este mail es automático: no lo respondas, porque nadie lo lee. Si algo no coincide, avisale a mantenimiento."
-- **El mail del requerimiento lleva el mismo aviso,** con a quién consultar: "Este mail es automático: no lo respondas, porque nadie lo lee. Por consultas, hablá con Juan Pérez, que hizo el pedido." Si ya tiene un pie parecido, reemplazarlo, no sumar otro. El CSV no cambia.
+- **El mail del requerimiento dice a quién consultar,** antes de la firma. A dónde llega la respuesta y el CSV no cambian:
+  - si quien hizo el pedido tiene email: "Si tenés una consulta, respondé este mail: le llega a Juan Pérez, que hizo el pedido.";
+  - si no tiene: "No respondas este mail, porque nadie lo lee. Por consultas, hablá con Juan Pérez, que hizo el pedido."
 
 4.5. **Todo lo que viene del mail o del archivo se escapa en el HTML:** nombre del archivo, máquina, proveedor y textos de error. Sin imágenes, sin links y sin scripts.
 
@@ -108,6 +110,8 @@ Hoy un uso deja de estar pendiente solo si el renglón recibido tiene el mismo r
 | CL-05 | La factura antes de recibir: el pedido sigue "Pedido" y la intervención no cambia de estado |
 | CL-06 | Sin `COSTOS_VER`, ningún importe en la respuesta de los requerimientos |
 | CL-07 | `por_intervencion`: dos intervenciones, una por revisar y una al stock |
+| CL-10 | Mail del requerimiento, si quien pidió tiene email: que se responda, y le llega |
+| CL-11 | Si no tiene: que no se responda, y con quién hablar |
 
 Del front, los textos de 1, 2 y 3. Del Worker, cada caso de 4.4 en HTML y en texto, el nombre del remitente, y un nombre de archivo con `<script>`, que tiene que salir escapado. Las pantallas a 390×844 y 1440×900, en claro y oscuro.
 

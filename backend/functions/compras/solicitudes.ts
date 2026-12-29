@@ -418,6 +418,7 @@ solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
       maquinaNombre: maquina.nombre,
       sector: resSector.rows[0]?.nombre ?? '',
       solicitante,
+      solicitanteConEmail: responderA !== null,
       observacionGeneral: observacion,
       renglones,
       firma: await firmaDelSistema(client),

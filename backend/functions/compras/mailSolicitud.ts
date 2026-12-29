@@ -24,6 +24,8 @@ export interface DatosMail {
   maquinaNombre: string;
   sector: string;
   solicitante: string;
+  /** Con email, la respuesta al mail le llega a quien lo pidió. */
+  solicitanteConEmail: boolean;
   observacionGeneral: string | null;
   renglones: RenglonMail[];
   /** Como en los avisos: el nombre de la empresa o, si no, el del sistema. */
@@ -68,8 +70,10 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
   const avisoAdjunto =
     'El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.';
-  // CO4, 4.4
-  const avisoAutomatico = `Este mail es automático: no lo respondas, porque nadie lo lee. Por consultas, hablá con ${d.solicitante}, que hizo el pedido.`;
+  // CO4, 4.4: a quién consultar
+  const avisoConsultas = d.solicitanteConEmail
+    ? `Si tenés una consulta, respondé este mail: le llega a ${d.solicitante}, que hizo el pedido.`
+    : `No respondas este mail, porque nadie lo lee. Por consultas, hablá con ${d.solicitante}, que hizo el pedido.`;
 
   // --- Texto ---
   const lineas: string[] = [
@@ -92,7 +96,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   if (d.observacionGeneral) {
     lineas.push('', `Observación: ${d.observacionGeneral}`);
   }
-  lineas.push('', avisoIntervencion(String(d.intervencion)), '', avisoAdjunto, '', avisoAutomatico, '', `— ${d.firma}`);
+  lineas.push('', avisoIntervencion(String(d.intervencion)), '', avisoAdjunto, '', avisoConsultas, '', `— ${d.firma}`);
   const texto = lineas.join('\n');
 
   // --- HTML ---
@@ -127,7 +131,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     d.observacionGeneral ? `<p>Observación: ${escaparHtml(d.observacionGeneral)}</p>` : '',
     `<p>${escaparHtml(avisoIntervencion('§')).replace('§', `<strong>${d.intervencion}</strong>`)}</p>`,
     `<p>${escaparHtml(avisoAdjunto)}</p>`,
-    `<p style="color:#666;font-size:12px">${escaparHtml(avisoAutomatico)}</p>`,
+    `<p style="color:#666;font-size:12px">${escaparHtml(avisoConsultas)}</p>`,
     `<p>— ${escaparHtml(d.firma)}</p>`,
   ].join('');
 

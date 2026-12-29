@@ -414,17 +414,37 @@ test('Etapa CO1 — Solicitud de compra por mail (SC-01 a SC-22)', async (t) => 
     // =========================================================================
     // SC-04: los previstos de una preventiva
     // =========================================================================
-    await t.test('CL-10: El mail del requerimiento dice que es automático y a quién consultar; el CSV no cambia', async () => {
-      const aviso = 'Este mail es automático: no lo respondas, porque nadie lo lee. Por consultas, hablá con Resp Prueba, que hizo el pedido.';
+    await t.test('CL-10: Quien pidió tiene email: el mail dice que se responda, y la respuesta le llega; el CSV no cambia', async () => {
+      const aviso = 'Si tenés una consulta, respondé este mail: le llega a Resp Prueba, que hizo el pedido.';
       const fila = await solicitudFila(sidMail);
-      for (const cuerpo of [fila.texto, fila.html]) assert.strictEqual(cuerpo.split(aviso).length, 2, 'Una sola vez');
-      assert.ok(!fila.csv.includes('automático'));
+      assert.strictEqual(fila.responder_a, R.email);
+      for (const cuerpo of [fila.texto, fila.html]) {
+        assert.strictEqual(cuerpo.split(aviso).length, 2, 'Una sola vez');
+        assert.ok(!cuerpo.includes('nadie lo lee'));
+      }
+      assert.ok(!fila.csv.includes('respond'));
+    });
 
-      const m = armarMailSolicitud({
-        solicitud: 1, intervencion: 2, maquinaCodigo: null, maquinaNombre: 'Prensa', sector: 'Taller',
-        solicitante: 'Ana <script>', observacionGeneral: null, renglones: [], firma: 'Sistema',
-      });
-      assert.ok(m.html.includes('hablá con Ana &lt;script&gt;, que hizo el pedido.') && !m.html.includes('<script>'));
+    await t.test('CL-11: Quien pidió no tiene email: el mail dice que no se responda y con quién hablar', async () => {
+      limpiarMensajesSimulados();
+      const int = await crearIntervencion();
+      const s = await solicitarOk(int, { pedido_ids: [await crearPedido(int, { descripcion: 'Junta', cantidad: 1 }, RS.token)] }, RS.token);
+      const quien = [s.creado_por.nombre, s.creado_por.apellido].filter(Boolean).join(' ');
+      const aviso = `No respondas este mail, porque nadie lo lee. Por consultas, hablá con ${quien}, que hizo el pedido.`;
+      const m = mailsACompras()[0];
+      assert.strictEqual(m.responderA, undefined);
+      for (const cuerpo of [m.texto, m.html]) {
+        assert.strictEqual(cuerpo.split(aviso).length, 2, 'Una sola vez');
+        assert.ok(!cuerpo.includes('respondé este mail'));
+      }
+      // El nombre se escapa, en los dos casos
+      for (const solicitanteConEmail of [true, false]) {
+        const { html } = armarMailSolicitud({
+          solicitud: 1, intervencion: 2, maquinaCodigo: null, maquinaNombre: 'Prensa', sector: 'Taller',
+          solicitante: 'Ana <script>', solicitanteConEmail, observacionGeneral: null, renglones: [], firma: 'Sistema',
+        });
+        assert.ok(html.includes('Ana &lt;script&gt;, que hizo el pedido.') && !html.includes('<script>'));
+      }
     });
 
     await t.test('SC-04: Previstos: suma por repuesto, resta lo pedido y el stock, sin lo usado ni lo hecho', async () => {
