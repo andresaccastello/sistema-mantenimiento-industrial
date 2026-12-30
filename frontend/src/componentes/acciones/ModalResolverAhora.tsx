@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
+import { useQuery } from '@tanstack/react-query';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { SelectorMomento } from '../SelectorMomento';
@@ -22,8 +23,10 @@ import {
   fechaLocalAIso,
   Momento,
 } from '../../lib/fechas';
-import type { PeriodoDetencion } from '../../api/tipos';
+import type { CierreIntervencionRespuesta, IntervencionPedidosRespuesta, PeriodoDetencion } from '../../api/tipos';
 import { useAccionIntervencion } from './useAccionIntervencion';
+import { SeccionTrabajoDeAfuera } from '../compras/SeccionTrabajoDeAfuera';
+import { useTrabajoDeAfuera } from '../compras/useTrabajoDeAfuera';
 import { AvisoTareasSinMarcar } from '../preventivos/AvisoTareasSinMarcar';
 
 export interface ModalResolverAhoraProps {
@@ -67,6 +70,14 @@ export function ModalResolverAhora({
     onCerrar,
     avisoExito: 'Intervención registrada como resuelta.',
   });
+
+  // CO5, 3 (D-051): la misma pregunta que al finalizar
+  const { data: datosPedidos } = useQuery<IntervencionPedidosRespuesta>({
+    queryKey: ['intervencion', intervencionId, 'pedidos'],
+    queryFn: () => clienteApi.get<IntervencionPedidosRespuesta>(`/api/intervenciones/${intervencionId}/pedidos`),
+    enabled: abierto,
+  });
+  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, datosPedidos?.pedidos, ejecucionValor);
 
   useEffect(() => {
     if (abierto) {
@@ -140,10 +151,17 @@ export function ModalResolverAhora({
       }
     }
 
+    // CO5, 3: lo que hizo alguien de afuera
+    const servicios = trabajoDeAfuera.servicios();
+    if (servicios === null) {
+      setErrorModal('Completá los datos del trabajo de afuera, o elegí No.');
+      return;
+    }
+
     const obsTrim = observacionTexto.trim();
 
-    ejecutar(() =>
-      clienteApi.post(`/api/intervenciones/${intervencionId}/resolver-ahora`, {
+    ejecutar(async () => {
+      const r = await clienteApi.post<CierreIntervencionRespuesta>(`/api/intervenciones/${intervencionId}/resolver-ahora`, {
         estado_esperado: estadoAlAbrir,
         fecha_inicio: isoInicio,
         trabajo_realizado: trabTrim,
@@ -153,8 +171,10 @@ export function ModalResolverAhora({
         maquina_recuperada: reqRecuperada,
         fecha_recuperacion: reqFechaRec,
         observacion_recuperacion: reqObsRec,
-      })
-    );
+        servicios_realizados: servicios,
+      });
+      trabajoDeAfuera.avisar(r);
+    });
   };
 
   return (
@@ -219,6 +239,8 @@ export function ModalResolverAhora({
               disabled={guardando}
             />
           </Stack>
+
+          <SeccionTrabajoDeAfuera trabajo={trabajoDeAfuera} disabled={guardando} />
 
           <SelectorMomento
             label="¿Cuándo terminó?"

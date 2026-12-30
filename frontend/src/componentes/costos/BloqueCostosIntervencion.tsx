@@ -22,6 +22,7 @@ import { formatFechaHora, formatMoneda } from '../../lib/formato';
 import { nombreCompleto } from '../../lib/personas';
 import { etiquetaTipoCosto, filasResumenCostos, formatHoras, textoImporteRenglon } from '../../lib/costos';
 import { textoCostosPendientes, textoPorRevisar } from '../../lib/costosRecibidos';
+import { useCargaServicios } from '../compras/useCargaServicios';
 import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 import { CostosRecibidosIntervencion } from './CostosRecibidosIntervencion';
 import { ModalCosto } from './ModalCosto';
@@ -32,6 +33,8 @@ import { FichaProveedor } from '../repuestos/FichaProveedor';
 export interface BloqueCostosIntervencionProps {
   intervencionId: number;
   estadoIntervencion: string;
+  /** CO5, 1.5: abre "Pedir materiales o servicios" con el servicio elegido. */
+  onCargarServicio?: () => void;
 }
 
 /**
@@ -39,10 +42,11 @@ export interface BloqueCostosIntervencionProps {
  * CO3, 6.2 (D-048): con el circuito activado, los costos llegan del sistema contable y a mano se
  * cargan solo horas y ajustes.
  */
-export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }: BloqueCostosIntervencionProps) {
+export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion, onCargarServicio }: BloqueCostosIntervencionProps) {
   const [modalCostoAbierto, setModalCostoAbierto] = useState(false);
   const [soloTipo, setSoloTipo] = useState<TipoCosto | undefined>(undefined);
   const circuito = useComprasHabilitado();
+  const { puede: puedeCargarServicio } = useCargaServicios(intervencionId, estadoIntervencion);
   const { tienePermiso } = useAuth();
   const [renglonParaAnular, setRenglonParaAnular] = useState<RenglonCosto | null>(null);
 
@@ -257,6 +261,14 @@ export function BloqueCostosIntervencion({ intervencionId, estadoIntervencion }:
         intervencionId={intervencionId}
         estadoIntervencion={estadoIntervencion}
         soloTipo={soloTipo}
+        onCargarServicio={
+          puedeCargarServicio && onCargarServicio
+            ? () => {
+                setModalCostoAbierto(false);
+                onCargarServicio();
+              }
+            : undefined
+        }
       />
 
       <ModalAnularCosto

@@ -29,9 +29,11 @@ interface EstadoBadgeProps {
   entidad: EntidadEstado;
   estado: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  /** CO5, 4: otro texto para el mismo estado, como "Esperando un servicio". */
+  texto?: string | null;
 }
 
-export function EstadoBadge({ entidad, estado, size = 'sm' }: EstadoBadgeProps) {
+export function EstadoBadge({ entidad, estado, size = 'sm', texto }: EstadoBadgeProps) {
   const info = obtenerInfoEstado(entidad, estado);
   const IconoComponente = ICONOS[info.icono] || IconQuestionMark;
 
@@ -45,7 +47,7 @@ export function EstadoBadge({ entidad, estado, size = 'sm' }: EstadoBadgeProps) 
         root: { textTransform: 'none', fontWeight: 500 },
       }}
     >
-      {info.texto}
+      {texto ?? info.texto}
     </Badge>
   );
 }

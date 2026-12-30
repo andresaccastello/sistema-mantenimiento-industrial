@@ -10,6 +10,7 @@ import {
   Button,
   Box,
   VisuallyHidden,
+  Anchor,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -49,6 +50,8 @@ export interface ModalCostoProps {
   estadoIntervencion: string;
   /** CO3 (D-048): con el circuito activado, "Agregar horas" (MANO_OBRA) o "Agregar ajuste" (AJUSTE), sin pestañas. */
   soloTipo?: TipoCosto;
+  /** CO5, 1.5: en "Agregar horas", el camino de lo que hizo un tercero. Sin esto, no se ofrece. */
+  onCargarServicio?: () => void;
 }
 
 type Borradores = Record<TipoCosto, BorradorCosto>;
@@ -82,11 +85,10 @@ function erroresVisibles(
   tipo: TipoCosto,
   b: BorradorCosto,
   e: ErroresBorradorCosto,
-  finalizada: boolean,
-  circuito: boolean
+  finalizada: boolean
 ): ErroresBorradorCosto {
   const esManoObra = tipo === 'MANO_OBRA';
-  const manoObra = camposManoObra(b.externa, circuito);
+  const manoObra = camposManoObra(b.externa);
   const visible: Record<CampoBorradorCosto, boolean> = {
     persona: esManoObra && !b.externa,
     proveedor: llevaProveedor(tipo, b),
@@ -133,11 +135,11 @@ function EtiquetaPestana({ tipo, empezada, errores }: { tipo: TipoCosto; empezad
  * Diálogo "Agregar costos" (C1.2): una pestaña por tipo, cada una con su borrador,
  * y un solo guardado para todas las empezadas.
  */
-export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervencion, soloTipo }: ModalCostoProps) {
+export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervencion, soloTipo, onCargarServicio }: ModalCostoProps) {
   const queryClient = useQueryClient();
   const angosto = useMediaQuery('(max-width: 48em)');
   const finalizada = estadoIntervencion === 'FINALIZADA';
-  // Las horas de un externo, sin importe: su costo llega del sistema contable
+  // Con el circuito, las horas son solo de gente de la empresa (D-051)
   const circuito = soloTipo !== undefined;
 
   const [tipo, setTipo] = useState<TipoCosto>('MANO_OBRA');
@@ -258,19 +260,19 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
     // Sin pestañas empezadas, se valida la visible; si no, todas las empezadas
     const aValidar = empezadas.length === 0 ? [tipo] : empezadas;
     const nuevos = { ...errores };
-    for (const t of aValidar) nuevos[t] = validarBorrador(t, borradores[t], { finalizada, circuito });
+    for (const t of aValidar) nuevos[t] = validarBorrador(t, borradores[t], { finalizada });
     const errMotivo = finalizada ? validarMotivoCosto(motivoCorreccion) : null;
     setErrores(nuevos);
     setErrorMotivoCorreccion(errMotivo);
 
-    const conProblemas = aValidar.filter((t) => conErrores(erroresVisibles(t, borradores[t], nuevos[t], finalizada, circuito)));
+    const conProblemas = aValidar.filter((t) => conErrores(erroresVisibles(t, borradores[t], nuevos[t], finalizada)));
     if (conProblemas.length > 0 || errMotivo) {
       if (conProblemas.length > 0 && !conProblemas.includes(tipo)) setTipo(conProblemas[0]);
       return;
     }
     if (empezadas.length === 0) return;
 
-    const cuerpo: CuerpoLoteCostos = { renglones: cuerposLote(borradores, { finalizada, motivoCorreccion, circuito }) };
+    const cuerpo: CuerpoLoteCostos = { renglones: cuerposLote(borradores, { finalizada, motivoCorreccion }) };
     const tiposEnviados = cuerpo.renglones.map((r) => r.tipo);
 
     setGuardando(true);
@@ -309,7 +311,7 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
                   <EtiquetaPestana
                     tipo={t}
                     empezada={empezadas.includes(t)}
-                    errores={conErrores(erroresVisibles(t, borradores[t], errores[t], finalizada, circuito))}
+                    errores={conErrores(erroresVisibles(t, borradores[t], errores[t], finalizada))}
                   />
                 ),
               }))}
@@ -352,6 +354,15 @@ export function ModalCosto({ abierto, onCerrar, intervencionId, estadoIntervenci
               }}
               error={errorMotivoCorreccion}
             />
+          )}
+
+          {soloTipo === 'MANO_OBRA' && onCargarServicio && (
+            <Text size="sm" c="dimmed">
+              ¿Trabajó alguien de afuera?{' '}
+              <Anchor component="button" type="button" size="sm" onClick={onCargarServicio} disabled={guardando}>
+                Cargalo como servicio
+              </Anchor>
+            </Text>
           )}
 
           {confirmandoCierre && hayDatos ? (

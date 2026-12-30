@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Group, Modal, Paper, Select, Skeleton, Stack, Text, Textarea } from '@mantine/core';
+import { ActionIcon, Alert, Button, Checkbox, Group, Modal, Paper, Select, Skeleton, Stack, Text, Textarea } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { BorradorSolicitud, ProveedorOpcion, SolicitudEnviadaRespuesta } from '../../api/tipos';
+import type { BorradorSolicitud, CuerpoSolicitud, SolicitudEnviadaRespuesta } from '../../api/tipos';
+import { validarMotivoCosto } from '../../lib/costos';
 import { mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
+import { hoyLocal } from '../../lib/repuestos';
+import { cuerpoTrabajo, textoTrabajoCargado, textoTrabajosSinEnviar, type BorradorTrabajo } from '../../lib/servicios';
 import {
   claveRenglon,
   cuerpoSolicitud,
@@ -22,6 +25,7 @@ import {
 } from '../../lib/solicitudesCompra';
 import { CampoNumero } from '../CampoNumero';
 import { ModalPedido } from '../repuestos/ModalPedido';
+import { useProveedoresOpciones } from './useProveedoresOpciones';
 
 interface Props {
   abierto: boolean;
@@ -29,12 +33,27 @@ interface Props {
   intervencionId: number;
   /** A dónde sale. */
   emailCompras: string | null;
-  /** CO1, 4.5: después de enviar, con la solicitud, para preguntar una vez por la espera. */
+  /** CO1, 4.5: después de enviar algo que hay que conseguir, con la solicitud, para preguntar una vez por la espera. */
   onEnviada?: (solicitud: SolicitudEnviadaRespuesta) => void;
+  /** CO5, 1.5: se abre con un servicio ya elegido. */
+  conServicio?: boolean;
+  /** CO5 (D-051): con la intervención finalizada, solo trabajos ya hechos y con un motivo. */
+  soloRealizados?: boolean;
+  /** Si el usuario puede cargar las horas de un trabajo ya hecho. */
+  conHoras?: boolean;
 }
 
 /** CO1, 4.4 y 8.1: el diálogo "Pedir materiales o servicios", con los pedidos sin enviar y los previstos que faltan. */
-export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCompras, onEnviada }: Props) {
+export function ModalPedirACompras({
+  abierto,
+  onCerrar,
+  intervencionId,
+  emailCompras,
+  onEnviada,
+  conServicio = false,
+  soloRealizados = false,
+  conHoras = false,
+}: Props) {
   const queryClient = useQueryClient();
   const isMobile = useMediaQuery('(max-width: 48em)');
   const [desmarcados, setDesmarcados] = useState<Set<string>>(new Set());
@@ -42,32 +61,47 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
   const [observacion, setObservacion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [agregando, setAgregando] = useState(false);
+  // CO5, 1.1: los trabajos ya hechos viven acá hasta que se envía
+  const [trabajos, setTrabajos] = useState<BorradorTrabajo[]>([]);
+  const [confirmandoCierre, setConfirmandoCierre] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
 
   const claveBorrador = ['intervencion', intervencionId, 'solicitudes', 'borrador'];
   const { data: borrador, isLoading } = useQuery<BorradorSolicitud>({
     queryKey: claveBorrador,
     queryFn: () => clienteApi.get<BorradorSolicitud>(`/api/intervenciones/${intervencionId}/solicitudes/borrador`),
-    enabled: abierto,
+    enabled: abierto && !soloRealizados,
   });
-  const { data: proveedores } = useQuery<ProveedorOpcion[]>({
-    queryKey: ['proveedores', 'opciones'],
-    queryFn: () => clienteApi.get<ProveedorOpcion[]>('/api/proveedores/opciones'),
-    enabled: abierto,
-  });
-  const opcionesProveedor = (proveedores ?? []).map((p) => ({ value: String(p.id), label: p.nombre }));
+  const proveedores = useProveedoresOpciones(abierto);
+  const opcionesProveedor = proveedores.map((p) => ({ value: String(p.id), label: p.nombre }));
 
   useEffect(() => {
     if (abierto) {
       setDesmarcados(new Set());
       setEditados(new Map());
       setObservacion('');
+      setTrabajos([]);
+      setConfirmandoCierre(false);
+      setMotivo('');
+      setErrorMotivo(null);
+      setAgregando(conServicio || soloRealizados);
     }
-  }, [abierto]);
+  }, [abierto, conServicio, soloRealizados]);
 
   const marcados = renglonesMarcados(borrador, desmarcados);
-  const cantidadMarcados = marcados.pedidos.length + marcados.previstos.length;
+  const porConseguir = marcados.pedidos.length + marcados.previstos.length;
+  const cantidadMarcados = porConseguir + trabajos.length;
   const avisoSinCodigo = textoSinCodigo(renglonesSinCodigo(marcados));
-  const vacio = Boolean(borrador) && borrador!.pedidos.length === 0 && borrador!.previstos.length === 0;
+  const vacio =
+    trabajos.length === 0 && (soloRealizados || (Boolean(borrador) && borrador!.pedidos.length === 0 && borrador!.previstos.length === 0));
+
+  // Cerrar, la X, Escape y el clic afuera: con trabajos sin enviar, piden confirmación
+  const intentarCerrar = () => {
+    if (enviando) return;
+    if (trabajos.length > 0) setConfirmandoCierre(true);
+    else onCerrar();
+  };
 
   const alternar = (clave: string, marcado: boolean) => {
     setDesmarcados((prev) => {
@@ -91,19 +125,27 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
       notifications.show({ message: 'Cargá una cantidad mayor que 0 en cada previsto marcado.', color: 'red' });
       return;
     }
+    const errMotivo = soloRealizados ? validarMotivoCosto(motivo) : null;
+    setErrorMotivo(errMotivo);
+    if (errMotivo) return;
+    const cuerpo: CuerpoSolicitud = cuerpoSolicitud(marcados, editados, observacion);
+    if (trabajos.length > 0) cuerpo.servicios_realizados = trabajos.map((t) => cuerpoTrabajo(t, proveedores));
+    if (soloRealizados) cuerpo.motivo = motivo.trim();
+
     setEnviando(true);
     try {
       const s = await clienteApi.post<SolicitudEnviadaRespuesta>(
         `/api/intervenciones/${intervencionId}/solicitudes`,
-        cuerpoSolicitud(marcados, editados, observacion)
+        cuerpo
       );
       const aviso = textoSolicitudEnviada(s);
       notifications.show({ message: aviso.texto, color: aviso.color });
       queryClient.invalidateQueries({ queryKey: ['intervencion', intervencionId] });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
+      if (trabajos.length > 0) queryClient.invalidateQueries({ queryKey: ['reportes'] });
       onCerrar();
-      if (onEnviada) onEnviada(s);
+      if (onEnviada && porConseguir > 0) onEnviada(s);
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });
       queryClient.invalidateQueries({ queryKey: claveBorrador });
@@ -113,17 +155,25 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
   };
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title="Pedir materiales o servicios" size="lg" fullScreen={isMobile}>
+    <Modal
+      opened={abierto}
+      onClose={intentarCerrar}
+      title={soloRealizados ? 'Cargar un trabajo ya realizado' : 'Pedir materiales o servicios'}
+      size="lg"
+      fullScreen={isMobile}
+    >
       <Stack gap="md">
-        {isLoading || !borrador ? (
+        {!soloRealizados && (isLoading || !borrador) ? (
           <Skeleton height={120} />
         ) : vacio ? (
           <Text size="sm" c="dimmed">
-            No hay nada sin enviar. Agregá un renglón con lo que necesitás.
+            {soloRealizados
+              ? 'Agregá el trabajo que hizo alguien de afuera.'
+              : 'No hay nada sin enviar. Agregá un renglón con lo que necesitás.'}
           </Text>
         ) : (
           <Stack gap="xs">
-            {borrador.pedidos.map((p) => {
+            {borrador?.pedidos.map((p) => {
               const clave = claveRenglon('pedido', p.id);
               return (
                 <Paper key={clave} p="xs" withBorder>
@@ -141,7 +191,7 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
                 </Paper>
               );
             })}
-            {borrador.previstos.map((p) => {
+            {borrador?.previstos.map((p) => {
               const clave = claveRenglon('previsto', p.repuesto.id);
               const original: PrevistoEditado = { cantidad: p.cantidad, proveedorId: p.proveedor?.id ?? null };
               const actual = editados.get(p.repuesto.id) ?? original;
@@ -180,12 +230,37 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
                 </Paper>
               );
             })}
+            {trabajos.map((t, i) => (
+              <Paper key={i} p="xs" withBorder>
+                <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+                  <Stack gap={2} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <Text size="sm">{t.descripcion.trim()} (ya realizado)</Text>
+                    <Text size="xs" c="dimmed">
+                      {textoTrabajoCargado(t, hoyLocal())}
+                    </Text>
+                  </Stack>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={isMobile ? 40 : 'md'}
+                    aria-label={`Quitar ${t.descripcion.trim()}`}
+                    disabled={enviando}
+                    onClick={() => {
+                      setTrabajos((prev) => prev.filter((_, j) => j !== i));
+                      setConfirmandoCierre(false);
+                    }}
+                  >
+                    <IconTrash size={16} />
+                  </ActionIcon>
+                </Group>
+              </Paper>
+            ))}
           </Stack>
         )}
 
         <Group>
           <Button variant="light" color="marca" size="xs" leftSection={<IconPlus size={14} />} onClick={() => setAgregando(true)}>
-            Agregar renglón
+            {soloRealizados ? 'Agregar trabajo' : 'Agregar renglón'}
           </Button>
         </Group>
 
@@ -197,6 +272,23 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
           value={observacion}
           onChange={(e) => setObservacion(e.currentTarget.value)}
         />
+
+        {soloRealizados && (
+          <Textarea
+            label="Motivo de la corrección"
+            description="La intervención está finalizada: queda en el historial."
+            placeholder="Mínimo 5 caracteres"
+            required
+            rows={2}
+            maxLength={500}
+            value={motivo}
+            onChange={(e) => {
+              setMotivo(e.currentTarget.value);
+              setErrorMotivo(null);
+            }}
+            error={errorMotivo}
+          />
+        )}
 
         {avisoSinCodigo && (
           <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
@@ -210,14 +302,30 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
           </Text>
         )}
 
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCerrar} disabled={enviando}>
-            Cerrar
-          </Button>
-          <Button color="marca" onClick={enviar} loading={enviando} disabled={cantidadMarcados === 0}>
-            {textoBotonEnviar(cantidadMarcados)}
-          </Button>
-        </Group>
+        {confirmandoCierre && trabajos.length > 0 ? (
+          <Stack gap="xs">
+            <Text size="sm" fw={500}>
+              {textoTrabajosSinEnviar(trabajos.length)}
+            </Text>
+            <Group justify="flex-end" wrap="wrap">
+              <Button variant="default" onClick={() => setConfirmandoCierre(false)}>
+                Seguir cargando
+              </Button>
+              <Button color="red" onClick={onCerrar}>
+                Cerrar sin enviar
+              </Button>
+            </Group>
+          </Stack>
+        ) : (
+          <Group justify="flex-end">
+            <Button variant="default" onClick={intentarCerrar} disabled={enviando}>
+              Cerrar
+            </Button>
+            <Button color="marca" onClick={enviar} loading={enviando} disabled={cantidadMarcados === 0}>
+              {textoBotonEnviar(cantidadMarcados)}
+            </Button>
+          </Group>
+        )}
       </Stack>
 
       {/* "Agregar renglón": el alta de pedido de siempre, en modo compras. Si se cierra sin enviar, queda "Sin enviar" */}
@@ -226,6 +334,13 @@ export function ModalPedirACompras({ abierto, onCerrar, intervencionId, emailCom
         onCerrar={() => setAgregando(false)}
         intervencionId={intervencionId}
         compras
+        tipoInicial={conServicio ? 'SERVICIO' : 'MATERIAL'}
+        soloRealizado={soloRealizados}
+        conHoras={conHoras}
+        onTrabajoHecho={(t) => {
+          setTrabajos((prev) => [...prev, t]);
+          setConfirmandoCierre(false);
+        }}
         onExito={() => queryClient.invalidateQueries({ queryKey: claveBorrador })}
       />
     </Modal>

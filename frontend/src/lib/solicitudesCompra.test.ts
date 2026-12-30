@@ -50,6 +50,7 @@ function pedido(id: number, codigoExterno: string | null, extra: Partial<PedidoB
     comprobante: null,
     consumo_id: null,
     solicitud: null,
+    realizacion: null,
     creado_por: null,
     creado_en: '2026-12-24T12:00:00.000Z',
     actualizado_en: '2026-12-24T12:00:00.000Z',

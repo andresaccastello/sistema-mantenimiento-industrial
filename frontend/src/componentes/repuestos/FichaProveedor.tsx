@@ -11,7 +11,8 @@ import { useEsCelular } from '../../lib/useEsCelular';
 const PERMISOS_FICHA = ['REPUESTOS_GESTIONAR', 'INTERVENCIONES_CAMBIAR_ESTADO', 'COSTOS_REGISTRAR', 'PLANES_GESTIONAR'];
 
 interface Props {
-  proveedor: { id: number; nombre: string };
+  /** CO5: `id` null, un nombre libre: no tiene ficha. */
+  proveedor: { id: number | null; nombre: string };
   size?: 'xs' | 'sm';
   fw?: number;
 }
@@ -71,9 +72,9 @@ export function FichaProveedor({ proveedor, size = 'sm', fw }: Props) {
   const { tienePermiso } = useAuth();
   const esCelular = useEsCelular();
   const [abierta, setAbierta] = useState(false);
-  const puede = PERMISOS_FICHA.some((p) => tienePermiso(p));
+  const id = PERMISOS_FICHA.some((p) => tienePermiso(p)) ? proveedor.id : null;
 
-  if (!puede) {
+  if (id === null) {
     return (
       <Text component="span" size={size} fw={fw} inherit={false}>
         {proveedor.nombre}
@@ -101,7 +102,7 @@ export function FichaProveedor({ proveedor, size = 'sm', fw }: Props) {
       <>
         {disparador}
         <Modal opened={abierta} onClose={() => setAbierta(false)} title="Proveedor" centered>
-          {abierta && <Contenido id={proveedor.id} />}
+          {abierta && <Contenido id={id} />}
         </Modal>
       </>
     );
@@ -110,7 +111,7 @@ export function FichaProveedor({ proveedor, size = 'sm', fw }: Props) {
   return (
     <Popover opened={abierta} onChange={setAbierta} width={300} position="bottom-start" withArrow shadow="md">
       <Popover.Target>{disparador}</Popover.Target>
-      <Popover.Dropdown onClick={(e) => e.stopPropagation()}>{abierta && <Contenido id={proveedor.id} />}</Popover.Dropdown>
+      <Popover.Dropdown onClick={(e) => e.stopPropagation()}>{abierta && <Contenido id={id} />}</Popover.Dropdown>
     </Popover>
   );
 }

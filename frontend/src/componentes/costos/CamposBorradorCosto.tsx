@@ -21,7 +21,7 @@ export interface CamposBorradorCostoProps {
   errores: ErroresBorradorCosto;
   /** Con la intervención finalizada, el motivo es uno para todas: el ajuste no muestra el suyo. */
   finalizada: boolean;
-  /** CO3 (D-048): la mano de obra externa, sin valor hora ni importe. */
+  /** CO5 (D-051): con el circuito activado, solo gente de la empresa: lo de un tercero va como servicio. */
   circuito?: boolean;
   personas?: PersonaCostoOpcion[];
   proveedores?: ProveedorOpcion[];
@@ -48,7 +48,7 @@ export function CamposBorradorCosto({
   const esManoObra = tipo === 'MANO_OBRA';
   const conProveedor = llevaProveedor(tipo, b);
   // AJ1 (D-040): la interna, solo horas
-  const manoObra = camposManoObra(b.externa, circuito);
+  const manoObra = camposManoObra(b.externa);
   const calculado = manoObra.valorHora && conValorHora(tipo, b);
   const error = (campo: CampoBorradorCosto) => errores[campo] ?? null;
 
@@ -60,7 +60,7 @@ export function CamposBorradorCosto({
 
   return (
     <Stack gap="md">
-      {esManoObra && (
+      {esManoObra && !circuito && (
         <Stack gap={4}>
           <Text size="sm" fw={500}>
             Quién trabajó

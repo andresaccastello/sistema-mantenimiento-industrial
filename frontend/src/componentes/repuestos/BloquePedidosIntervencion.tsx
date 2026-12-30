@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -24,6 +24,7 @@ import {
   IconAlertCircle,
   IconInfoCircle,
   IconSend,
+  IconClock,
 } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { FichaProveedor } from './FichaProveedor';
@@ -46,6 +47,9 @@ import { ModalCancelarPedido } from './ModalCancelarPedido';
 import { marcaSolicitudPedido, observacionEsperaSolicitud, tituloPedido } from '../../lib/solicitudesCompra';
 import { ModalPedirACompras } from '../compras/ModalPedirACompras';
 import { ListaSolicitudesCompra } from '../compras/ListaSolicitudesCompra';
+import { ModalHorasServicio } from '../compras/ModalHorasServicio';
+import { useCargaServicios } from '../compras/useCargaServicios';
+import { datosRealizacion } from '../../lib/servicios';
 
 export interface BloquePedidosIntervencionProps {
   intervencionId: number;
@@ -54,6 +58,9 @@ export interface BloquePedidosIntervencionProps {
   acciones?: readonly string[];
   /** PC1, 6.1: la máquina está parada por esta intervención. */
   maquinaDetenida?: boolean;
+  /** CO5, 1.5: desde "Agregar horas", abrir el diálogo con el servicio elegido. */
+  cargarServicio?: boolean;
+  onServicioAbierto?: () => void;
 }
 
 export function BloquePedidosIntervencion({
@@ -61,6 +68,8 @@ export function BloquePedidosIntervencion({
   estadoIntervencion,
   acciones = [],
   maquinaDetenida = false,
+  cargarServicio = false,
+  onServicioAbierto,
 }: BloquePedidosIntervencionProps) {
   const [modalNuevoAbierto, setModalNuevoAbierto] = useState(false);
   const [pedidoParaEditar, setPedidoParaEditar] = useState<PedidoIntervencionItem | null>(null);
@@ -72,6 +81,16 @@ export function BloquePedidosIntervencion({
   // CO1, 4.4 y 4.5: el diálogo "Pedir a compras" y la espera, una vez por solicitud
   const [pedirAbierto, setPedirAbierto] = useState(false);
   const [solicitudParaEsperar, setSolicitudParaEsperar] = useState<SolicitudEnviadaRespuesta | null>(null);
+  // CO5 (D-051): los trabajos de terceros
+  const { soloRealizados, conHoras } = useCargaServicios(intervencionId, estadoIntervencion);
+  const [conServicio, setConServicio] = useState(false);
+  const [pedidoParaHoras, setPedidoParaHoras] = useState<PedidoIntervencionItem | null>(null);
+  useEffect(() => {
+    if (!cargarServicio) return;
+    setConServicio(true);
+    setPedirAbierto(true);
+    onServicioAbierto?.();
+  }, [cargarServicio, onServicioAbierto]);
   // En el celular, el ⋮ de cada pedido va arriba a la derecha y del tamaño de un dedo
   const esCelular = useMediaQuery('(max-width: 48em)');
 
@@ -125,8 +144,8 @@ export function BloquePedidosIntervencion({
 
   const { pedidos, puede_crear, puede_gestionar } = data;
 
-  // Solo se muestra si hay pedidos o si puede_crear
-  if (pedidos.length === 0 && !puede_crear) {
+  // Solo se muestra si hay pedidos o si puede cargar alguno
+  if (pedidos.length === 0 && !puede_crear && !soloRealizados) {
     return null;
   }
 
@@ -146,15 +165,18 @@ export function BloquePedidosIntervencion({
       <Stack gap="md">
         <Group justify="space-between" align="center">
           <Title order={4}>{habilitado ? 'Materiales y servicios' : 'Pedidos de repuestos'}</Title>
-          {habilitado && compras?.puede_solicitar && (
+          {habilitado && (compras?.puede_solicitar || soloRealizados) && (
             <Button
               size="xs"
               variant="light"
               color="marca"
               leftSection={<IconSend size={14} />}
-              onClick={() => setPedirAbierto(true)}
+              onClick={() => {
+                setConServicio(false);
+                setPedirAbierto(true);
+              }}
             >
-              Pedir materiales o servicios
+              {soloRealizados ? 'Cargar un trabajo ya realizado' : 'Pedir materiales o servicios'}
             </Button>
           )}
           {!habilitado && puede_crear && (
@@ -193,6 +215,20 @@ export function BloquePedidosIntervencion({
               const marca = marcaSolicitudPedido(p, habilitado);
               // CO4, 1.1: una sola etiqueta. "Sin enviar" va en lugar de "Por pedir"
               const sinEnviar = marca !== null && !p.solicitud;
+              const realizado = habilitado ? datosRealizacion(p) : null;
+              // CO5: un servicio se marca recién después de mandarlo a administración
+              const puedeRecibir = !(habilitado && p.tipo === 'SERVICIO' && !p.solicitud);
+              const botonHoras = realizado && puede_gestionar && conHoras &&
+                ['EN_PROCESO', 'EN_ESPERA_REPUESTOS', 'FINALIZADA'].includes(estadoIntervencion) && (
+                  <Button
+                    size={esCelular ? 'sm' : 'xs'}
+                    variant={esCelular ? 'default' : 'subtle'}
+                    leftSection={<IconClock size={14} />}
+                    onClick={() => setPedidoParaHoras(p)}
+                  >
+                    {realizado.horas ? 'Corregir horas' : 'Cargar horas'}
+                  </Button>
+                );
 
               return (
                 <Paper
@@ -215,7 +251,7 @@ export function BloquePedidosIntervencion({
                           {titulo}
                         </Text>
                         <Badge color={sinEnviar ? marca.color : badgeColorStock(info.color)} variant="light" size="sm">
-                          {sinEnviar ? marca.texto : info.etiqueta}
+                          {sinEnviar ? marca.texto : realizado ? 'Realizado' : info.etiqueta}
                         </Badge>
                         {marca && !sinEnviar && (
                           <Text size="xs" c={marca.color === 'yellow' ? 'var(--mantine-color-yellow-light-color)' : marca.color}>
@@ -224,8 +260,15 @@ export function BloquePedidosIntervencion({
                         )}
                       </Group>
                       {/* CO4, 3.2: el "·" va al final de cada dato, así ningún renglón empieza con uno */}
+                      {realizado && (
+                        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                          Realizado{realizado.dia && ` el ${realizado.dia}`}
+                          {realizado.por && <> por <FichaProveedor proveedor={realizado.por} size="xs" /></>}
+                          {realizado.horas && `, ${realizado.horas}`}
+                        </Text>
+                      )}
                       <Group gap="xs" align="center">
-                        {p.proveedor && (
+                        {p.proveedor && !realizado?.por && (
                           <Text size="xs" c="dimmed">
                             {habilitado ? 'Proveedor sugerido' : 'Proveedor'}: <FichaProveedor proveedor={p.proveedor} size="xs" />
                             {(info.plazo || p.observacion) && ' ·'}
@@ -274,8 +317,11 @@ export function BloquePedidosIntervencion({
                           )}
                         </Group>
                       )}
+                      {/* En el celular va abajo, para no apretar el texto */}
+                      {esCelular && botonHoras && <Group mt={4}>{botonHoras}</Group>}
                     </Stack>
 
+                    {!esCelular && botonHoras}
                     {puede_gestionar && estaAbierto && (
                       <Menu position="bottom-end" shadow="md">
                         <Menu.Target>
@@ -295,13 +341,15 @@ export function BloquePedidosIntervencion({
                           >
                             Editar
                           </Menu.Item>
-                          <Menu.Item
-                            color="green"
-                            leftSection={<IconCheck size={14} />}
-                            onClick={() => setPedidoParaRecibir(p)}
-                          >
-                            {p.tipo === 'SERVICIO' ? 'Marcar como realizado' : 'Recibir'}
-                          </Menu.Item>
+                          {puedeRecibir && (
+                            <Menu.Item
+                              color="green"
+                              leftSection={<IconCheck size={14} />}
+                              onClick={() => setPedidoParaRecibir(p)}
+                            >
+                              {p.tipo === 'SERVICIO' ? 'Marcar como realizado' : 'Recibir'}
+                            </Menu.Item>
+                          )}
                           <Menu.Item
                             color="red"
                             leftSection={<IconX size={14} />}
@@ -344,7 +392,12 @@ export function BloquePedidosIntervencion({
         intervencionId={intervencionId}
         emailCompras={compras?.email_compras ?? null}
         onEnviada={alEnviar}
+        conServicio={conServicio}
+        soloRealizados={soloRealizados}
+        conHoras={conHoras}
       />
+
+      <ModalHorasServicio pedido={pedidoParaHoras} onCerrar={() => setPedidoParaHoras(null)} estadoIntervencion={estadoIntervencion} />
 
       <ModalRecibirPedido
         abierto={Boolean(pedidoParaRecibir)}
@@ -353,6 +406,7 @@ export function BloquePedidosIntervencion({
         usoEnIntervencion={{ estado: estadoIntervencion, puedeRegistrar: Boolean(repuestos?.puede_registrar) }}
         onRecibido={alRecibir}
         ocultarCostoYComprobante={habilitado}
+        estadoIntervencion={estadoIntervencion}
       />
 
       <ModalEsperaRepuestos

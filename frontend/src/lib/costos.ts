@@ -125,8 +125,6 @@ export interface CamposCosto {
   valorHora?: number | null;
   importe?: number | null;
   motivo?: string | null;
-  /** CO3 (D-048): con el circuito activado, la mano de obra externa va sin importe. */
-  sinImporte?: boolean;
 }
 
 function texto(valor?: string | null): string | undefined {
@@ -165,9 +163,7 @@ export function cuerpoCosto(campos: CamposCosto): CuerpoCosto {
       cuerpo.proveedor_id = proveedorId;
 
       const valorHora = numero(campos.valorHora);
-      if (campos.sinImporte) {
-        // CO3: solo las horas; su costo llega del sistema contable
-      } else if (valorHora !== undefined) {
+      if (valorHora !== undefined) {
         cuerpo.valor_hora = valorHora;
       } else {
         if (importe === undefined) throw new Error('Falta el importe de la mano de obra.');
@@ -324,19 +320,12 @@ export function conValorHora(tipo: TipoCosto, b: BorradorCosto): boolean {
 /** AJ1 (D-040): la nota de la mano de obra interna en "Agregar costo". */
 export const NOTA_MANO_OBRA_INTERNA = 'La mano de obra interna registra las horas; no suma al costo (es sueldo)';
 
-/** CO3 (D-048): la de la externa con el circuito activado. */
-export const NOTA_MANO_OBRA_EXTERNA = 'Cargá solo las horas: el costo llega con la factura, del sistema contable';
-
 /**
  * AJ1 (D-040): qué pide la mano de obra según quién trabajó. La interna, solo las horas, con su
  * nota: es sueldo y no suma al costo. La externa, como siempre: las horas y el valor hora, o el
- * importe total si no hay valor hora. CO3 (D-048): con el circuito activado, tampoco lleva importe.
+ * importe total si no hay valor hora. Con el circuito activado no hay externa: va como servicio (D-051).
  */
-export function camposManoObra(
-  externa: boolean,
-  circuito = false
-): { valorHora: boolean; importe: boolean; nota: string | null } {
-  if (externa && circuito) return { valorHora: false, importe: false, nota: NOTA_MANO_OBRA_EXTERNA };
+export function camposManoObra(externa: boolean): { valorHora: boolean; importe: boolean; nota: string | null } {
   return externa
     ? { valorHora: true, importe: true, nota: null }
     : { valorHora: false, importe: false, nota: NOTA_MANO_OBRA_INTERNA };
@@ -363,7 +352,7 @@ export function textoImporteRenglon(
 export function validarBorrador(
   tipo: TipoCosto,
   b: BorradorCosto,
-  opciones: { finalizada: boolean; circuito?: boolean }
+  opciones: { finalizada: boolean }
 ): ErroresBorradorCosto {
   const e: ErroresBorradorCosto = {};
   const desc = b.descripcion.trim();
@@ -374,7 +363,7 @@ export function validarBorrador(
     const errHoras = validarHoras(b.horas);
     if (errHoras) e.horas = errHoras;
     // D-040: la interna pide solo las horas; la externa, además, el valor hora o el importe
-    if (camposManoObra(b.externa, opciones.circuito).importe) {
+    if (camposManoObra(b.externa).importe) {
       if (conValorHora(tipo, b)) {
         const errValor = validarValorHora(b.valorHora);
         if (errValor) {
@@ -409,11 +398,10 @@ export function validarBorrador(
 export function camposDeBorrador(
   tipo: TipoCosto,
   b: BorradorCosto,
-  motivo: string | null,
-  circuito = false
+  motivo: string | null
 ): CamposCosto {
   const esManoObra = tipo === 'MANO_OBRA';
-  const campos = camposManoObra(b.externa, circuito);
+  const campos = camposManoObra(b.externa);
   const valorHora = campos.valorHora && conValorHora(tipo, b);
   // D-040: la interna no manda importe
   const sinImporte = valorHora || (esManoObra && !campos.importe);
@@ -427,7 +415,6 @@ export function camposDeBorrador(
     valorHora: valorHora ? Number(b.valorHora) : null,
     importe: sinImporte ? null : Number(b.importe),
     motivo,
-    ...(circuito && esManoObra ? { sinImporte: true } : {}),
   };
 }
 
@@ -438,12 +425,12 @@ export function camposDeBorrador(
  */
 export function cuerposLote(
   borradores: Record<TipoCosto, BorradorCosto>,
-  opciones: { finalizada: boolean; motivoCorreccion: string; circuito?: boolean }
+  opciones: { finalizada: boolean; motivoCorreccion: string }
 ): CuerpoCosto[] {
   return TIPOS_COSTO.filter((tipo) => borradorEmpezado(borradores[tipo])).map((tipo) => {
     const b = borradores[tipo];
     const motivo = opciones.finalizada ? opciones.motivoCorreccion : tipo === 'AJUSTE' ? b.motivo : null;
-    return cuerpoCosto(camposDeBorrador(tipo, b, motivo, opciones.circuito));
+    return cuerpoCosto(camposDeBorrador(tipo, b, motivo));
   });
 }
 

@@ -23,6 +23,7 @@ import {
   infoPedido,
   badgeColorStock,
 } from '../../lib/repuestos';
+import { datosRealizacion, textoRealizacion } from '../../lib/servicios';
 import { ModalRecibirPedido } from './ModalRecibirPedido';
 import { ModalCancelarPedido } from './ModalCancelarPedido';
 
@@ -51,6 +52,13 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
     staleTime: 1000 * 60 * 10,
   });
   const comprasHabilitado = publica?.compras_habilitado === true;
+  // CO5 (D-051): un servicio se marca recién después de mandarlo a administración, y dice quién lo hizo
+  const puedeRecibir = (p: PedidoRepuestoItem) => !(comprasHabilitado && p.tipo === 'SERVICIO' && !p.solicitud);
+  const textoRecibir = (p: PedidoRepuestoItem) => (p.tipo === 'SERVICIO' ? 'Marcar como realizado' : 'Recibir');
+  const textoCerrado = (p: PedidoRepuestoItem) => {
+    const realizado = comprasHabilitado ? datosRealizacion(p) : null;
+    return realizado ? textoRealizacion(realizado) : p.estado === 'RECIBIDO' ? 'Recibido' : 'Cancelado';
+  };
 
   return (
     <Stack gap="md">
@@ -135,16 +143,18 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
                   </Link>
                   {estaAbierto ? (
                     <Group gap="xs" grow mt={4}>
-                      <Button variant="light" color="green" leftSection={<IconCheck size={16} />} onClick={() => setPedidoParaRecibir(p)}>
-                        Recibir
-                      </Button>
+                      {puedeRecibir(p) && (
+                        <Button variant="light" color="green" leftSection={<IconCheck size={16} />} onClick={() => setPedidoParaRecibir(p)}>
+                          {textoRecibir(p)}
+                        </Button>
+                      )}
                       <Button variant="default" leftSection={<IconX size={16} />} onClick={() => setPedidoParaCancelar(p)}>
                         Cancelar
                       </Button>
                     </Group>
                   ) : (
                     <Text size="xs" c="dimmed">
-                      {p.estado === 'RECIBIDO' ? 'Recibido' : 'Cancelado'}
+                      {textoCerrado(p)}
                     </Text>
                   )}
                 </Stack>
@@ -239,15 +249,17 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
                       <Table.Td style={{ textAlign: 'right' }}>
                         {estaAbierto ? (
                           <Group gap="xs" justify="flex-end">
-                            <Button
-                              size="xs"
-                              variant="light"
-                              color="green"
-                              leftSection={<IconCheck size={14} />}
-                              onClick={() => setPedidoParaRecibir(p)}
-                            >
-                              Recibir
-                            </Button>
+                            {puedeRecibir(p) && (
+                              <Button
+                                size="xs"
+                                variant="light"
+                                color="green"
+                                leftSection={<IconCheck size={14} />}
+                                onClick={() => setPedidoParaRecibir(p)}
+                              >
+                                {textoRecibir(p)}
+                              </Button>
+                            )}
                             <Button
                               size="xs"
                               variant="subtle"
@@ -260,7 +272,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
                           </Group>
                         ) : (
                           <Text size="xs" c="dimmed">
-                            {p.estado === 'RECIBIDO' ? 'Recibido' : 'Cancelado'}
+                            {textoCerrado(p)}
                           </Text>
                         )}
                       </Table.Td>
@@ -280,6 +292,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
         onCerrar={() => setPedidoParaRecibir(null)}
         pedido={pedidoParaRecibir}
         ocultarCostoYComprobante={comprasHabilitado}
+        estadoIntervencion={pedidoParaRecibir?.intervencion.estado}
       />
 
       <ModalCancelarPedido

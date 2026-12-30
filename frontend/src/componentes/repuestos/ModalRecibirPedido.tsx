@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Modal, Stack, TextInput, Switch, Group, Button, Checkbox, Select, Text, Alert } from '@mantine/core';
+import { Modal, Stack, TextInput, Switch, Group, Button, Checkbox, Select, Text, Alert, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
@@ -18,6 +18,10 @@ import { Momento, momentoAIso } from '../../lib/fechas';
 import { validarCantidad, validarCosto } from '../../lib/repuestos';
 import { permiteUsarAlRecibir, textoResumenRecepcion } from '../../lib/compras';
 import { tareaConPrevisto, textoRepuestoPrevisto } from '../../lib/previstos';
+import { validarMotivoCosto } from '../../lib/costos';
+import { cuerpoQuien, errorHorasServicio, errorQuien } from '../../lib/servicios';
+import { CampoHorasServicio, CampoQuienVino } from '../compras/CamposTrabajoRealizado';
+import { useProveedoresOpciones } from '../compras/useProveedoresOpciones';
 import { SelectorMomento } from '../SelectorMomento';
 import { CampoNumero } from '../CampoNumero';
 import { ModalRepuesto } from './ModalRepuesto';
@@ -36,6 +40,8 @@ export interface ModalRecibirPedidoProps {
   onRecibido?: (respuesta: RecepcionPedidoRespuesta) => void;
   /** CO1, 4.6: con compras habilitado, el costo y el comprobante los carga compras. */
   ocultarCostoYComprobante?: boolean;
+  /** CO5, 1.2: con la intervención finalizada, las horas de un servicio llevan un motivo. */
+  estadoIntervencion?: string;
 }
 
 export function ModalRecibirPedido({
@@ -46,6 +52,7 @@ export function ModalRecibirPedido({
   usoEnIntervencion,
   onRecibido,
   ocultarCostoYComprobante = false,
+  estadoIntervencion,
 }: ModalRecibirPedidoProps) {
   const queryClient = useQueryClient();
   const { tienePermiso } = useAuth();
@@ -84,6 +91,17 @@ export function ModalRecibirPedido({
   const [errorRepuesto, setErrorRepuesto] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
 
+  // CO5, 1.2 (D-051): con el circuito, un servicio dice quién lo hizo y, si se quiere, sus horas
+  const pideQuien = esServicio && ocultarCostoYComprobante;
+  const finalizada = estadoIntervencion === 'FINALIZADA';
+  const conHoras = pideQuien && tienePermiso('COSTOS_REGISTRAR') && (!finalizada || tienePermiso('INTERVENCIONES_CORREGIR'));
+  const proveedores = useProveedoresOpciones(abierto && pideQuien);
+  const [quien, setQuien] = useState('');
+  const [horas, setHoras] = useState<number | string>('');
+  const [motivo, setMotivo] = useState('');
+  const [erroresServicio, setErroresServicio] = useState<{ quien?: string | null; horas?: string | null; motivo?: string | null }>({});
+  const llevaMotivo = conHoras && finalizada && String(horas).trim() !== '';
+
   // Las opciones del catálogo: el costo actual para precargar y el Select de un pedido de texto libre
   const { data: opciones } = useQuery<RepuestoOpcion[]>({
     queryKey: ['repuestos', 'opciones'],
@@ -115,6 +133,10 @@ export function ModalRecibirPedido({
       setErrorCosto(null);
       setErrorUso(null);
       setErrorRepuesto(null);
+      setQuien(pedido?.proveedor?.nombre ?? '');
+      setHoras('');
+      setMotivo('');
+      setErroresServicio({});
     }
   }, [abierto, pedido, ofreceUsar]);
 
@@ -173,9 +195,22 @@ export function ModalRecibirPedido({
       }
     }
 
+    if (pideQuien) {
+      const e = {
+        quien: errorQuien(quien),
+        horas: conHoras ? errorHorasServicio(horas) : null,
+        motivo: llevaMotivo ? validarMotivoCosto(motivo) : null,
+      };
+      setErroresServicio(e);
+      if (e.quien || e.horas || e.motivo) return;
+    }
+
     setGuardando(true);
     try {
       const payload: CuerpoRecepcion = { ingresar_stock: ingresarEfectivo };
+      if (pideQuien) Object.assign(payload, cuerpoQuien(quien, proveedores, pedido.proveedor));
+      if (conHoras && String(horas).trim() !== '') payload.horas = Number(horas);
+      if (llevaMotivo) payload.motivo = motivo.trim();
       if (muestraCostoYComprobante) payload.comprobante = comprobante.trim() ? comprobante.trim() : null;
       const iso = momentoAIso(momento);
       if (iso) payload.recibido_en = iso;
@@ -226,6 +261,22 @@ export function ModalRecibirPedido({
             value={momento}
             onChange={setMomento}
           />
+
+          {pideQuien && <CampoQuienVino valor={quien} onCambio={setQuien} proveedores={proveedores} error={erroresServicio.quien} />}
+          {conHoras && <CampoHorasServicio valor={horas} onCambio={setHoras} error={erroresServicio.horas} />}
+          {llevaMotivo && (
+            <Textarea
+              label="Motivo de la corrección"
+              description="La intervención está finalizada: las horas quedan en el historial."
+              placeholder="Mínimo 5 caracteres"
+              required
+              rows={2}
+              maxLength={500}
+              value={motivo}
+              onChange={(e) => setMotivo(e.currentTarget.value)}
+              error={erroresServicio.motivo}
+            />
+          )}
 
           {muestraCostoYComprobante && (
             <TextInput

@@ -26,6 +26,8 @@ import { mensajeError } from '../../lib/errores';
 import { hoyLocal, validarCantidad } from '../../lib/repuestos';
 import { pedidoYaSolicitado } from '../../lib/solicitudesCompra';
 import { CampoNumero } from '../CampoNumero';
+import { trabajoVacio, validarTrabajo, type BorradorTrabajo, type ErroresTrabajo } from '../../lib/servicios';
+import { CamposTrabajoRealizado } from '../compras/CamposTrabajoRealizado';
 import { EnlaceAltaRapida, ModalAltaRapidaRepuesto } from './ModalAltaRapidaRepuesto';
 
 export interface ModalPedidoProps {
@@ -41,6 +43,14 @@ export interface ModalPedidoProps {
    * sugerencia y la fecha del pedido la pone el envío.
    */
   compras?: boolean;
+  /** CO5, 1.5: con qué se abre un renglón nuevo. */
+  tipoInicial?: TipoPedido;
+  /** CO5 (D-051): solo un servicio ya hecho, con la intervención finalizada. */
+  soloRealizado?: boolean;
+  /** CO5, 1.1: un servicio que ya se hizo no se guarda acá: se crea al enviar el requerimiento. */
+  onTrabajoHecho?: (trabajo: BorradorTrabajo) => void;
+  /** Si el usuario puede cargar las horas de ese trabajo. */
+  conHoras?: boolean;
 }
 
 /**
@@ -59,6 +69,10 @@ export function ModalPedido({
   onExito,
   onCreado,
   compras = false,
+  tipoInicial = 'MATERIAL',
+  soloRealizado = false,
+  onTrabajoHecho,
+  conHoras = false,
 }: ModalPedidoProps) {
   const queryClient = useQueryClient();
   // En el celular: a pantalla completa, y lo que en la computadora va de a dos, uno debajo del otro
@@ -83,6 +97,12 @@ export function ModalPedido({
   const [errorFechas, setErrorFechas] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [altaRapida, setAltaRapida] = useState(false);
+  // CO5, 1.1: "¿Ya se hizo?"
+  const [yaSeHizo, setYaSeHizo] = useState(false);
+  const [trabajo, setTrabajo] = useState<BorradorTrabajo>(() => trabajoVacio(hoyLocal()));
+  const [erroresTrabajo, setErroresTrabajo] = useState<ErroresTrabajo>({});
+  const preguntaHecho = compras && !esEdicion && esServicio && onTrabajoHecho !== undefined;
+  const esTrabajoHecho = preguntaHecho && (yaSeHizo || soloRealizado);
 
   // Opciones de repuestos
   const { data: opcionesRepuestos } = useQuery<RepuestoOpcion[]>({
@@ -113,7 +133,10 @@ export function ModalPedido({
       setErrorDescripcion(null);
       setErrorCantidad(null);
       setErrorFechas(null);
-      setTipo('MATERIAL');
+      setTipo(soloRealizado ? 'SERVICIO' : tipoInicial);
+      setYaSeHizo(false);
+      setTrabajo(trabajoVacio(hoyLocal()));
+      setErroresTrabajo({});
       if (pedido) {
         setRepuestoId(pedido.repuesto ? String(pedido.repuesto.id) : null);
         setDescripcion(pedido.descripcion || '');
@@ -132,7 +155,7 @@ export function ModalPedido({
         setObservacion('');
       }
     }
-  }, [abierto, pedido]);
+  }, [abierto, pedido, tipoInicial, soloRealizado]);
 
   const handleRepuestoChange = (val: string | null) => {
     setRepuestoId(val);
@@ -143,6 +166,16 @@ export function ModalPedido({
     setErrorDescripcion(null);
     setErrorCantidad(null);
     setErrorFechas(null);
+
+    if (esTrabajoHecho) {
+      const hecho: BorradorTrabajo = { ...trabajo, observacion };
+      const errores = validarTrabajo(hecho, hoyLocal());
+      setErroresTrabajo(errores);
+      if (Object.keys(errores).length > 0) return;
+      onCerrar();
+      onTrabajoHecho(hecho);
+      return;
+    }
 
     if (!solicitado && !repuestoId && (!descripcion.trim() || descripcion.trim().length < 3)) {
       setErrorDescripcion('Indicá una descripción de al menos 3 caracteres si no elegís un repuesto.');
@@ -218,13 +251,13 @@ export function ModalPedido({
     <Modal
       opened={abierto}
       onClose={onCerrar}
-      title={esEdicion ? 'Editar pedido de repuesto' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
+      title={esEdicion ? 'Editar pedido de repuesto' : soloRealizado ? 'Agregar un trabajo ya realizado' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
       size="md"
       fullScreen={esCelular}
     >
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
-          {compras && !esEdicion && (
+          {compras && !esEdicion && !soloRealizado && (
             <Stack gap={4}>
               <Text size="sm" fw={500}>
                 ¿Qué necesitás?
@@ -240,6 +273,35 @@ export function ModalPedido({
                 ]}
               />
             </Stack>
+          )}
+          {preguntaHecho && !soloRealizado && (
+            <Stack gap={4}>
+              <Text size="sm" fw={500}>
+                ¿Ya se hizo?
+              </Text>
+              <SegmentedControl
+                fullWidth
+                orientation={esCelular ? 'vertical' : 'horizontal'}
+                value={yaSeHizo ? 'si' : 'no'}
+                onChange={(v) => setYaSeHizo(v === 'si')}
+                data={[
+                  { value: 'no', label: 'No, hay que conseguirlo' },
+                  { value: 'si', label: 'Sí, ya vino' },
+                ]}
+              />
+            </Stack>
+          )}
+          {esTrabajoHecho && (
+            <CamposTrabajoRealizado
+              borrador={trabajo}
+              errores={erroresTrabajo}
+              onCambio={(cambios) => {
+                setTrabajo((prev) => ({ ...prev, ...cambios }));
+                setErroresTrabajo({});
+              }}
+              proveedores={opcionesProveedores ?? []}
+              conHoras={conHoras}
+            />
           )}
           {solicitado && (
             <Text size="sm" c="dimmed">
@@ -263,7 +325,7 @@ export function ModalPedido({
             </>
           )}
 
-          {(!repuestoId || esServicio) && (
+          {!esTrabajoHecho && (!repuestoId || esServicio) && (
             <TextInput
               label={esServicio ? 'Qué servicio se necesita' : 'Descripción de lo que se pide'}
               placeholder={esServicio ? 'Ej. Rebobinado del motor principal' : 'Ej. Correa dentada 150 XL 037'}
@@ -278,6 +340,7 @@ export function ModalPedido({
             />
           )}
 
+          {!esTrabajoHecho && (<>
           <Group grow={!esCelular} align="flex-start" style={esCelular ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
             <CampoNumero
               label="Cantidad"
@@ -332,6 +395,7 @@ export function ModalPedido({
               error={errorFechas}
             />
           )}
+          </>)}
 
           <Textarea
             label="Observación"
@@ -346,7 +410,7 @@ export function ModalPedido({
               Cancelar
             </Button>
             <Button type="submit" color="marca" loading={guardando}>
-              {esEdicion ? 'Guardar cambios' : 'Crear pedido'}
+              {esEdicion ? 'Guardar cambios' : esTrabajoHecho ? 'Agregar' : 'Crear pedido'}
             </Button>
           </Group>
         </Stack>

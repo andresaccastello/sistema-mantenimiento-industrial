@@ -16,9 +16,14 @@ import { clienteApi } from '../../api/cliente';
 import { SelectorMomento } from '../SelectorMomento';
 import { SeccionRecuperacionMaquina } from '../SeccionRecuperacionMaquina';
 import { validarMomento, momentoAIso, Momento } from '../../lib/fechas';
-import type { IntervencionPedidosRespuesta, PeriodoDetencion } from '../../api/tipos';
+import type { CierreIntervencionRespuesta, IntervencionPedidosRespuesta, PedidoIntervencionItem, PeriodoDetencion } from '../../api/tipos';
 import { bloqueoPedidosAbiertos } from '../../lib/compras';
 import { useAccionIntervencion } from './useAccionIntervencion';
+import { SeccionTrabajoDeAfuera, AvisoServiciosSinMarcar } from '../compras/SeccionTrabajoDeAfuera';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
+import { useTrabajoDeAfuera } from '../compras/useTrabajoDeAfuera';
+import { ModalRecibirPedido } from '../repuestos/ModalRecibirPedido';
+import { pedidosQueFrenan, serviciosSinMarcar } from '../../lib/servicios';
 import { AvisoTareasSinMarcar } from '../preventivos/AvisoTareasSinMarcar';
 
 export interface ModalFinalizarProps {
@@ -69,7 +74,14 @@ export function ModalFinalizar({
     queryFn: () => clienteApi.get<IntervencionPedidosRespuesta>(`/api/intervenciones/${intervencionId}/pedidos`),
     enabled: abierto,
   });
-  const bloqueo = bloqueoPedidosAbiertos(datosPedidos?.pedidos ?? []);
+  // CO5, 3 (D-051): con el circuito, un servicio ya pedido no frena: se avisa y se puede completar acá
+  const circuito = useComprasHabilitado();
+  const pedidos = datosPedidos?.pedidos ?? [];
+  const bloqueo = bloqueoPedidosAbiertos(pedidosQueFrenan(pedidos, circuito));
+  const servicioSinEnviar = circuito && pedidos.some((p) => p.tipo === 'SERVICIO' && p.estado === 'PENDIENTE');
+  const sinMarcar = serviciosSinMarcar(pedidos, circuito);
+  const [servicioParaMarcar, setServicioParaMarcar] = useState<PedidoIntervencionItem | null>(null);
+  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, datosPedidos?.pedidos, ejecucionValor);
 
   useEffect(() => {
     if (abierto) {
@@ -133,10 +145,17 @@ export function ModalFinalizar({
       }
     }
 
+    // CO5, 3: lo que hizo alguien de afuera
+    const servicios = trabajoDeAfuera.servicios();
+    if (servicios === null) {
+      setErrorModal('Completá los datos del trabajo de afuera, o elegí No.');
+      return;
+    }
+
     const obsTrim = observacionTexto.trim();
 
-    ejecutar(() =>
-      clienteApi.post(`/api/intervenciones/${intervencionId}/finalizar`, {
+    ejecutar(async () => {
+      const r = await clienteApi.post<CierreIntervencionRespuesta>(`/api/intervenciones/${intervencionId}/finalizar`, {
         estado_esperado: estadoAlAbrir,
         trabajo_realizado: trabTrim,
         ejecucion: ejecucionValor,
@@ -145,8 +164,10 @@ export function ModalFinalizar({
         maquina_recuperada: reqRecuperada,
         fecha_recuperacion: reqFechaRec,
         observacion_recuperacion: reqObsRec,
-      })
-    );
+        servicios_realizados: servicios,
+      });
+      trabajoDeAfuera.avisar(r);
+    });
   };
 
   return (
@@ -170,11 +191,14 @@ export function ModalFinalizar({
                   </Text>
                 ))}
                 <Text size="sm" fw={600}>
-                  Recibilos o cancelalos antes de finalizar.
+                  {servicioSinEnviar
+                    ? 'Recibilos o cancelalos antes de finalizar. Un servicio sin enviar se manda en un requerimiento, o se cancela.'
+                    : 'Recibilos o cancelalos antes de finalizar.'}
                 </Text>
               </Stack>
             </Alert>
           )}
+          <AvisoServiciosSinMarcar servicios={sinMarcar} onCompletar={setServicioParaMarcar} disabled={guardando} />
           {errorModal && (
             <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
               {errorModal}
@@ -205,6 +229,8 @@ export function ModalFinalizar({
               disabled={guardando}
             />
           </Stack>
+
+          <SeccionTrabajoDeAfuera trabajo={trabajoDeAfuera} disabled={guardando} />
 
           <SelectorMomento
             label="¿Cuándo terminó?"
@@ -248,6 +274,15 @@ export function ModalFinalizar({
           </Group>
         </Stack>
       </form>
+
+      {/* Fuera del formulario: su "Marcar como realizado" no finaliza la intervención */}
+      <ModalRecibirPedido
+        abierto={servicioParaMarcar !== null}
+        onCerrar={() => setServicioParaMarcar(null)}
+        pedido={servicioParaMarcar}
+        ocultarCostoYComprobante
+        estadoIntervencion={estadoAlAbrir}
+      />
     </Modal>
   );
 }

@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 
 import { clienteApi } from '../api/cliente';
-import { EstadoBadge } from '../componentes/EstadoBadge';
+import { EstadoIntervencion } from '../componentes/compras/EstadoIntervencion';
 import { PantallaVacia } from '../componentes/PantallaVacia';
 import { ModalEditarReporte } from '../componentes/ModalEditarReporte';
 import {
@@ -87,6 +87,8 @@ export function DetalleIntervencion() {
   const [modalActivo, setModalActivo] = useState<CodigoAccion | 'CONFIRMAR_RECUPERACION' | 'HORA_FALLA' | null>(null);
   const [estadoAlAbrir, setEstadoAlAbrir] = useState<string>('');
   const [tomandoDirecto, setTomandoDirecto] = useState(false);
+  // CO5, 1.5: de "Agregar horas" a "Pedir materiales o servicios"
+  const [cargarServicio, setCargarServicio] = useState(false);
 
   // Período para confirmar recuperación individual (Sección 7.4)
   const [periodoParaRecuperar, setPeriodoParaRecuperar] = useState<PeriodoDetencion | null>(null);
@@ -189,7 +191,7 @@ export function DetalleIntervencion() {
 
         <Group gap="sm" align="center" wrap="wrap">
           <Title order={2} c="var(--sm-titulo)">Intervención N.º {reporte.id}</Title>
-          <EstadoBadge entidad="intervencion" estado={reporte.estado} size="lg" />
+          <EstadoIntervencion intervencionId={reporte.id} estado={reporte.estado} />
           {tieneDetencionAbierta && <Badge color="red" variant="filled" size="md">Máquina detenida</Badge>}
           {esPreventivo && <Badge color={colorTipoIntervencion(reporte.tipo)} variant="light" size="md">Preventivo</Badge>}
         </Group>
@@ -289,8 +291,11 @@ export function DetalleIntervencion() {
             <BloquePedidosIntervencion
               intervencionId={reporte.id}
               estadoIntervencion={reporte.estado} acciones={reporte.acciones_disponibles} maquinaDetenida={tieneDetencionAbierta}
+              cargarServicio={cargarServicio} onServicioAbierto={() => setCargarServicio(false)}
             />
-            <BloqueCostosIntervencion intervencionId={reporte.id} estadoIntervencion={reporte.estado} />
+            <BloqueCostosIntervencion
+              intervencionId={reporte.id} estadoIntervencion={reporte.estado} onCargarServicio={() => setCargarServicio(true)}
+            />
 
             {/* 3. Historial */}
             <HistorialIntervencion reporte={reporte} />

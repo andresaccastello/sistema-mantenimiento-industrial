@@ -951,6 +951,40 @@ export interface SolicitudDePedido {
   enviado_en: string | null;
 }
 
+/** CO5 (D-051): quién hizo un servicio y sus horas. Cuándo es `recibido_en`. */
+export interface Realizacion {
+  /** `id` null: un nombre libre. Null si no se dijo (los realizados antes de la CO5). */
+  por: ProveedorCompra | null;
+  horas: number | null;
+}
+
+/** CO5: quién hizo un trabajo, del catálogo o con un nombre libre; nunca los dos. */
+export interface QuienHizoCuerpo {
+  realizado_por_id?: number;
+  realizado_por_nombre?: string;
+}
+
+/** CO5: un trabajo ya hecho, de `servicios_realizados` (al pedir, al finalizar y al resolver ahora). */
+export interface ServicioRealizadoCuerpo extends QuienHizoCuerpo {
+  descripcion: string;
+  /** YYYY-MM-DD; sin fecha, hoy. */
+  fecha?: string;
+  horas?: number;
+  observacion?: string;
+}
+
+/** CO5: `POST /api/intervenciones/:id/pedidos/:pedidoId/horas`. Con `horas` null, se quitan. */
+export interface CuerpoHorasServicio extends QuienHizoCuerpo {
+  horas: number | null;
+  /** Con la intervención finalizada. */
+  motivo?: string;
+}
+
+/** CO5: lo que suma la respuesta de finalizar y de resolver ahora si nació un requerimiento. */
+export interface CierreIntervencionRespuesta {
+  requerimiento?: { id: number; enviado_ahora: boolean };
+}
+
 /** Lo común a un pedido de la intervención y a uno de la lista general. */
 export interface PedidoBase {
   id: number;
@@ -975,6 +1009,8 @@ export interface PedidoBase {
   ingreso_stock: boolean;
   /** CO1: null si todavía no se mandó a compras. */
   solicitud: SolicitudDePedido | null;
+  /** CO5: de un servicio realizado; null en lo demás. */
+  realizacion: Realizacion | null;
   creado_por: { id: number; nombre: string; apellido: string | null } | null;
   creado_en: string;
   actualizado_en: string;
@@ -1082,7 +1118,7 @@ export interface CuerpoPedido {
 }
 
 /** `POST /api/intervenciones/:id/pedidos/:pedidoId/recibir` (5.2). */
-export interface CuerpoRecepcion {
+export interface CuerpoRecepcion extends QuienHizoCuerpo {
   recibido_en?: string;
   ingresar_stock?: boolean;
   costo_unitario?: number;
@@ -1091,6 +1127,9 @@ export interface CuerpoRecepcion {
   repuesto_id?: number;
   /** PC1: usar lo recibido en esta intervención. */
   usar?: { cantidad: number };
+  /** CO5: solo en un servicio, y su motivo si la intervención está finalizada. */
+  horas?: number;
+  motivo?: string;
 }
 
 /** Una compra de `GET /api/reportes/compras` (PC1, 5). */
@@ -1195,7 +1234,8 @@ export interface RenglonCosto {
   /** `null` si no es `MANO_OBRA`. */
   horas: number | null;
   persona: PersonaResumen | null;
-  proveedor: ProveedorOpcion | null;
+  /** CO5: `id` null si es un nombre libre. */
+  proveedor: ProveedorCompra | null;
   motivo: string | null;
   registrado_por: PersonaResumen | null;
   registrado_en: string;
@@ -1266,7 +1306,8 @@ export interface ReporteCostosRespuesta {
   }>;
   horas_por_persona: Array<{
     persona: PersonaResumen | null;
-    proveedor: ProveedorOpcion | null;
+    /** CO5: `id` null si es un nombre libre. */
+    proveedor: ProveedorCompra | null;
     horas: number;
     importe: number;
   }>;
@@ -2008,6 +2049,9 @@ export interface CuerpoSolicitud {
   pedido_ids: number[];
   previstos: Array<{ repuesto_id: number; cantidad: number; proveedor_id: number | null }>;
   observacion: string | null;
+  /** CO5: los trabajos ya hechos, y el motivo si la intervención está finalizada. */
+  servicios_realizados?: ServicioRealizadoCuerpo[];
+  motivo?: string;
 }
 
 // ── Costos recibidos del sistema contable (CO2, D-047) ──────────────────────────────

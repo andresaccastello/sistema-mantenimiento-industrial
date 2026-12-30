@@ -96,6 +96,7 @@ const borrador: BorradorSolicitud = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": null,
       "creado_por": {
         "id": 9010,
@@ -127,6 +128,7 @@ const borrador: BorradorSolicitud = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": null,
       "creado_por": {
         "id": 9010,
@@ -155,6 +157,7 @@ const borrador: BorradorSolicitud = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": null,
       "creado_por": {
         "id": 9010,
@@ -198,6 +201,7 @@ const pedidosSolicitados: IntervencionPedidosRespuesta = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": {
         "id": 45,
         "estado_envio": "ENVIADO",
@@ -232,6 +236,7 @@ const pedidosSolicitados: IntervencionPedidosRespuesta = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": {
         "id": 45,
         "estado_envio": "ENVIADO",
@@ -263,6 +268,7 @@ const pedidosSolicitados: IntervencionPedidosRespuesta = {
       "costo_unitario": null,
       "comprobante": null,
       "consumo_id": null,
+      "realizacion": null,
       "solicitud": {
         "id": 45,
         "estado_envio": "ENVIADO",

@@ -2,9 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AsignacionCosto, ConsumoIntervencionItem, CostoRecibidoItem, RenglonComprobanteCosto } from '../api/tipos';
 import {
-  camposManoObra,
   borradorVacio,
-  cuerposLote,
   textoImporteRenglon,
   validarBorrador,
 } from './costos';
@@ -203,12 +201,8 @@ describe('FE-231: "Revisar" (CO3, 6.4)', () => {
 
 describe('FE-232: con el circuito, a mano solo horas y ajustes (CO3, 6.2)', () => {
   const externa = { ...borradorVacio(), externa: true, proveedorId: '7', horas: 3 };
-  const vacios = { MANO_OBRA: externa, SERVICIO_EXTERNO: borradorVacio(), TRANSPORTE: borradorVacio(), OTRO: borradorVacio(), AJUSTE: borradorVacio() };
 
-  it('las horas de un externo van sin importe', () => {
-    assert.deepEqual([camposManoObra(true, true).valorHora, camposManoObra(true, true).importe], [false, false]);
-    assert.deepEqual(validarBorrador('MANO_OBRA', externa, { finalizada: false, circuito: true }), {});
-    assert.deepEqual(cuerposLote(vacios, { finalizada: false, motivoCorreccion: '', circuito: true }), [{ tipo: 'MANO_OBRA', horas: 3, proveedor_id: 7 }]);
+  it('el importe de las horas de un externo llega con la factura', () => {
     assert.equal(textoImporteRenglon({ tipo: 'MANO_OBRA', persona: null, importe: 0 }, true), 'Con la factura');
   });
 
