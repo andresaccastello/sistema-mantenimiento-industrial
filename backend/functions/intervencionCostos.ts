@@ -46,10 +46,10 @@ const MENSAJE_INTERNA_SOLO_HORAS = 'La mano de obra interna registra solo horas:
  * - Los demás: "<tipo> — <descripción>".
  * Se llama dentro de la transacción, con el renglón ya escrito o bloqueado.
  */
-async function textoRenglonAuditoria(client: pg.PoolClient, renglonId: number): Promise<string> {
+export async function textoRenglonAuditoria(client: pg.PoolClient, renglonId: number): Promise<string> {
   const res = await client.query(
     `SELECT c.tipo, c.descripcion, c.horas,
-            per.nombre AS per_nombre, per.apellido AS per_apellido, prov.nombre AS prov_nombre
+            per.nombre AS per_nombre, per.apellido AS per_apellido, COALESCE(prov.nombre, c.proveedor_texto) AS prov_nombre
      FROM intervencion_costos c
      LEFT JOIN usuarios per ON per.id = c.usuario_id
      LEFT JOIN proveedores prov ON prov.id = c.proveedor_id
@@ -108,7 +108,7 @@ export function permisosCostos(
 // Validaciones de números (sección 4.3)
 // -------------------------------------------------------------
 
-function validarDecimal(
+export function validarDecimal(
   val: unknown,
   campo: string,
   opciones: { decimales: number; maxAbs: number }
@@ -165,7 +165,12 @@ function armarRenglon(row: any, veCostos: boolean) {
     valor_hora: veCostos && row.valor_hora !== null ? Number(row.valor_hora) : null,
     horas: row.tipo === 'MANO_OBRA' && row.horas !== null ? Number(row.horas) : null,
     persona: persona(row.per_id, row.per_nombre, row.per_apellido),
-    proveedor: row.prov_id ? { id: Number(row.prov_id), nombre: row.prov_nombre } : null,
+    // D-051: quien hizo un servicio puede no estar en el catálogo: va su nombre, sin id
+    proveedor: row.prov_id
+      ? { id: Number(row.prov_id), nombre: row.prov_nombre }
+      : row.proveedor_texto
+        ? { id: null, nombre: row.proveedor_texto }
+        : null,
     motivo: row.motivo || null,
     registrado_por: persona(row.reg_user_id, row.reg_user_nombre, row.reg_user_apellido),
     registrado_en: row.registrado_en,
@@ -298,7 +303,7 @@ interface RenglonValidado {
   motivo: string | null;
 }
 
-/** circuito: con el circuito activado, solo horas sin importe y ajustes (CO3, 1.4; D-048). */
+/** circuito: con el circuito activado, solo horas de la gente de la empresa y ajustes (D-048 y D-051). */
 function validarRenglon(body: any, finalizada: boolean, circuito: boolean): RenglonValidado {
   // tipo
   if (typeof body.tipo !== 'string' || !(TIPOS_COSTO as readonly string[]).includes(body.tipo)) {
@@ -391,21 +396,13 @@ function validarRenglon(body: any, finalizada: boolean, circuito: boolean): Reng
     };
   }
 
-  // CO3, 1.4: las horas de un externo, sin importe: su factura llega del sistema contable
+  // CO5, 1.5 (D-051): lo que hace un tercero va por requerimiento, y sus horas, en ese servicio
   if (circuito && esManoObra) {
-    if (presente(body.valor_hora) || (presente(body.importe) && body.importe !== 0)) {
-      throw costoDelSistemaContable(409, 'Cargá solo las horas: el costo de la mano de obra externa llega del sistema contable');
-    }
-    return {
-      tipo,
-      descripcion,
-      usuarioId,
-      proveedorId,
-      horas,
-      valorHora: null,
-      importe: 0,
-      motivo: motivoTrim === '' ? null : motivoTrim,
-    };
+    throw new ErrorNegocio(
+      422,
+      'USAR_REQUERIMIENTO',
+      'El trabajo de alguien de afuera se carga como servicio, en "Pedir materiales o servicios", con sus horas'
+    );
   }
 
   // valor_hora: opcional, solo en MANO_OBRA

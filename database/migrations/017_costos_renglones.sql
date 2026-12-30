@@ -15,6 +15,14 @@ ALTER TABLE intervencion_costos
 ALTER TABLE intervencion_costos
     ADD COLUMN IF NOT EXISTS valor_hora NUMERIC(14,2) NULL;
 
+-- Desde la 038 (D-051), las horas de un tercero van unidas a su servicio, y quien vino puede ser un
+-- texto libre. Las dos columnas también están acá para que la 017 se pueda seguir reaplicando.
+ALTER TABLE intervencion_costos
+    ADD COLUMN IF NOT EXISTS pedido_id BIGINT NULL REFERENCES pedidos_repuesto(id);
+
+ALTER TABLE intervencion_costos
+    ADD COLUMN IF NOT EXISTS proveedor_texto VARCHAR(150) NULL;
+
 -- 2. Renglones que ya existen (C1.1): si alguno no cumple las reglas nuevas,
 -- la migración falla y no corrige nada. Cada condición es la del CHECK de la
 -- sección 3; un NULL no cuenta como incumplimiento, igual que en el CHECK.
@@ -30,7 +38,11 @@ BEGIN
         WHERE NOT (c.horas IS NULL OR (c.tipo = 'MANO_OBRA' AND c.horas > 0))
            OR NOT (
                 c.tipo <> 'MANO_OBRA'
-                OR (c.horas IS NOT NULL AND num_nonnulls(c.usuario_id, c.proveedor_id) = 1)
+                OR (
+                    c.horas IS NOT NULL
+                    AND num_nonnulls(c.usuario_id, c.proveedor_id, c.proveedor_texto) = 1
+                    AND (c.proveedor_texto IS NULL OR c.pedido_id IS NOT NULL)
+                )
               )
            OR NOT (c.usuario_id IS NULL OR c.tipo = 'MANO_OBRA')
            OR NOT (
@@ -60,7 +72,8 @@ ALTER TABLE intervencion_costos
     ADD CONSTRAINT ck_intervencion_costos_mo_horas
     CHECK (horas IS NULL OR (tipo = 'MANO_OBRA' AND horas > 0));
 
--- 3.2 un MANO_OBRA tiene horas y exactamente uno de usuario_id o proveedor_id
+-- 3.2 un MANO_OBRA tiene horas y exactamente uno de usuario_id o proveedor_id; o proveedor_texto,
+-- solo si las horas son las de un servicio pedido (D-051). Es la misma regla de la 038.
 ALTER TABLE intervencion_costos
     DROP CONSTRAINT IF EXISTS ck_intervencion_costos_mo_persona;
 
@@ -68,7 +81,11 @@ ALTER TABLE intervencion_costos
     ADD CONSTRAINT ck_intervencion_costos_mo_persona
     CHECK (
         tipo <> 'MANO_OBRA'
-        OR (horas IS NOT NULL AND num_nonnulls(usuario_id, proveedor_id) = 1)
+        OR (
+            horas IS NOT NULL
+            AND num_nonnulls(usuario_id, proveedor_id, proveedor_texto) = 1
+            AND (proveedor_texto IS NULL OR pedido_id IS NOT NULL)
+        )
     );
 
 -- 3.3 usuario_id solo en MANO_OBRA

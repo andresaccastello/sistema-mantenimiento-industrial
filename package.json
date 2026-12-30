@@ -88,6 +88,8 @@
     "test:leer-costos": "tsx --test backend/tests/leer_costos.test.ts",
     "test:importar-costos": "tsx --env-file=.env --test backend/tests/importar_costos.test.ts",
     "test:migration-037": "tsx --env-file=.env --test backend/tests/migration_037.test.ts",
+    "test:migration-038": "tsx --env-file=.env --test backend/tests/migration_038.test.ts",
+    "test:servicios": "tsx --env-file=.env --test backend/tests/servicios.test.ts",
     "test:entrada-costos": "tsx --env-file=.env --test backend/tests/entrada_costos.test.ts",
     "test:correo": "tsx --test correo/tests/*.test.ts",
     "test:preferencias": "tsx --env-file=.env --test backend/tests/preferencias.test.ts",

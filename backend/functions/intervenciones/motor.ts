@@ -13,6 +13,7 @@ import { ahoraNoAntesDe, validarFechaISO, validarFechaFalla } from './fechas.ts'
 import { validarDecisionRecuperacion, aplicarDecisionRecuperacion } from './recuperacion.ts';
 import { verificarRegistrarDetencion } from './detenciones.ts';
 import { soltarDeEliminada } from '../compras/asignacion.ts';
+import { estadoCompras } from '../compras/comun.ts';
 export { verificarRegistrarDetencion };
 
 /**
@@ -762,11 +763,16 @@ export async function ejecutarTransicionServicio(
 /**
  * D1, 1: una intervención no se finaliza con pedidos pendientes o pedidos. Se llama con la
  * intervención bloqueada: crear un pedido también la bloquea, así que no aparece uno nuevo en el medio.
+ * D-051: con el circuito de compras, un servicio ya mandado a administración no frena: se puede marcar
+ * como realizado después.
  */
 async function verificarSinPedidosAbiertos(client: pg.PoolClient, intervencionId: number): Promise<void> {
+  const { habilitado } = await estadoCompras(client);
   const res = await client.query(
-    `SELECT count(*)::int AS n FROM pedidos_repuesto WHERE intervencion_id = $1 AND estado IN ('PENDIENTE', 'PEDIDO')`,
-    [intervencionId]
+    `SELECT count(*)::int AS n FROM pedidos_repuesto
+     WHERE intervencion_id = $1 AND estado IN ('PENDIENTE', 'PEDIDO')
+       AND NOT ($2::boolean AND tipo = 'SERVICIO' AND estado = 'PEDIDO' AND solicitud_id IS NOT NULL)`,
+    [intervencionId, habilitado]
   );
   const n = Number(res.rows[0].n);
   if (n > 0) {

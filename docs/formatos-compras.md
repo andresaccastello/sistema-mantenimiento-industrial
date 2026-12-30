@@ -37,12 +37,22 @@ Llega adjunto en el mail de la solicitud, con el nombre `requerimiento-<solicitu
 | 8 | `cantidad` | Sí | número | Mayor que 0 |
 | 9 | `unidad` | No | 20 | `unidad`, `litro`, `metro`… |
 | 10 | `proveedor_codigo` | No | 40 | Código del proveedor **sugerido** en el sistema contable |
-| 11 | `proveedor_nombre` | No | 150 | Nombre del proveedor sugerido |
+| 11 | `proveedor_nombre` | No | 150 | Nombre del proveedor sugerido. En un trabajo ya realizado, quien lo hizo |
 | 12 | `necesario_para` | No | 10 | Para cuándo hace falta |
 | 13 | `maquina` | Sí | 200 | Código y nombre de la máquina. Solo informativo |
 | 14 | `solicitante` | Sí | 200 | Quién lo pide. Solo informativo |
-| 15 | `observacion` | No | 500 | La observación de ese renglón |
+| 15 | `observacion` | No | 500 | La observación de ese renglón. En un trabajo ya realizado empieza con `YA REALIZADO` |
 | 16 | `observacion_general` | No | 500 | La observación de toda la solicitud |
+
+### Un trabajo ya realizado
+
+Un renglón `S` puede ser un trabajo que un tercero **ya hizo**: no hay que contratarlo, solo esperar su factura. Las columnas son las mismas 16. Se reconoce por la `observacion`, que empieza con `YA REALIZADO`, la fecha y, si se cargaron, las horas; después de un punto va la observación del renglón, si tiene:
+
+```
+YA REALIZADO el 28/12/2026, 5 horas. De noche, con la máquina parada
+```
+
+En esos renglones, `proveedor_nombre` es quien vino, que puede no tener código. En una misma solicitud, primero van los renglones que hay que conseguir y después los ya realizados.
 
 ### Qué tiene que hacer el sistema contable al importarlo
 

@@ -695,15 +695,17 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
       `${sqlGastos}
        SELECT
          u.id AS usuario_id, u.nombre AS usuario_nombre, u.apellido AS usuario_apellido,
-         p.id AS proveedor_id, p.nombre AS proveedor_nombre,
+         p.id AS proveedor_id, COALESCE(p.nombre, ic.proveedor_texto) AS proveedor_nombre,
          COALESCE(SUM(g.horas), 0) AS horas,
          COALESCE(SUM(g.importe), 0) AS importe
        FROM gastos g
        LEFT JOIN usuarios u ON u.id = g.usuario_id
        LEFT JOIN proveedores p ON p.id = g.proveedor_id
+       -- D-051: quien hizo un servicio sin estar en el catálogo, por su nombre
+       LEFT JOIN intervencion_costos ic ON g.origen = 'COSTO' AND ic.id = g.origen_id
        WHERE g.tipo = 'MANO_OBRA'
-       GROUP BY u.id, u.nombre, u.apellido, p.id, p.nombre
-       ORDER BY horas DESC, COALESCE(u.apellido, p.nombre) ASC, u.id ASC NULLS LAST, p.id ASC NULLS LAST`,
+       GROUP BY u.id, u.nombre, u.apellido, p.id, p.nombre, ic.proveedor_texto
+       ORDER BY horas DESC, COALESCE(u.apellido, p.nombre, ic.proveedor_texto) ASC, u.id ASC NULLS LAST, p.id ASC NULLS LAST`,
       params
     );
 
@@ -725,7 +727,9 @@ reportesApp.get('/costos', requirePermission('REPORTES_CONSULTAR'), async (c) =>
         persona: r.usuario_id
           ? { id: Number(r.usuario_id), nombre: r.usuario_nombre, apellido: r.usuario_apellido }
           : null,
-        proveedor: r.proveedor_id ? { id: Number(r.proveedor_id), nombre: r.proveedor_nombre } : null,
+        proveedor: r.proveedor_nombre
+          ? { id: r.proveedor_id ? Number(r.proveedor_id) : null, nombre: r.proveedor_nombre }
+          : null,
         horas: Number(r.horas),
         importe: Number(r.importe),
       })),

@@ -29,6 +29,7 @@ import { validarFechaFalla } from './intervenciones/fechas.ts';
 import { armarFiltrosListado } from './intervenciones/filtrosListado.ts';
 import { CAMPO_COSTO_RECIBIDO } from './compras/asignacion.ts';
 import { sinImporte } from './compras/asignarCostos.ts';
+import { mandarSolicitud, solicitudAlFinalizar } from './compras/crearSolicitud.ts';
 
 const intervencionesApp = new Hono();
 
@@ -920,6 +921,12 @@ intervencionesApp.post('/:id/reanudar', async (c) => {
   }
 });
 
+/** CO5, 3: manda el requerimiento que nació al finalizar, ya guardado, y lo suma a la respuesta. */
+async function conRequerimiento<T extends object>(res: T, solicitudId: number | null) {
+  if (solicitudId === null) return res;
+  return { ...res, requerimiento: { id: solicitudId, enviado_ahora: await mandarSolicitud(solicitudId) } };
+}
+
 /**
  * 6.1 POST /api/intervenciones/:id/finalizar (T6)
  */
@@ -942,8 +949,8 @@ intervencionesApp.post('/:id/finalizar', async (c) => {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El campo estado_esperado es obligatorio');
     }
 
-    const res = await conTransaccion(async (client) => {
-      return finalizarIntervencionServicio(client, id, usuario, {
+    const { res, solicitudId } = await conTransaccion(async (client) => {
+      const res = await finalizarIntervencionServicio(client, id, usuario, {
         estado_esperado: estadoEsperado,
         fecha_finalizacion: body.fecha_finalizacion,
         trabajo_realizado: body.trabajo_realizado,
@@ -953,8 +960,10 @@ intervencionesApp.post('/:id/finalizar', async (c) => {
         fecha_recuperacion: body.fecha_recuperacion,
         observacion_recuperacion: body.observacion_recuperacion,
       });
+      // CO5, 3 (D-051): lo que hizo alguien de afuera, en la misma transacción
+      return { res, solicitudId: await solicitudAlFinalizar(client, id, usuario, body.servicios_realizados) };
     });
-    return c.json(res);
+    return c.json(await conRequerimiento(res, solicitudId));
   } catch (error) {
     return responderError(c, error);
   }
@@ -982,8 +991,8 @@ const resolverAhoraHandler = async (c: any) => {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El campo estado_esperado es obligatorio');
     }
 
-    const res = await conTransaccion(async (client) => {
-      return resolverAhoraIntervencionServicio(client, id, usuario, {
+    const { res, solicitudId } = await conTransaccion(async (client) => {
+      const res = await resolverAhoraIntervencionServicio(client, id, usuario, {
         estado_esperado: estadoEsperado,
         fecha_inicio: body.fecha_inicio,
         fecha_finalizacion: body.fecha_finalizacion,
@@ -994,8 +1003,10 @@ const resolverAhoraHandler = async (c: any) => {
         fecha_recuperacion: body.fecha_recuperacion,
         observacion_recuperacion: body.observacion_recuperacion,
       });
+      // CO5, 3 (D-051): lo que hizo alguien de afuera, en la misma transacción
+      return { res, solicitudId: await solicitudAlFinalizar(client, id, usuario, body.servicios_realizados) };
     });
-    return c.json(res);
+    return c.json(await conRequerimiento(res, solicitudId));
   } catch (error) {
     return responderError(c, error);
   }

@@ -21,6 +21,9 @@ export async function estadoCompras(db: Pick<pg.Pool | pg.PoolClient, 'query'> =
 export const costoDelSistemaContable = (status: 409 | 422, mensaje: string, campo?: string) =>
   new ErrorNegocio(status, 'COSTO_DEL_SISTEMA_CONTABLE', mensaje, campo ? { campo } : undefined);
 
+export const noConfigurado = () =>
+  new ErrorNegocio(409, 'COMPRAS_NO_CONFIGURADO', 'Los requerimientos de materiales no están configurados');
+
 export type EstadoEnvioSolicitud = 'PENDIENTE' | 'ENVIADO' | 'ERROR';
 
 /** CO1, 3.3: la solicitud de un pedido, de las columnas `solicitud_id`, `solicitud_estado_envio` y `solicitud_enviado_en`. */
@@ -30,6 +33,32 @@ export function solicitudDePedido(row: any): { id: number; estado_envio: EstadoE
     id: Number(row.solicitud_id),
     estado_envio: row.solicitud_estado_envio,
     enviado_en: row.solicitud_enviado_en ? new Date(row.solicitud_enviado_en).toISOString() : null,
+  };
+}
+
+/**
+ * D-051: un servicio realizado, quién lo hizo y sus horas. En un pedido sin realizar o de un material, null.
+ * Los servicios realizados antes de la 038 no dicen quién.
+ */
+export const COLUMNAS_REALIZACION = `
+    COALESCE(pr.realizado_por_texto, rz.nombre) AS realizado_por_nombre,
+    hs.horas AS horas_servicio`;
+export const JOIN_REALIZACION = `
+  LEFT JOIN proveedores rz ON rz.id = pr.realizado_por_id
+  LEFT JOIN intervencion_costos hs ON hs.pedido_id = pr.id AND hs.anulado_en IS NULL`;
+
+export interface Realizacion {
+  por: { id: number | null; nombre: string } | null;
+  horas: number | null;
+}
+
+export function realizacionDePedido(row: any): Realizacion | null {
+  if (row.tipo !== 'SERVICIO' || row.estado !== 'RECIBIDO') return null;
+  return {
+    por: row.realizado_por_nombre
+      ? { id: row.realizado_por_id === null ? null : Number(row.realizado_por_id), nombre: row.realizado_por_nombre }
+      : null,
+    horas: row.horas_servicio === null ? null : Number(row.horas_servicio),
   };
 }
 

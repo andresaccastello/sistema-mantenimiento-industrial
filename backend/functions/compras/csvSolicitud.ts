@@ -25,6 +25,14 @@ export const COLUMNAS_CSV = [
   'observacion_general',
 ] as const;
 
+/** CO5, 2 (D-051): un trabajo que ya se hizo: quién, cuándo y, si se cargaron, las horas. */
+export interface TrabajoRealizado {
+  por: string;
+  /** YYYY-MM-DD. */
+  fecha: string;
+  horas: number | null;
+}
+
 export interface RenglonCsv {
   tipo: 'MATERIAL' | 'SERVICIO';
   articuloCodigo: string | null;
@@ -37,6 +45,8 @@ export interface RenglonCsv {
   /** YYYY-MM-DD o null. */
   necesarioPara: string | null;
   observacion: string | null;
+  /** Solo en un servicio que ya se hizo: no hay que contratarlo. */
+  realizado?: TrabajoRealizado;
 }
 
 export interface SolicitudCsv {
@@ -85,6 +95,18 @@ export function fechaCsv(fecha: string | null | undefined): string {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
+/** "5 horas", "1 hora", "2,5 horas". */
+export function horasEnTexto(horas: number): string {
+  return `${cantidadCsv(horas)} ${horas === 1 ? 'hora' : 'horas'}`;
+}
+
+/** CO5, 2.3: la observación de un trabajo ya hecho empieza con "YA REALIZADO". */
+function observacionCsv(r: RenglonCsv): string | null {
+  if (!r.realizado) return r.observacion;
+  const horas = r.realizado.horas === null ? '' : `, ${horasEnTexto(r.realizado.horas)}`;
+  return `YA REALIZADO el ${fechaCsv(r.realizado.fecha)}${horas}${r.observacion ? `. ${r.observacion}` : ''}`;
+}
+
 /** El CSV completo, como texto: la fila de nombres y una por renglón, todas con CRLF. */
 export function armarCsvSolicitud(s: SolicitudCsv): string {
   const filas: string[] = [COLUMNAS_CSV.join(';')];
@@ -104,7 +126,7 @@ export function armarCsvSolicitud(s: SolicitudCsv): string {
       fechaCsv(r.necesarioPara),
       textoCsv(s.maquina, 200, true),
       textoCsv(s.solicitante, 200, true),
-      textoCsv(r.observacion, 500, true),
+      textoCsv(observacionCsv(r), 500, true),
       textoCsv(s.observacionGeneral, 500, true),
     ];
     filas.push(campos.join(';'));

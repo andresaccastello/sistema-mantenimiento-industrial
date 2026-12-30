@@ -324,11 +324,18 @@ test('Etapa CO3 — Cada costo a su intervención, por la API (CNC-01 a CNC-18 y
         ['servicio externo', { tipo: 'SERVICIO_EXTERNO', descripcion: 'Rebobinado', proveedor_id: provA.id, importe: 5000 }],
         ['transporte', { tipo: 'TRANSPORTE', descripcion: 'Flete', importe: 100 }],
         ['otro', { tipo: 'OTRO', descripcion: 'Varios', importe: 100 }],
-        ['horas de un externo con importe', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, importe: 5000 }],
-        ['horas de un externo con valor hora', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, valor_hora: 5000 }],
       ] as const) {
         const r = await costear(int, body);
         assert.deepStrictEqual([r.status, r.cuerpo.codigo], [409, 'COSTO_DEL_SISTEMA_CONTABLE'], `${caso}: ${JSON.stringify(r.cuerpo)}`);
+      }
+      // CO5 (D-051): las horas de un externo van en un requerimiento, con importe o sin él
+      for (const [caso, body] of [
+        ['horas de un externo con importe', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, importe: 5000 }],
+        ['horas de un externo con valor hora', { tipo: 'MANO_OBRA', proveedor_id: provA.id, horas: 2, valor_hora: 5000 }],
+        ['horas de un externo, solas', { tipo: 'MANO_OBRA', proveedor_id: provB.id, horas: 3 }],
+      ] as const) {
+        const r = await costear(int, body);
+        assert.deepStrictEqual([r.status, r.cuerpo.codigo], [422, 'USAR_REQUERIMIENTO'], `${caso}: ${JSON.stringify(r.cuerpo)}`);
       }
       // Al recibir tampoco, sea un material, un servicio o algo que entra al stock
       const conStock = await crearRepuesto({ stock: 0 });
@@ -346,10 +353,9 @@ test('Etapa CO3 — Cada costo a su intervención, por la API (CNC-01 a CNC-18 y
       assert.strictEqual(await total(int), 0);
 
       await costearOk(int, { tipo: 'MANO_OBRA', usuario_id: O.id, horas: 2.5 });
-      await costearOk(int, { tipo: 'MANO_OBRA', proveedor_id: provB.id, horas: 3 });
       await costearOk(int, { tipo: 'AJUSTE', descripcion: 'Redondeo', importe: 250, motivo: 'Ajuste acordado' });
       const d = await detalleCostos(int);
-      assert.deepStrictEqual([d.horas_mano_obra, d.resumen.mano_obra, d.resumen.ajuste, d.resumen.total], [5.5, 0, 250, 250]);
+      assert.deepStrictEqual([d.horas_mano_obra, d.resumen.mano_obra, d.resumen.ajuste, d.resumen.total], [2.5, 0, 250, 250]);
       assert.strictEqual(await total(int), 250);
 
       await apagado(async () => {

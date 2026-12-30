@@ -279,7 +279,7 @@ export function consultaGastos(
   const sqlGastos = `
       WITH gastos AS (
         SELECT i.id AS intervencion_id, m.id AS maquina_id, g.tipo, g.importe,
-               g.horas, g.usuario_id, g.proveedor_id, g.repuesto_id, g.origen, g.cantidad
+               g.horas, g.usuario_id, g.proveedor_id, g.repuesto_id, g.origen, g.origen_id, g.cantidad
         FROM v_gastos_intervencion g
         JOIN intervenciones i ON i.id = g.intervencion_id
         JOIN maquinas m ON m.id = i.maquina_id

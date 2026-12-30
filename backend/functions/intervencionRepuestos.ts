@@ -21,7 +21,25 @@ import {
   registrarConsumo,
   anularConsumo,
 } from './repuestos/consumos.ts';
-import { costoDelSistemaContable, estadoCompras, solicitudDePedido } from './compras/comun.ts';
+import {
+  COLUMNAS_REALIZACION,
+  JOIN_REALIZACION,
+  costoDelSistemaContable,
+  estadoCompras,
+  noConfigurado,
+  realizacionDePedido,
+  solicitudDePedido,
+} from './compras/comun.ts';
+import {
+  autorizarHoras,
+  horasDelCuerpo,
+  insertarHorasServicio,
+  quienDelCuerpo,
+  resolverQuien,
+  type QuienHizo,
+} from './compras/servicios.ts';
+import { textoRenglonAuditoria } from './intervencionCostos.ts';
+import { registrarAuditoria } from './intervenciones/auditoria.ts';
 import {
   costoPorRequerimiento,
   costosPendientes,
@@ -228,6 +246,32 @@ function validarMotivoSinPedido(val: unknown): string | null {
   return val;
 }
 
+/** Un pedido con lo que muestra la respuesta. Le falta el WHERE. */
+export const SQL_PEDIDO = `
+  SELECT
+    pr.*,
+    TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
+    TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
+    r.codigo AS repuesto_codigo,
+    r.codigo_externo AS repuesto_codigo_externo,
+    r.nombre AS repuesto_nombre,
+    r.unidad AS repuesto_unidad,
+    r.lleva_stock AS repuesto_lleva_stock,
+    p.nombre AS proveedor_nombre,
+    u.nombre AS creador_nombre,
+    u.apellido AS creador_apellido,
+    u.id AS creador_id,
+    sc.estado_envio AS solicitud_estado_envio,
+    sc.enviado_en AS solicitud_enviado_en,
+    ${COLUMNAS_REALIZACION}
+  FROM pedidos_repuesto pr
+  LEFT JOIN repuestos r ON r.id = pr.repuesto_id
+  LEFT JOIN proveedores p ON p.id = pr.proveedor_id
+  LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
+  LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
+  ${JOIN_REALIZACION}
+`;
+
 /**
  * Un pedido de la intervención. PC1, 4: suma costo_unitario (solo con permiso de costos), comprobante y consumo_id.
  * CO1, 3.3: suma tipo y solicitud (las columnas solicitud_estado_envio y solicitud_enviado_en, de solicitudes_compra).
@@ -268,6 +312,7 @@ export function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
     comprobante: row.comprobante || null,
     consumo_id: row.consumo_id ? Number(row.consumo_id) : null,
     solicitud: solicitudDePedido(row),
+    realizacion: realizacionDePedido(row),
     creado_por: row.creador_id
       ? {
           id: Number(row.creador_id),
@@ -528,25 +573,7 @@ intervencionRepuestosApp.get('/:id/pedidos', requirePermission('INTERVENCIONES_V
     const { puede_crear, puede_gestionar } = permisosPedidos(usuario, intervencion);
 
     const sql = `
-      SELECT
-        pr.*,
-        TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
-        TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
-        r.codigo AS repuesto_codigo,
-        r.nombre AS repuesto_nombre,
-        r.unidad AS repuesto_unidad,
-        r.lleva_stock AS repuesto_lleva_stock,
-        p.nombre AS proveedor_nombre,
-        u.nombre AS creador_nombre,
-        u.apellido AS creador_apellido,
-        u.id AS creador_id,
-        sc.estado_envio AS solicitud_estado_envio,
-        sc.enviado_en AS solicitud_enviado_en
-      FROM pedidos_repuesto pr
-      LEFT JOIN repuestos r ON r.id = pr.repuesto_id
-      LEFT JOIN proveedores p ON p.id = pr.proveedor_id
-      LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
-      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
+      ${SQL_PEDIDO}
       WHERE pr.intervencion_id = $1
       ORDER BY
         CASE WHEN pr.estado IN ('PENDIENTE', 'PEDIDO') THEN 0 ELSE 1 END ASC,
@@ -690,29 +717,7 @@ intervencionRepuestosApp.post('/:id/pedidos', async (c) => {
 
     await client.query('COMMIT');
 
-    const sqlDet = `
-      SELECT
-        pr.*,
-        TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
-        TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
-        r.codigo AS repuesto_codigo,
-        r.nombre AS repuesto_nombre,
-        r.unidad AS repuesto_unidad,
-        r.lleva_stock AS repuesto_lleva_stock,
-        p.nombre AS proveedor_nombre,
-        u.nombre AS creador_nombre,
-        u.apellido AS creador_apellido,
-        u.id AS creador_id,
-        sc.estado_envio AS solicitud_estado_envio,
-        sc.enviado_en AS solicitud_enviado_en
-      FROM pedidos_repuesto pr
-      LEFT JOIN repuestos r ON r.id = pr.repuesto_id
-      LEFT JOIN proveedores p ON p.id = pr.proveedor_id
-      LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
-      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
-      WHERE pr.id = $1
-    `;
-    const resDet = await pool.query(sqlDet, [pedidoId]);
+    const resDet = await pool.query(`${SQL_PEDIDO} WHERE pr.id = $1`, [pedidoId]);
     return c.json(armarPedidoRespuesta(resDet.rows[0], veCostos(c)), 201);
   } catch (err) {
     await client.query('ROLLBACK');
@@ -903,29 +908,7 @@ intervencionRepuestosApp.patch('/:id/pedidos/:pedidoId', async (c) => {
 
     await client.query('COMMIT');
 
-    const sqlDet = `
-      SELECT
-        pr.*,
-        TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
-        TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
-        r.codigo AS repuesto_codigo,
-        r.nombre AS repuesto_nombre,
-        r.unidad AS repuesto_unidad,
-        r.lleva_stock AS repuesto_lleva_stock,
-        p.nombre AS proveedor_nombre,
-        u.nombre AS creador_nombre,
-        u.apellido AS creador_apellido,
-        u.id AS creador_id,
-        sc.estado_envio AS solicitud_estado_envio,
-        sc.enviado_en AS solicitud_enviado_en
-      FROM pedidos_repuesto pr
-      LEFT JOIN repuestos r ON r.id = pr.repuesto_id
-      LEFT JOIN proveedores p ON p.id = pr.proveedor_id
-      LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
-      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
-      WHERE pr.id = $1
-    `;
-    const resDet = await pool.query(sqlDet, [pedidoId]);
+    const resDet = await pool.query(`${SQL_PEDIDO} WHERE pr.id = $1`, [pedidoId]);
     return c.json(armarPedidoRespuesta(resDet.rows[0], veCostos(c)), 200);
   } catch (err) {
     await client.query('ROLLBACK');
@@ -1051,6 +1034,37 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
         throw new ErrorNegocio(403, 'PERMISO_INSUFICIENTE', 'No tiene permiso para registrar costos');
       }
       costoUnitario = validarCosto(body.costo_unitario, 'costo_unitario');
+    }
+
+    // CO5, 1.2 (D-051): con el circuito, quién hizo el servicio y sus horas
+    let quien: QuienHizo | null = null;
+    let horas: number | null = null;
+    let motivoHoras: string | null = null;
+    if (pedido.tipo === 'SERVICIO' && (await estadoCompras(client)).habilitado) {
+      if (pedido.solicitud_id === null) {
+        throw new ErrorNegocio(
+          409,
+          'SERVICIO_SIN_ENVIAR',
+          'Este servicio todavía no se mandó a administración: mandalo en un requerimiento antes de marcarlo como realizado'
+        );
+      }
+      const sugeridoId = pedido.proveedor_id ? Number(pedido.proveedor_id) : null;
+      const elegido = quienDelCuerpo(body) ?? (sugeridoId === null ? null : { id: sugeridoId });
+      if (elegido === null) {
+        throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá quién hizo el trabajo', { campo: 'realizado_por' });
+      }
+      quien = await resolverQuien(client, elegido, sugeridoId);
+      horas = horasDelCuerpo(body.horas);
+      if (horas !== null) {
+        autorizarHoras(usuario, intervencion);
+        if (intervencion.estado === 'FINALIZADA') motivoHoras = validarMotivo(body.motivo);
+      }
+    } else if ([body.realizado_por_id, body.realizado_por_nombre, body.horas].some((v) => v !== undefined && v !== null)) {
+      throw new ErrorNegocio(
+        422,
+        'DATOS_INVALIDOS',
+        'Quién lo hizo y las horas van solo en un servicio, con los requerimientos de materiales configurados'
+      );
     }
 
     // PC1, 4: usar lo recibido en esta intervención (D3), y el repuesto de un pedido de texto libre (D2)
@@ -1188,10 +1202,44 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
        SET estado = 'RECIBIDO', recibido_en = $1, movimiento_id = $2,
            costo_unitario = $3, comprobante = $4, consumo_id = $5,
            repuesto_id = COALESCE(repuesto_id, $6),
+           realizado_por_id = $9, realizado_por_texto = $10,
            actualizado_por_usuario_id = $7, actualizado_en = NOW()
        WHERE id = $8`,
-      [recibidoEn, movimientoId, costoUnitario, comprobante, consumoId, repuestoCuerpoId, usuario.id, pedidoId]
+      [
+        recibidoEn,
+        movimientoId,
+        costoUnitario,
+        comprobante,
+        consumoId,
+        repuestoCuerpoId,
+        usuario.id,
+        pedidoId,
+        quien?.id ?? null,
+        quien !== null && quien.id === null ? quien.nombre : null,
+      ]
     );
+
+    if (quien !== null && horas !== null) {
+      const renglonId = await insertarHorasServicio(client, {
+        intervencionId: id,
+        pedidoId,
+        quien,
+        horas,
+        descripcion: pedido.descripcion,
+        motivo: motivoHoras,
+        usuarioId: usuario.id,
+      });
+      if (motivoHoras !== null) {
+        await registrarAuditoria(client, {
+          intervencionId: id,
+          tipoEvento: 'CORRECCION_COSTO',
+          campo: 'costos',
+          valorNuevo: `Se agregó: ${await textoRenglonAuditoria(client, renglonId)}`,
+          motivo: motivoHoras,
+          usuarioId: usuario.id,
+        });
+      }
+    }
 
     // Para ofrecer "Reanudar" (6.3): cuántos pedidos de la intervención quedan abiertos
     const resAbiertos = await client.query(
@@ -1203,29 +1251,7 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
 
     await client.query('COMMIT');
 
-    const sqlDet = `
-      SELECT
-        pr.*,
-        TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
-        TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
-        r.codigo AS repuesto_codigo,
-        r.nombre AS repuesto_nombre,
-        r.unidad AS repuesto_unidad,
-        r.lleva_stock AS repuesto_lleva_stock,
-        p.nombre AS proveedor_nombre,
-        u.nombre AS creador_nombre,
-        u.apellido AS creador_apellido,
-        u.id AS creador_id,
-        sc.estado_envio AS solicitud_estado_envio,
-        sc.enviado_en AS solicitud_enviado_en
-      FROM pedidos_repuesto pr
-      LEFT JOIN repuestos r ON r.id = pr.repuesto_id
-      LEFT JOIN proveedores p ON p.id = pr.proveedor_id
-      LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
-      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
-      WHERE pr.id = $1
-    `;
-    const resDet = await pool.query(sqlDet, [pedidoId]);
+    const resDet = await pool.query(`${SQL_PEDIDO} WHERE pr.id = $1`, [pedidoId]);
     return c.json(
       {
         ...armarPedidoRespuesta(resDet.rows[0], veCostos(c)),
@@ -1234,6 +1260,126 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
       },
       200
     );
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return responderError(c, err);
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * CO5, 1.2 (D-051): POST /:id/pedidos/:pedidoId/horas, las horas de un servicio ya realizado.
+ * `{ horas, motivo? }`: carga las que faltan, o las corrige: anula el renglón que había y crea otro, para
+ * que quede el rastro. `horas: null` solo anula. Con la intervención finalizada, el motivo es obligatorio.
+ * Si el servicio no dice quién lo hizo (los de antes), también `realizado_por_id` o `realizado_por_nombre`.
+ */
+const MOTIVO_CORRECCION_HORAS = 'Corrección de las horas del servicio';
+
+intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/horas', async (c) => {
+  const client = await pool.connect();
+  try {
+    const id = parseIdRuta(c.req.param('id'));
+    const pedidoId = parseIdRuta(c.req.param('pedidoId'));
+    if (!id || !pedidoId) {
+      throw new ErrorNegocio(404, 'PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado');
+    }
+    const usuario = getUsuarioContext(c);
+
+    let body: any;
+    try {
+      body = await c.req.json();
+    } catch {
+      body = null;
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body) || body.horas === undefined) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá las horas del servicio', { campo: 'horas' });
+    }
+
+    await client.query('BEGIN');
+
+    const { intervencion } = await bloquearIntervencion(client, id, usuario);
+    autorizarHoras(usuario, intervencion);
+    if (!(await estadoCompras(client)).habilitado) throw noConfigurado();
+
+    const pedRes = await client.query('SELECT * FROM pedidos_repuesto WHERE id = $1 FOR UPDATE', [pedidoId]);
+    if (pedRes.rows.length === 0 || Number(pedRes.rows[0].intervencion_id) !== id) {
+      throw new ErrorNegocio(404, 'PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado');
+    }
+    const pedido = pedRes.rows[0];
+    if (pedido.tipo !== 'SERVICIO' || pedido.estado !== 'RECIBIDO') {
+      throw new ErrorNegocio(409, 'SERVICIO_SIN_REALIZAR', 'Las horas se cargan en un servicio realizado');
+    }
+
+    const horas = horasDelCuerpo(body.horas);
+    const finalizada = intervencion.estado === 'FINALIZADA';
+    const motivo = finalizada ? validarMotivo(body.motivo) : null;
+
+    const auditar = async (accion: string, renglonId: number) => {
+      if (!finalizada) return;
+      await registrarAuditoria(client, {
+        intervencionId: id,
+        tipoEvento: 'CORRECCION_COSTO',
+        campo: 'costos',
+        valorNuevo: `${accion}: ${await textoRenglonAuditoria(client, renglonId)}`,
+        motivo,
+        usuarioId: usuario.id,
+      });
+    };
+
+    const actual = (
+      await client.query('SELECT id FROM intervencion_costos WHERE pedido_id = $1 AND anulado_en IS NULL FOR UPDATE', [pedidoId])
+    ).rows[0];
+    if (!actual && horas === null) {
+      throw new ErrorNegocio(409, 'SERVICIO_SIN_HORAS', 'Este servicio no tiene horas cargadas');
+    }
+    if (actual) {
+      await client.query(
+        'UPDATE intervencion_costos SET anulado_en = NOW(), anulado_por_usuario_id = $1, motivo_anulacion = $2 WHERE id = $3',
+        [usuario.id, motivo ?? MOTIVO_CORRECCION_HORAS, actual.id]
+      );
+      await auditar('Se anuló', Number(actual.id));
+    }
+
+    if (horas !== null) {
+      // Quién lo hizo no cambia; los servicios realizados antes de la 038 no lo dicen: se completa acá
+      let quien: QuienHizo;
+      if (pedido.realizado_por_texto !== null) {
+        quien = { id: null, nombre: pedido.realizado_por_texto };
+      } else {
+        const sugeridoId = Number(pedido.realizado_por_id ?? pedido.proveedor_id) || null;
+        const elegido =
+          pedido.realizado_por_id !== null
+            ? { id: Number(pedido.realizado_por_id) }
+            : (quienDelCuerpo(body) ?? (sugeridoId === null ? null : { id: sugeridoId }));
+        if (elegido === null) {
+          throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá quién hizo el trabajo', { campo: 'realizado_por' });
+        }
+        quien = await resolverQuien(client, elegido, sugeridoId);
+        if (pedido.realizado_por_id === null) {
+          await client.query(
+            `UPDATE pedidos_repuesto SET realizado_por_id = $1, realizado_por_texto = $2,
+                    actualizado_por_usuario_id = $3, actualizado_en = NOW() WHERE id = $4`,
+            [quien.id, quien.id === null ? quien.nombre : null, usuario.id, pedidoId]
+          );
+        }
+      }
+      const renglonId = await insertarHorasServicio(client, {
+        intervencionId: id,
+        pedidoId,
+        quien,
+        horas,
+        descripcion: pedido.descripcion,
+        motivo,
+        usuarioId: usuario.id,
+      });
+      await auditar('Se agregó', renglonId);
+    }
+
+    await client.query('COMMIT');
+
+    const resDet = await pool.query(`${SQL_PEDIDO} WHERE pr.id = $1`, [pedidoId]);
+    return c.json(armarPedidoRespuesta(resDet.rows[0], veCostos(c)), 200);
   } catch (err) {
     await client.query('ROLLBACK');
     return responderError(c, err);
@@ -1294,29 +1440,7 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/cancelar', async (c) => {
 
     await client.query('COMMIT');
 
-    const sqlDet = `
-      SELECT
-        pr.*,
-        TO_CHAR(pr.pedido_en, 'YYYY-MM-DD') AS pedido_en_str,
-        TO_CHAR(pr.esperado_para, 'YYYY-MM-DD') AS esperado_para_str,
-        r.codigo AS repuesto_codigo,
-        r.nombre AS repuesto_nombre,
-        r.unidad AS repuesto_unidad,
-        r.lleva_stock AS repuesto_lleva_stock,
-        p.nombre AS proveedor_nombre,
-        u.nombre AS creador_nombre,
-        u.apellido AS creador_apellido,
-        u.id AS creador_id,
-        sc.estado_envio AS solicitud_estado_envio,
-        sc.enviado_en AS solicitud_enviado_en
-      FROM pedidos_repuesto pr
-      LEFT JOIN repuestos r ON r.id = pr.repuesto_id
-      LEFT JOIN proveedores p ON p.id = pr.proveedor_id
-      LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
-      LEFT JOIN solicitudes_compra sc ON sc.id = pr.solicitud_id
-      WHERE pr.id = $1
-    `;
-    const resDet = await pool.query(sqlDet, [pedidoId]);
+    const resDet = await pool.query(`${SQL_PEDIDO} WHERE pr.id = $1`, [pedidoId]);
     return c.json(armarPedidoRespuesta(resDet.rows[0], veCostos(c)), 200);
   } catch (err) {
     await client.query('ROLLBACK');

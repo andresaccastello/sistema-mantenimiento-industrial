@@ -396,7 +396,7 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
    - **Recibir y usar es un solo paso.** Con stock, entra todo lo recibido y se usa la cantidad indicada, como mucho lo recibido; lo que sobra queda en stock. Sin stock, se usa todo lo recibido: si sobra seguido, ese repuesto tiene que llevar stock.
    - **Un pedido de texto libre,** para usarlo, se asocia a un repuesto del catálogo. Si no se usa, se recibe sin elegir nada. No se carga como renglón de costo "Otro", porque quedaría afuera del reporte de repuestos y de su historial de precios.
    - **Con la intervención cerrada,** el pedido se recibe igual, porque es una compra, pero no se ofrece usarlo ahí: se corrige con permiso y motivo, como cualquier uso.
-   - **No se finaliza con pedidos abiertos** (D1, 18/11, reemplaza el punto D5 de la PC1, que avisaba pero no frenaba). Una intervención con pedidos pendientes o pedidos no se finaliza ni se resuelve: la API responde 409 `PEDIDOS_ABIERTOS` y el diálogo lo muestra como bloqueo, con la lista. **La máquina puede volver a funcionar aparte,** con "Volvió a funcionar": el arreglo provisorio sigue siendo posible, y la intervención queda en proceso o esperando repuestos hasta que llegue lo pedido o se cancele el pedido. **Motivo:** con la intervención cerrada, el repuesto que llegaba no se podía usar ahí y su costo no entraba en la intervención (le pasó a Andrés con la 20110).
+   - **No se finaliza con pedidos abiertos** (D1, 18/11, reemplaza el punto D5 de la PC1, que avisaba pero no frenaba). Una intervención con pedidos pendientes o pedidos no se finaliza ni se resuelve: la API responde 409 `PEDIDOS_ABIERTOS` y el diálogo lo muestra como bloqueo, con la lista. **La máquina puede volver a funcionar aparte,** con "Volvió a funcionar": el arreglo provisorio sigue siendo posible, y la intervención queda en proceso o esperando repuestos hasta que llegue lo pedido o se cancele el pedido. **Motivo:** con la intervención cerrada, el repuesto que llegaba no se podía usar ahí y su costo no entraba en la intervención (le pasó a Andrés con la 20110). Con el circuito activado, un servicio ya enviado no frena el cierre (D-051).
 4. **Lo que no es este reporte.**
    - **No es contabilidad:** no distingue IVA, tipo de factura ni condición de pago. Muestra los importes como se cargaron.
    - **Lo ve** quien consulta reportes con alcance a todas las máquinas y ve costos. Una compra para stock no es de ningún sector.
@@ -729,3 +729,22 @@ El circuito ya está cubierto: el operario hace la revisión como hoy, y si encu
 6. **No cambia ningún importe ni une el uso con el renglón:** solo cambia lo que se avisa. Unirlos sigue siendo "Es este repuesto", en "Revisar" (D-048, punto 10).
 
 **Motivo:** en el ensayo, una intervención con su factura ya sumada seguía diciendo "Costo pendiente", porque administración carga los repuestos sin código. Un aviso que no se va nunca deja de leerse.
+
+## D-051 — Los trabajos de terceros van por requerimiento
+
+**Estado:** Aceptada
+
+Vale solo con el circuito activado. Apagado, las horas externas y los costos se cargan a mano, como antes.
+
+1. **Un solo camino.** Todo trabajo de un tercero es un renglón `SERVICIO` de un requerimiento, por conseguir o ya hecho. Las horas externas sueltas se rechazan con 422 `USAR_REQUERIMIENTO`; las que ya existían se ven y se anulan igual.
+2. **Un trabajo ya hecho nace enviado y realizado,** con quién vino (obligatorio), la fecha y las horas (opcionales). Existe recién cuando se envía: hasta entonces está solo en el diálogo, que pide confirmación antes de perderlo.
+3. **Quién vino** es un proveedor del catálogo o un nombre libre. El nombre libre se ve en los costos y en el reporte de horas, y no crea un proveedor.
+4. **Las horas son un renglón de mano de obra externa sin importe, unido a su pedido** (migración 038), uno vigente por pedido. Así los reportes no cambian ni las cuentan dos veces. Corregirlas anula ese renglón y crea otro; el motivo se pide solo con la intervención finalizada.
+5. **Permisos.** Marcar un servicio como realizado lleva el permiso de pedir. Las horas, además, `COSTOS_REGISTRAR`, y con la intervención finalizada, `INTERVENCIONES_CORREGIR` y un motivo.
+6. **Un servicio sin enviar no se marca como realizado** (409 `SERVICIO_SIN_ENVIAR`): administración no se enteraría.
+7. **El cierre.** Es una excepción a D-029: un servicio ya enviado no impide finalizar, solo se avisa. Los materiales y lo que está sin enviar siguen frenando. Si no hay ningún servicio, finalizar y resolver ahora preguntan "¿Trabajó alguien de afuera?"; con Sí, el requerimiento nace en la misma transacción que el cierre.
+8. **Con la intervención finalizada** se puede cargar un trabajo ya hecho, con `INTERVENCIONES_CORREGIR` y un motivo que queda en el historial. No se piden materiales ni servicios por conseguir.
+9. **La factura es independiente** de que esté realizado (D-050): puede llegar antes o después.
+10. **"Esperando un servicio"** es el mismo estado `EN_ESPERA_REPUESTOS`. Lo dice solo el detalle, cuando todo lo abierto son servicios.
+
+**Motivo:** en el ensayo, un trabajo externo se podía cargar como servicio pedido, que avisa pero no tenía horas, o como horas externas, que tenían horas y no avisaban a nadie. La factura llegaba y administración no sabía de qué era.
