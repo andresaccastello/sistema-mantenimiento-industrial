@@ -995,7 +995,8 @@ export interface CierreIntervencionRespuesta {
 /** Lo común a un pedido de la intervención y a uno de la lista general. */
 export interface PedidoBase {
   id: number;
-  intervencion_id: number;
+  /** CO7 (D-054): null si es para reponer stock. */
+  intervencion_id: number | null;
   tipo: TipoPedido;
   repuesto: {
     id: number;
@@ -1018,6 +1019,8 @@ export interface PedidoBase {
   solicitud: SolicitudDePedido | null;
   /** CO5: de un servicio realizado; null en lo demás. */
   realizacion: Realizacion | null;
+  /** CO7 (D-054): solo en un pedido para stock, lo que ya llegó. */
+  recepcion?: { recibida: number; resto_no_viene: boolean };
   creado_por: { id: number; nombre: string; apellido: string | null } | null;
   creado_en: string;
   actualizado_en: string;
@@ -1047,20 +1050,21 @@ export interface IntervencionPedidosRespuesta {
 
 /** Un pedido de `GET /api/pedidos-repuesto`: no trae costo, comprobante ni uso. */
 export interface PedidoRepuestoItem extends PedidoBase {
+  /** Con la máquina y el sector, null si es para reponer stock (D-054). */
   intervencion: {
     id: number;
     estado: string;
     descripcion: string;
-  };
+  } | null;
   maquina: {
     id: number;
     codigo: string | null;
     nombre: string;
-  };
+  } | null;
   sector: {
     id: number;
     nombre: string;
-  };
+  } | null;
 }
 
 // Cuerpos que manda el frontend (secciones 4 y 5 de la R1)
@@ -1995,7 +1999,8 @@ export interface CostoSolicitud {
 /** Una solicitud de `GET /api/intervenciones/:id/solicitudes`. */
 export interface SolicitudCompraItem {
   id: number;
-  intervencion_id: number;
+  /** CO7 (D-054): null si es para reponer stock. */
+  intervencion_id: number | null;
   estado_envio: EstadoEnvioSolicitud;
   intentos: number;
   enviado_en: string | null;
@@ -2023,7 +2028,7 @@ export interface RequerimientoItem {
   pedido_id: number | null;
   creado_en: string;
   creado_por: { id: number; nombre: string; apellido: string | null } | null;
-  /** Hoy siempre viene; más adelante, un requerimiento puede no ser de una intervención. */
+  /** Null si es para reponer stock (CO7, D-054). */
   intervencion: { id: number; estado: string; descripcion: string } | null;
   maquina: { id: number; codigo: string | null; nombre: string } | null;
   renglones: number;
@@ -2045,6 +2050,71 @@ export interface RequerimientosRespuesta {
 /** `GET /api/requerimientos/:id`. */
 export interface RequerimientoDetalle extends RequerimientoItem {
   pedidos: PedidoIntervencionItem[];
+}
+
+// CO7 — Reponer stock (D-054)
+
+/** De dónde sale una parte de "Próximos preventivos". */
+export interface PreventivoReposicion {
+  /** `VENCIDA`: todavía sin su intervención. `PROYECTADA`: del plan, como en el calendario. */
+  tipo: 'ABIERTA' | 'VENCIDA' | 'PROYECTADA';
+  /** YYYY-MM-DD; null en una abierta y en una vencida por uso. */
+  fecha: string | null;
+  estimada: boolean;
+  cantidad: number;
+  /** Solo en una abierta: lo previsto, y lo que ya se pidió para esa intervención. */
+  previsto: number | null;
+  pedido: number | null;
+  /** La intervención, el plan y la máquina, null si la persona no puede ver ese sector. */
+  intervencion_id: number | null;
+  plan: { id: number; nombre: string } | null;
+  maquina: { id: number; codigo: string | null; nombre: string } | null;
+}
+
+export interface ReposicionItem {
+  repuesto: { id: number; codigo: string | null; nombre: string; unidad: string };
+  proveedor: { id: number; nombre: string } | null;
+  hay: number;
+  minimo: number | null;
+  ya_pedido: number;
+  preventivos: number;
+  va_a_quedar: number;
+  /** Lo que se sugiere pedir; 0 si no hace falta. */
+  pedir: number;
+  bajo_minimo: boolean;
+  justo_en_minimo: boolean;
+  /** Hoy alcanza, pero va a quedar bajo el mínimo. */
+  quedan_justos: boolean;
+  /** Los planes por uso que lo necesitan y no tienen fecha estimada: no están sumados. */
+  planes_sin_fecha: number;
+  detalle: {
+    pedidos: Array<{ requerimiento: number; pedido_id: number; pedido_en: string; falta: number }>;
+    preventivos: PreventivoReposicion[];
+  };
+}
+
+/** `GET /api/repuestos/reposicion?dias=`. */
+export interface ReposicionRespuesta {
+  dias: number;
+  desde: string;
+  hasta: string;
+  repuestos: ReposicionItem[];
+}
+
+/** `POST /api/requerimientos`: para stock. */
+export interface CuerpoRequerimientoStock {
+  renglones: Array<{ repuesto_id: number; cantidad: number; proveedor_id: number | null }>;
+  observacion?: string;
+}
+
+/** `POST /api/requerimientos/:id/pedidos/:pedidoId/recibir`. */
+export interface CuerpoRecepcionStock {
+  cantidad: number;
+  /** Si llegó menos. */
+  resto?: 'PENDIENTE' | 'NO_VIENE';
+  /** Si llegó más de lo que faltaba. */
+  confirmar_de_mas?: boolean;
+  recibido_en?: string;
 }
 
 export interface SolicitudesIntervencionRespuesta {
@@ -2260,8 +2330,10 @@ export interface CostoRecibidoItem {
 export interface AsignacionCosto {
   estado: EstadoAsignacionCosto;
   motivo_pendiente: MotivoPendienteCosto | null;
-  /** Solo con `NO_COINCIDE`: la que dice el renglón, y la de su requerimiento. */
-  no_coincide?: { intervencion: number; requerimiento: number; intervencion_requerimiento: number };
+  /** Solo con `NO_COINCIDE`: la que dice el renglón, y la de su requerimiento, null si es para stock. */
+  no_coincide?: { intervencion: number; requerimiento: number; intervencion_requerimiento: number | null };
+  /** CO7 (D-054): fue al stock y todavía no se sabe qué repuesto es. */
+  falta_repuesto?: true;
   intervencion: { id: number; eliminada: boolean } | null;
   repuesto: { id: number; codigo: string | null; nombre: string; lleva_stock: boolean; codigo_externo: string | null } | null;
   tipo_gasto: TipoGastoRecibido;
@@ -2293,6 +2365,8 @@ export interface OpcionesRenglonRespuesta {
     /** `null` sin `COSTOS_VER`. */
     total: number | null;
   }>;
+  /** CO7 (D-054): solo si su requerimiento es para stock, con lo que pidió. */
+  para_stock?: { requerimiento: number; repuestos: Array<{ id: number; codigo: string | null; nombre: string }> };
 }
 
 /** `PUT /api/costos-recibidos/renglones/:id/asignacion`. */
@@ -2304,6 +2378,8 @@ export type CuerpoDecisionCosto =
       repuesto_id?: number | null;
       guardar_codigo?: boolean;
     }
+  /** CO7 (D-054): solo si su requerimiento es para stock. */
+  | { decision: 'STOCK'; tipo_gasto: TipoGastoRecibido; repuesto_id: number | null; guardar_codigo?: boolean }
   | { decision: 'DESCARTAR'; motivo: string };
 
 /** La del `PUT` y la del `DELETE`; con `simular`, no se guardó nada. */

@@ -70,7 +70,8 @@ function LoPedido({ r }: { r: RequerimientoItem }) {
 }
 
 function DeQue({ r }: { r: RequerimientoItem }) {
-  if (!r.intervencion) return null;
+  // CO7 (D-054): sin intervención, es para reponer stock
+  if (!r.intervencion) return <Text size="sm">Para stock</Text>;
   return (
     <Stack gap={0} style={{ minWidth: 0 }}>
       <Anchor component={Link} to={`/intervenciones/${r.intervencion.id}`} size="sm">
@@ -202,7 +203,7 @@ export function ListaRequerimientos({ requerimientos, onAbrir }: Props) {
         <Table.Thead>
           <Table.Tr>
             <Table.Th w={150}>Requerimiento</Table.Th>
-            <Table.Th>Intervención</Table.Th>
+            <Table.Th>Para qué</Table.Th>
             <Table.Th>Qué se pidió</Table.Th>
             <Table.Th w={140}>Lo pidió</Table.Th>
             <Table.Th w={190}>Material o servicio</Table.Th>

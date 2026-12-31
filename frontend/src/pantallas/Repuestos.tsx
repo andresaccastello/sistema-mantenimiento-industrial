@@ -12,6 +12,7 @@ import {
   vistaRepuestosVisible,
 } from '../lib/repuestos';
 import { TabRepuestos } from '../componentes/repuestos/TabRepuestos';
+import { TabReposicion } from '../componentes/repuestos/TabReposicion';
 import { TabPedidos } from '../componentes/repuestos/TabPedidos';
 import { TabProveedores } from '../componentes/repuestos/TabProveedores';
 import { TabRequerimientos } from '../componentes/compras/TabRequerimientos';
@@ -52,6 +53,7 @@ export function Repuestos() {
       <Tabs value={vista} onChange={handleCambiarVista}>
         <Tabs.List mb="md">
           <Tabs.Tab value="repuestos">Repuestos</Tabs.Tab>
+          <Tabs.Tab value="reposicion">Reposición</Tabs.Tab>
           {/* CO6, 1 (D-052): con el circuito, un pedido es un renglón de un requerimiento */}
           <Tabs.Tab value="pedidos">{comprasHabilitado ? 'Requerimientos' : 'Pedidos'}</Tabs.Tab>
           <Tabs.Tab value="proveedores">Proveedores</Tabs.Tab>
@@ -74,6 +76,8 @@ export function Repuestos() {
         <Tabs.Panel value="repuestos">
           <TabRepuestos filtros={filtros} onCambiarFiltros={handleCambiarFiltros} />
         </Tabs.Panel>
+
+        <Tabs.Panel value="reposicion">{vista === 'reposicion' && <TabReposicion />}</Tabs.Panel>
 
         <Tabs.Panel value="pedidos">
           {cargando ? (

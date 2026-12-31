@@ -13,6 +13,7 @@ import {
   accionReenvio,
   nombreArchivoSolicitud,
   proximoCambioReenvio,
+  rutaApiSolicitud,
   textoDatosEnvio,
   textoEnvioSolicitud,
   textoRenglones,
@@ -36,7 +37,7 @@ function CostoDelRequerimiento({ solicitud: s }: { solicitud: SolicitudCompraIte
   // Si no salió o se canceló, no se espera ninguna factura
   if (!llego && (s.cancelada || s.estado_envio !== 'ENVIADO')) return null;
   const enlace = costo.conEnlace && tienePermiso('REPUESTOS_GESTIONAR');
-  const destino = `/repuestos?vista=costos&intervencion=${s.intervencion_id}&por_revisar=1`;
+  const destino = `/repuestos?vista=costos${s.intervencion_id === null ? '' : `&intervencion=${s.intervencion_id}`}&por_revisar=1`;
   return (
     <Stack gap={2}>
       <Text size="sm" c={llego ? undefined : 'dimmed'} style={{ overflowWrap: 'anywhere' }}>
@@ -111,7 +112,7 @@ export function ListaSolicitudesCompra({ solicitudes, habilitado, titulo = 'Requ
   const descargar = async (s: SolicitudCompraItem) => {
     setBajando(s.id);
     try {
-      const { archivo } = await clienteApi.descargar(`/api/intervenciones/${s.intervencion_id}/solicitudes/${s.id}/csv`);
+      const { archivo } = await clienteApi.descargar(`${rutaApiSolicitud(s)}/csv`);
       guardarArchivo(nombreArchivoSolicitud(s.id), archivo);
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });

@@ -11,6 +11,7 @@ import {
   colorEstadoRenglon,
   numeroComprobante,
   resumenAsignaciones,
+  sinRepuesto,
   textoEstadoRenglon,
   textoNumeroRecibido,
   textoProveedorComprobante,
@@ -101,6 +102,8 @@ function ArticuloRenglon({ r }: { r: RenglonComprobanteCosto }) {
 
 function Intervenciones({ c }: { c: ComprobanteCostoItem }) {
   const { intervenciones, porRevisar } = resumenAsignaciones(c.renglones);
+  // CO7 (D-054): no suma en lo pendiente, pero se elige en "Revisar"
+  const sinDecir = sinRepuesto(c.renglones);
   return (
     <Group gap={6} wrap="wrap">
       {intervenciones.map((id) => (
@@ -113,6 +116,11 @@ function Intervenciones({ c }: { c: ComprobanteCostoItem }) {
       {porRevisar > 0 && (
         <Badge color="orange" variant="light" size="sm" tt="none">
           {porRevisar} por revisar
+        </Badge>
+      )}
+      {sinDecir > 0 && (
+        <Badge color="blue" variant="light" size="sm" tt="none">
+          Falta decir qué repuesto es
         </Badge>
       )}
     </Group>
@@ -147,11 +155,11 @@ function Renglones({ c, onRevisar }: { c: ComprobanteCostoItem; onRevisar?: Prop
                 <Button
                   size="xs"
                   mt={4}
-                  variant={r.asignacion.estado === 'PENDIENTE' ? 'light' : 'default'}
+                  variant={r.asignacion.estado === 'PENDIENTE' || r.asignacion.falta_repuesto ? 'light' : 'default'}
                   style={{ alignSelf: 'flex-start' }}
                   onClick={() => onRevisar(r, c)}
                 >
-                  {r.asignacion.estado === 'PENDIENTE' ? 'Revisar' : 'Cambiar'}
+                  {r.asignacion.estado === 'PENDIENTE' || r.asignacion.falta_repuesto ? 'Revisar' : 'Cambiar'}
                 </Button>
               )}
             </Stack>

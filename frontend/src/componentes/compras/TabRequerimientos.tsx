@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Alert, Anchor, Group, Pagination, Paper, SegmentedControl, Select, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Group, Pagination, Paper, SegmentedControl, Select, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconAlertCircle, IconPackage, IconSearch, IconSend } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
@@ -81,6 +81,12 @@ function Listado({ filtros, onCambiar }: { filtros: FiltrosRequerimientos; onCam
           w={esCelular ? '100%' : 320}
         />
       </Group>
+      {/* CO7, 2.4 */}
+      <Switch
+        label="Solo para stock"
+        checked={filtros.paraStock === true}
+        onChange={(e) => onCambiar({ paraStock: e.currentTarget.checked ? true : undefined, pagina: 1 })}
+      />
 
       {isLoading ? (
         <Stack gap="xs">

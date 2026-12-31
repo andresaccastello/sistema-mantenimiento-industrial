@@ -287,6 +287,18 @@ export function textoReenvio(
 // 1.7 y 1.8 Lo ya enviado
 // ---------------------------------------------------------------------------
 
+/** CO7 (D-054): la ruta de un requerimiento; el que es para stock no tiene intervención. */
+export function rutaApiSolicitud(s: Pick<SolicitudCompraItem, 'id' | 'intervencion_id'>): string {
+  return s.intervencion_id === null ? `/api/requerimientos/${s.id}` : `/api/intervenciones/${s.intervencion_id}/solicitudes/${s.id}`;
+}
+
+/** Lo mismo, de un pedido. Uno para stock siempre es de un requerimiento. */
+export function rutaApiPedido(p: Pick<PedidoBase, 'id' | 'intervencion_id' | 'solicitud'>): string {
+  return p.intervencion_id === null
+    ? `/api/requerimientos/${p.solicitud?.id}/pedidos/${p.id}`
+    : `/api/intervenciones/${p.intervencion_id}/pedidos/${p.id}`;
+}
+
 /** Un pedido ya mandado a compras: solo se editan la fecha esperada y la observación. */
 export function pedidoYaSolicitado(p: Pick<PedidoBase, 'solicitud'> | null | undefined): boolean {
   return Boolean(p?.solicitud);

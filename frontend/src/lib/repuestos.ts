@@ -134,12 +134,12 @@ export function validarCosto(valor: unknown): string | null {
   return null;
 }
 
-/** `costos`: la pestaña "Costos recibidos" (CO2, 5.1), solo con la función habilitada. */
-export type VistaRepuestos = 'repuestos' | 'pedidos' | 'proveedores' | 'costos';
+/** `reposicion`: qué falta y qué va a faltar (CO7, 1). `costos`: la pestaña "Costos recibidos" (CO2, 5.1), solo con la función habilitada. */
+export type VistaRepuestos = 'repuestos' | 'reposicion' | 'pedidos' | 'proveedores' | 'costos';
 
 /** Una vista válida, o 'repuestos'. */
 export function vistaRepuestos(valor: string | null | undefined): VistaRepuestos {
-  return valor === 'pedidos' || valor === 'proveedores' || valor === 'costos' ? valor : 'repuestos';
+  return valor === 'reposicion' || valor === 'pedidos' || valor === 'proveedores' || valor === 'costos' ? valor : 'repuestos';
 }
 
 /** CO2, 5.1: con la función apagada, "Costos recibidos" no existe y se ve la lista de repuestos. */

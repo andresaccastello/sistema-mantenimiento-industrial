@@ -21,6 +21,8 @@ export interface FiltrosRequerimientos {
   buscar: string;
   /** Desde 1. */
   pagina: number;
+  /** CO7, 2.4: solo los que son para reponer stock. */
+  paraStock?: true;
   /** El requerimiento abierto, o null en el listado. */
   abierto: number | null;
 }
@@ -32,6 +34,7 @@ export function leerFiltrosRequerimientos(params: URLSearchParams): FiltrosReque
     filtro,
     buscar: (params.get('buscar') ?? '').trim().slice(0, 100),
     pagina: parsearId(params.get('pagina')) ?? 1,
+    ...(params.get('stock') === '1' ? { paraStock: true as const } : {}),
     abierto: parsearId(params.get('req')),
   };
 }
@@ -40,6 +43,7 @@ export function escribirFiltrosRequerimientos(f: FiltrosRequerimientos): URLSear
   const params = new URLSearchParams({ vista: 'pedidos' });
   if (f.filtro !== 'FALTA_LLEGAR') params.set('filtro', f.filtro);
   if (f.buscar.trim() !== '') params.set('buscar', f.buscar.trim());
+  if (f.paraStock) params.set('stock', '1');
   if (f.pagina > 1) params.set('pagina', String(f.pagina));
   if (f.abierto !== null) params.set('req', String(f.abierto));
   return params;
@@ -53,12 +57,14 @@ export function rutaRequerimiento(numero: number): string {
 export function paramsRequerimientos(f: FiltrosRequerimientos, tamano: number): Record<string, string | number> {
   const params: Record<string, string | number> = { filtro: f.filtro, limit: tamano, offset: (f.pagina - 1) * tamano };
   if (f.buscar.trim() !== '') params.q = f.buscar.trim();
+  if (f.paraStock) params.para_stock = 'true';
   return params;
 }
 
 /** El listado vacío, según lo que se esté mirando. */
-export function textoSinRequerimientos(f: Pick<FiltrosRequerimientos, 'filtro' | 'buscar'>): string {
+export function textoSinRequerimientos(f: Pick<FiltrosRequerimientos, 'filtro' | 'buscar' | 'paraStock'>): string {
   if (f.buscar.trim() !== '') return 'No hay requerimientos con esa búsqueda.';
+  if (f.paraStock) return f.filtro === 'TODOS' ? 'Todavía no hay requerimientos para stock.' : 'No hay requerimientos para stock con ese filtro.';
   if (f.filtro === 'FALTA_LLEGAR') return 'No falta que llegue nada.';
   if (f.filtro === 'FALTA_FACTURA') return 'No falta ninguna factura.';
   return f.filtro === 'ATRASADOS' ? 'No hay requerimientos atrasados.' : 'Todavía no hay requerimientos.';
@@ -80,7 +86,8 @@ export function estadoMaterial(m: RequerimientoItem['material']): EstadoFila {
     case 'ESPERANDO':
       return { texto: 'Esperando', color: 'blue' };
     case 'PARTE':
-      return { texto: `Llegó una parte (${m.recibidos} de ${m.total})`, color: 'yellow' };
+      // CO7: para stock puede haber llegado una parte de un solo renglón
+      return { texto: m.recibidos === 0 ? 'Llegó una parte' : `Llegó una parte (${m.recibidos} de ${m.total})`, color: 'yellow' };
     case 'COMPLETO':
       return { texto: 'Completo', color: 'green' };
     default:

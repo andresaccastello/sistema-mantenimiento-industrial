@@ -21,6 +21,7 @@ import { ListaPedidos } from '../repuestos/ListaPedidos';
 import { ListaComprobantesCosto } from './ListaComprobantesCosto';
 import { ListaSolicitudesCompra } from './ListaSolicitudesCompra';
 import { ModalRevisarCosto } from './ModalRevisarCosto';
+import { RenglonesStock } from './RenglonesStock';
 
 /** 1.3: los renglones, con los mismos diálogos que en la intervención. */
 function Renglones({ r, intervencion }: { r: RequerimientoDetalle; intervencion: NonNullable<RequerimientoDetalle['intervencion']> }) {
@@ -99,6 +100,7 @@ export function DetalleRequerimiento({ numero, onVolver }: { numero: number; onV
               {r.creado_por ? `Lo pidió ${nombreCompleto(r.creado_por)} el ` : ''}
               {formatFechaHora(r.creado_en)}
             </Text>
+            {r.intervencion === null && <Text size="sm">Para reponer stock: no es de ninguna intervención.</Text>}
             {r.intervencion && (
               <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
                 <Anchor component={Link} to={`/intervenciones/${r.intervencion.id}`} size="sm">
@@ -109,15 +111,13 @@ export function DetalleRequerimiento({ numero, onVolver }: { numero: number; onV
               </Text>
             )}
           </Stack>
-          {r.intervencion && (
-            <Paper p="md" withBorder>
-              <Stack gap="md">
-                <Title order={4}>Materiales y servicios</Title>
-                <Renglones r={r} intervencion={r.intervencion} />
-                {r.solicitud && <ListaSolicitudesCompra solicitudes={[r.solicitud]} habilitado titulo="El mail a administración" />}
-              </Stack>
-            </Paper>
-          )}
+          <Paper p="md" withBorder>
+            <Stack gap="md">
+              <Title order={4}>{r.intervencion ? 'Materiales y servicios' : 'Repuestos'}</Title>
+              {r.intervencion ? <Renglones r={r} intervencion={r.intervencion} /> : <RenglonesStock pedidos={r.pedidos} />}
+              {r.solicitud && <ListaSolicitudesCompra solicitudes={[r.solicitud]} habilitado titulo="El mail a administración" />}
+            </Stack>
+          </Paper>
           <Comprobantes numero={numero} />
         </>
       )}

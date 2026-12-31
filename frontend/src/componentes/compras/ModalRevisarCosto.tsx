@@ -88,7 +88,7 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
     enabled: b.repuestoId !== null,
   });
   const repuesto = b.repuestoId !== null && elegido?.id === b.repuestoId ? elegido : null;
-  const ofreceCodigo = b.decision === 'ASIGNAR' && Boolean(r.articulo_codigo) && repuesto !== null && !repuesto.codigo_externo;
+  const ofreceCodigo = (b.decision === 'ASIGNAR' || (b.decision === 'STOCK' && b.tipoGasto === 'REPUESTOS')) && Boolean(r.articulo_codigo) && repuesto !== null && !repuesto.codigo_externo;
 
   // Con una sola sugerida y nada elegido, queda elegida. Si no coinciden, la elige la persona
   const unica = a.motivo_pendiente !== 'NO_COINCIDE' && sugeridas?.opciones.length === 1 ? sugeridas.opciones[0].id : null;
@@ -104,6 +104,23 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
     }
     return lista;
   }, [repuestos, a.repuesto]);
+
+  // CO7 (D-054): para stock, primero lo que pidió el requerimiento y después los demás que llevan stock
+  const paraStock = sugeridas?.para_stock;
+  const opcionesStock = useMemo(() => {
+    const nombre = (x: { codigo: string | null; nombre: string }) => (x.codigo ? `${x.codigo} · ${x.nombre}` : x.nombre);
+    const pedidos = paraStock?.repuestos ?? [];
+    const otros = (repuestos ?? []).filter((x) => x.lleva_stock && !pedidos.some((p) => p.id === x.id));
+    const items = (xs: { id: number; codigo: string | null; nombre: string }[]) => xs.map((x) => ({ value: String(x.id), label: nombre(x) }));
+    return [
+      { group: 'Del requerimiento', items: items(pedidos) },
+      { group: 'Otros con stock', items: items(otros) },
+    ].filter((g) => g.items.length > 0);
+  }, [repuestos, paraStock]);
+  const elegirDecision = (decision: BorradorDecision['decision']) => {
+    const unico = paraStock?.repuestos.length === 1 ? paraStock.repuestos[0].id : null;
+    cambiar({ decision, ...(decision === 'STOCK' && b.repuestoId === null && unico !== null ? { repuestoId: unico } : {}) });
+  };
 
   // 6.4: antes de confirmar, cómo queda el total. La API hace la cuenta y no guarda nada
   const cuerpo = cuerpoDecision({ ...b, guardarCodigo: b.guardarCodigo && ofreceCodigo });
@@ -135,6 +152,16 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
 
   const numero = textoNumeroRecibido(r);
   const puedeAutomatico = a.manual || a.motivo_pendiente === 'SIN_PROCESAR';
+  const aStock = paraStock !== undefined || b.decision === 'STOCK';
+
+  const guardarCodigo = ofreceCodigo && (
+    <Checkbox
+      label={`Guardar el código ${r.articulo_codigo} en el repuesto`}
+      description="La próxima vez se reconoce solo, y se unen los demás renglones con ese código."
+      checked={b.guardarCodigo}
+      onChange={(e) => cambiar({ guardarCodigo: e.currentTarget.checked })}
+    />
+  );
 
   return (
     <Stack gap="md">
@@ -165,11 +192,12 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
 
       <SegmentedControl
         fullWidth
-        orientation={puedeAutomatico ? 'vertical' : 'horizontal'}
+        orientation={puedeAutomatico || aStock ? 'vertical' : 'horizontal'}
         value={b.decision}
-        onChange={(v) => cambiar({ decision: v as BorradorDecision['decision'] })}
+        onChange={(v) => elegirDecision(v as BorradorDecision['decision'])}
         data={[
           { value: 'ASIGNAR', label: 'Es de una intervención' },
+          ...(aStock ? [{ value: 'STOCK', label: 'Es para stock' }] : []),
           { value: 'DESCARTAR', label: 'No corresponde' },
           ...(puedeAutomatico ? [{ value: 'AUTOMATICO', label: 'Volver a automático' }] : []),
         ]}
@@ -225,19 +253,41 @@ function Contenido({ renglon: r, comprobante: c, onCerrar }: Omit<Props, 'abiert
             clearable
             nothingFoundMessage="Ningún repuesto con ese texto"
           />
-          {ofreceCodigo && (
-            <Checkbox
-              label={`Guardar el código ${r.articulo_codigo} en el repuesto`}
-              description="La próxima vez se reconoce solo, y se unen los demás renglones con ese código."
-              checked={b.guardarCodigo}
-              onChange={(e) => cambiar({ guardarCodigo: e.currentTarget.checked })}
-            />
-          )}
+          {guardarCodigo}
           {repuesto?.lleva_stock && (
             <Text size="sm" c="dimmed">
               Es un repuesto con stock: si lo asignás a una intervención, el importe suma ahí.
             </Text>
           )}
+        </>
+      )}
+
+      {b.decision === 'STOCK' && (
+        <>
+          <Text size="sm" c="dimmed">
+            {paraStock ? `El requerimiento ${paraStock.requerimiento} es para reponer stock: no suma en ninguna intervención.` : 'No suma en ninguna intervención.'}
+          </Text>
+          <Select
+            label="Tipo de gasto"
+            data={TIPOS_GASTO_RECIBIDO.map((t) => ({ value: t, label: textoTipoGasto(t) }))}
+            value={b.tipoGasto}
+            onChange={(v) => v && cambiar({ tipoGasto: v as TipoGastoRecibido })}
+            allowDeselect={false}
+          />
+          {b.tipoGasto === 'REPUESTOS' && (
+            <Select
+              label="¿Qué repuesto es?"
+              description="Su último costo pasa a ser el de este renglón, si es el más nuevo."
+              placeholder="Buscar por código o nombre..."
+              data={opcionesStock}
+              value={b.repuestoId === null ? null : String(b.repuestoId)}
+              onChange={(v) => cambiar({ repuestoId: v === null ? null : Number(v), guardarCodigo: v !== null })}
+              searchable
+              required
+              nothingFoundMessage="Ningún repuesto con ese texto"
+            />
+          )}
+          {guardarCodigo}
         </>
       )}
 

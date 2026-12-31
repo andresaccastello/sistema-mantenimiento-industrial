@@ -25,11 +25,25 @@ import {
 } from '../../lib/repuestos';
 import { datosRealizacion, textoRealizacion } from '../../lib/servicios';
 import { ModalRecibirPedido } from './ModalRecibirPedido';
+import { ModalRecibirStock } from '../compras/ModalRecibirStock';
 import { ModalCancelarPedido } from './ModalCancelarPedido';
 
 export interface TabPedidosProps {
   filtros: FiltrosRepuestos;
   onCambiarFiltros: (parcial: Partial<FiltrosRepuestos>) => void;
+}
+
+/** De qué intervención es; CO7 (D-054): sin intervención, para stock. */
+function DeQue({ p }: { p: PedidoRepuestoItem }) {
+  if (p.intervencion_id === null) return <Text size="sm">Para stock</Text>;
+  return (
+    <Link to={`/intervenciones/${p.intervencion_id}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
+      <Text size="sm">
+        N.º {p.intervencion_id}
+        {p.maquina?.nombre ? ` · ${p.maquina.nombre}` : ''}
+      </Text>
+    </Link>
+  );
 }
 
 export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
@@ -135,12 +149,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
                       Proveedor: <FichaProveedor proveedor={p.proveedor} />
                     </Text>
                   )}
-                  <Link to={`/intervenciones/${p.intervencion_id}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
-                    <Text size="sm">
-                      N.º {p.intervencion_id}
-                      {p.maquina?.nombre ? ` · ${p.maquina.nombre}` : ''}
-                    </Text>
-                  </Link>
+                  <DeQue p={p} />
                   {estaAbierto ? (
                     <Group gap="xs" grow mt={4}>
                       {puedeRecibir(p) && (
@@ -219,15 +228,7 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
                       </Table.Td>
 
                       <Table.Td>
-                        <Link
-                          to={`/intervenciones/${p.intervencion_id}`}
-                          style={{ color: 'inherit', textDecoration: 'underline' }}
-                        >
-                          <Text size="sm">
-                            N.º {p.intervencion_id}
-                            {p.maquina?.nombre ? ` · ${p.maquina.nombre}` : ''}
-                          </Text>
-                        </Link>
+                        <DeQue p={p} />
                       </Table.Td>
 
                       <Table.Td>
@@ -288,12 +289,13 @@ export function TabPedidos({ filtros, onCambiarFiltros }: TabPedidosProps) {
 
       {/* Modales */}
       <ModalRecibirPedido
-        abierto={Boolean(pedidoParaRecibir)}
+        abierto={Boolean(pedidoParaRecibir?.intervencion)}
         onCerrar={() => setPedidoParaRecibir(null)}
-        pedido={pedidoParaRecibir}
+        pedido={pedidoParaRecibir?.intervencion ? pedidoParaRecibir : null}
         ocultarCostoYComprobante={comprasHabilitado}
-        estadoIntervencion={pedidoParaRecibir?.intervencion.estado}
+        estadoIntervencion={pedidoParaRecibir?.intervencion?.estado}
       />
+      <ModalRecibirStock pedido={pedidoParaRecibir?.intervencion === null ? pedidoParaRecibir : null} onCerrar={() => setPedidoParaRecibir(null)} />
 
       <ModalCancelarPedido
         abierto={Boolean(pedidoParaCancelar)}

@@ -172,13 +172,17 @@ const MOTIVO_PENDIENTE: Record<MotivoPendienteCosto, string> = {
 
 /** 6.3: a dónde fue un renglón: "Intervención N.º 57", "Por revisar: no tiene intervención", "Al stock" o "No corresponde". */
 export function textoEstadoRenglon(
-  a: Pick<AsignacionCosto, 'estado' | 'motivo_pendiente' | 'intervencion' | 'no_coincide'>
+  a: Pick<AsignacionCosto, 'estado' | 'motivo_pendiente' | 'intervencion' | 'no_coincide' | 'falta_repuesto'>
 ): string {
   if (a.estado === 'ASIGNADO') return a.intervencion ? `Intervención N.º ${a.intervencion.id}` : 'Asignado';
-  if (a.estado === 'STOCK') return 'Al stock';
+  if (a.estado === 'STOCK') return a.falta_repuesto ? 'Al stock, falta decir qué repuesto es' : 'Al stock';
   if (a.estado === 'DESCARTADO') return 'No corresponde';
   if (a.no_coincide) {
     const n = a.no_coincide;
+    // CO7 (D-054)
+    if (n.intervencion_requerimiento === null) {
+      return `Por revisar: dice N.º ${n.intervencion}, pero el requerimiento ${n.requerimiento} es para stock`;
+    }
     return `Por revisar: dice N.º ${n.intervencion}, pero el requerimiento ${n.requerimiento} es de la N.º ${n.intervencion_requerimiento}`;
   }
   return a.motivo_pendiente ? `Por revisar: ${MOTIVO_PENDIENTE[a.motivo_pendiente]}` : 'Por revisar';
@@ -208,6 +212,11 @@ export function resumenAsignaciones(renglones: Array<Pick<RenglonComprobanteCost
     intervenciones: [...new Set(ids)].sort((a, b) => a - b),
     porRevisar: renglones.filter((r) => r.asignacion.estado === 'PENDIENTE').length,
   };
+}
+
+/** CO7 (D-054): cuántos fueron al stock sin decir qué repuesto son. No frenan nada, pero se eligen en "Revisar". */
+export function sinRepuesto(renglones: Array<Pick<RenglonComprobanteCosto, 'asignacion'>>): number {
+  return renglones.filter((r) => r.asignacion.falta_repuesto).length;
 }
 
 /** 6.2: "Faltan llegar los costos de 2 repuestos"; vacío si no falta ninguno. */
@@ -349,7 +358,8 @@ export function textoReparto(
 
 /** 6.4: lo que se va eligiendo en "Revisar". */
 export interface BorradorDecision {
-  decision: 'ASIGNAR' | 'DESCARTAR' | 'AUTOMATICO';
+  /** `STOCK`, solo si su requerimiento es para stock (CO7). */
+  decision: 'ASIGNAR' | 'STOCK' | 'DESCARTAR' | 'AUTOMATICO';
   /** La sugerida elegida. */
   intervencionId: number | null;
   /** Buscando por número: lo que se escribió. */
@@ -367,7 +377,8 @@ export function decisionInicial(r: Pick<RenglonComprobanteCosto, 'asignacion' | 
   const delRenglon = a.motivo_pendiente === 'NO_COINCIDE' ? null : r.intervencion_id;
   const propia = a.intervencion && !a.intervencion.eliminada ? a.intervencion.id : delRenglon;
   return {
-    decision: 'ASIGNAR',
+    // Lo de un requerimiento para stock fue al stock sin intervención (D-054)
+    decision: a.estado === 'STOCK' && a.intervencion === null && propia === null ? 'STOCK' : 'ASIGNAR',
     intervencionId: propia,
     otra: false,
     numero: '',
@@ -384,6 +395,17 @@ export function cuerpoDecision(b: BorradorDecision): CuerpoDecisionCosto | null 
   if (b.decision === 'DESCARTAR') {
     const motivo = b.motivo.trim();
     return motivo.length >= 5 ? { decision: 'DESCARTAR', motivo } : null;
+  }
+  if (b.decision === 'STOCK') {
+    // Un flete o un servicio no lleva repuesto
+    const repuestoId = b.tipoGasto === 'REPUESTOS' ? b.repuestoId : null;
+    if (b.tipoGasto === 'REPUESTOS' && repuestoId === null) return null;
+    return {
+      decision: 'STOCK',
+      tipo_gasto: b.tipoGasto,
+      repuesto_id: repuestoId,
+      ...(b.guardarCodigo && repuestoId !== null ? { guardar_codigo: true } : {}),
+    };
   }
   const intervencionId = b.otra ? parsearId(b.numero) : b.intervencionId;
   if (intervencionId === null) return null;
