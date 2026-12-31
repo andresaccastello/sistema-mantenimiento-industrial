@@ -75,7 +75,7 @@ interface Comprobante {
   renglones: Renglon[];
 }
 
-test('Etapa CO7 — Reponer stock (ST-01 a ST-12)', async (t) => {
+test('Etapa CO7 — Reponer stock (ST-01 a ST-13)', async (t) => {
   let client = await pool.connect();
 
   const suf = Date.now();
@@ -737,6 +737,27 @@ test('Etapa CO7 — Reponer stock (ST-01 a ST-12)', async (t) => {
       assert.deepStrictEqual([r.asignacion.estado, r.asignacion.intervencion.id, 'falta_repuesto' in r.asignacion], ['ASIGNADO', int, false]);
       const pedidoInt = (await ok(ver(req))).pedidos[0];
       assert.ok(!('recepcion' in pedidoInt));
+    });
+
+    // =========================================================================
+    await t.test('ST-13: Usar un repuesto que lleva stock no pide el motivo; en los demás sigue igual', async () => {
+      const con = await crearRepuesto({ stock_inicial: 5, costo_unitario: 30 });
+      const sin = await crearRepuesto({ lleva_stock: false });
+      const int = await crearIntervencion();
+      const usar = (body: Record<string, unknown>) => pedir('POST', url(int, 'repuestos'), A.token, { cantidad: 1, ...body });
+      const usado = await ok(usar({ repuesto_id: con }), 201);
+      assert.deepStrictEqual([usado.motivo_sin_pedido, usado.movio_stock, usado.costo_por_recibir], [null, true, false]);
+      assert.strictEqual((await ficha(con)).hay, 4);
+      // Si viene, se valida y se guarda como antes
+      await falla(usar({ repuesto_id: con, motivo_sin_pedido: 'CUALQUIERA' }), 422, 'DATOS_INVALIDOS');
+      assert.strictEqual((await ok(usar({ repuesto_id: con, motivo_sin_pedido: 'YA_DISPONIBLE' }), 201)).motivo_sin_pedido, 'YA_DISPONIBLE');
+      // Sin el motivo, el stock se controla igual
+      await falla(usar({ repuesto_id: con, cantidad: 4 }), 409, 'STOCK_INSUFICIENTE');
+      assert.strictEqual((await ficha(con)).hay, 3);
+      await falla(usar({ repuesto_id: sin }), 422, 'MOTIVO_SIN_PEDIDO_REQUERIDO');
+      assert.strictEqual((await ok(usar({ repuesto_id: sin, motivo_sin_pedido: 'COMPRA_URGENTE' }), 201)).motivo_sin_pedido, 'COMPRA_URGENTE');
+      const usos = (await client.query('SELECT count(*)::int AS n FROM intervencion_repuestos WHERE intervencion_id = $1', [int])).rows[0].n;
+      assert.strictEqual(usos, 3);
     });
 
     // =========================================================================

@@ -89,7 +89,7 @@ Historial de costos unitarios de cada repuesto según alta, edición, ingreso, c
 ### intervencion_repuestos
 Detalle de repuestos consumidos en una intervención, con soporte para anulación y devolución.
 
-- `motivo_sin_pedido` (`VARCHAR(14)` nula, migración 034, D-046): por qué se cargó a mano, sin requerimiento: `YA_DISPONIBLE`, `COMPRA_URGENTE` u `OTRO` (con `CHECK`). Nulo en los usos que vienen de recibir un pedido o de marcar una tarea.
+- `motivo_sin_pedido` (`VARCHAR(14)` nula, migración 034, D-046): por qué se cargó a mano, sin requerimiento: `YA_DISPONIBLE`, `COMPRA_URGENTE` u `OTRO` (con `CHECK`). Nulo en los usos que vienen de recibir un pedido o de marcar una tarea, y opcional en los repuestos que llevan stock (D-054).
 - `costo_por_recibir` (booleano, `false` por omisión, migración 036, D-048): el costo del uso llega del sistema contable, en un renglón asignado a la intervención. Con la marca, `costo_unitario_aplicado` es 0 (con `CHECK`).
 
 ### intervencion_costos

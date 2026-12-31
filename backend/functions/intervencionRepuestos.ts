@@ -440,6 +440,7 @@ intervencionRepuestosApp.post('/:id/repuestos', async (c) => {
 
     // CO1, 8.3: con la función habilitada y la intervención abierta, cargarlo a mano dice por qué.
     // En una FINALIZADA no se pide (la corrección ya lleva su motivo); con la función apagada, es opcional.
+    // CO7 (D-054): tampoco si el repuesto lleva stock, porque sale del depósito.
     const motivoSinPedido = validarMotivoSinPedido(body.motivo_sin_pedido);
     if (motivoSinPedido === 'OTRO' && !observacion) {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Con el motivo «Otro», contá en la observación por qué', {
@@ -448,12 +449,16 @@ intervencionRepuestosApp.post('/:id/repuestos', async (c) => {
     }
     const abierta = intervencion.estado === 'EN_PROCESO' || intervencion.estado === 'EN_ESPERA_REPUESTOS';
     if (motivoSinPedido === null && abierta && (await estadoCompras(client)).habilitado) {
-      throw new ErrorNegocio(
-        422,
-        'MOTIVO_SIN_PEDIDO_REQUERIDO',
-        'Para cargarlo sin requerimiento, elegí el motivo: ya lo tenía mantenimiento, se compró de urgencia u otro',
-        { campo: 'motivo_sin_pedido' }
-      );
+      // FOR UPDATE, como registrarConsumo: que no deje de llevar stock entre esto y el uso
+      const rep = await client.query('SELECT lleva_stock FROM repuestos WHERE id = $1 FOR UPDATE', [repuestoId]);
+      if (rep.rows[0]?.lleva_stock !== true) {
+        throw new ErrorNegocio(
+          422,
+          'MOTIVO_SIN_PEDIDO_REQUERIDO',
+          'Para cargarlo sin requerimiento, elegí el motivo: ya lo tenía mantenimiento, se compró de urgencia u otro',
+          { campo: 'motivo_sin_pedido' }
+        );
+      }
     }
 
     // 4. Registrar el consumo: stock, costos y auditoría

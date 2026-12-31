@@ -75,9 +75,13 @@ Para la empresa que tiene un depósito de repuestos: ver **qué falta y qué va 
 
 4.5. **El uso toma el último costo que haya al usarlo.** Si se usa antes de que llegue la factura, lleva el anterior: no se recalcula. Se dice en la ayuda de la pantalla.
 
+4.6. **Usar un repuesto que lleva stock no pide el motivo** de cargar sin requerimiento: sale del depósito. En los que no llevan stock sigue igual (CO1, 8.3).
+
 ## 5. Lo que no entra
 
 La carga inicial desde el contable, varios depósitos, ubicaciones, lotes, stock valorizado y órdenes de compra. Quedan en la tesis como mejoras futuras.
+
+**Pendiente, para otra etapa:** que el aviso de "Stock bajo" diga si ya hay algo pedido.
 
 ## 6. Pruebas
 
@@ -95,8 +99,9 @@ La carga inicial desde el contable, varios depósitos, ubicaciones, lotes, stock
 | ST-10 | Permisos y sectores: un requerimiento para stock lo ve quien gestiona repuestos |
 | ST-11 | Sin ningún repuesto con stock: la pestaña explica para qué sirve, y nada más cambia |
 | ST-12 | La consulta no hace una vuelta a la base por repuesto |
+| ST-13 | Usar un repuesto que lleva stock no pide el motivo; en los demás sigue igual |
 
-Suites: las de compras, repuestos, stock, costos, preventivos, calendario y reportes, `test:correo`, `test:front`, typecheck y build. Pantallas a 390×844 y 1440×900, en claro y oscuro. **No se corre `test:todo`.** Las pruebas existentes que haya que cambiar se preguntan antes, por ID. Autorizadas: **P-27** (de 3 s a 10 s, en su propio commit) y **CW-13**.
+Suites: las de compras, repuestos, stock, costos, preventivos, calendario y reportes, `test:correo`, `test:front`, typecheck y build. Pantallas a 390×844 y 1440×900, en claro y oscuro. **No se corre `test:todo`.** Las pruebas existentes que haya que cambiar se preguntan antes, por ID. Autorizadas: **P-27** (de 3 s a 10 s, en su propio commit), **CW-13** y **M34-02** (`intervencion_id` acepta nulos).
 
 ## 7. Entrega
 

@@ -28,7 +28,7 @@ import {
   paramsRequerimientos,
   textoSinRequerimientos,
 } from './requerimientos';
-import { rutaApiPedido, rutaApiSolicitud } from './solicitudesCompra';
+import { pideMotivoDelRepuesto, rutaApiPedido, rutaApiSolicitud } from './solicitudesCompra';
 
 // Etapa CO7 (D-054): la reposición y los requerimientos para stock
 
@@ -202,5 +202,14 @@ describe('FE-262: la factura de un requerimiento para stock', () => {
     assert.deepEqual(cuerpoDecision({ ...b, repuestoId: 3, tipoGasto: 'TRANSPORTE' }), { decision: 'STOCK', tipo_gasto: 'TRANSPORTE', repuesto_id: null });
     // Al stock por una intervención: sigue abriendo como siempre
     assert.equal(decisionInicial({ asignacion: asignacion({ intervencion: { id: 57, eliminada: false } }), intervencion_id: 57 }).decision, 'ASIGNAR');
+  });
+});
+
+describe('FE-263: usar un repuesto que lleva stock no pide el motivo', () => {
+  it('sale del depósito; en los que no llevan stock sigue igual', () => {
+    assert.equal(pideMotivoDelRepuesto(true, { lleva_stock: true }), false);
+    assert.equal(pideMotivoDelRepuesto(true, { lleva_stock: false }), true);
+    assert.equal(pideMotivoDelRepuesto(true, undefined), false, 'Todavía no se eligió');
+    assert.equal(pideMotivoDelRepuesto(false, { lleva_stock: false }), false, 'Finalizada, o con el circuito apagado');
   });
 });

@@ -15,7 +15,7 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { CuerpoConsumo, IntervencionTareasRespuesta, MotivoSinPedido, RepuestoOpcion } from '../../api/tipos';
 import { tareaConPrevisto, textoRepuestoPrevisto } from '../../lib/previstos';
-import { MOTIVOS_SIN_PEDIDO, errorMotivoSinPedido } from '../../lib/solicitudesCompra';
+import { MOTIVOS_SIN_PEDIDO, errorMotivoSinPedido, pideMotivoDelRepuesto } from '../../lib/solicitudesCompra';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError, mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
@@ -80,6 +80,7 @@ export function ModalConsumo({
   });
 
   const repuestoElegido = opcionesRepuestos?.find((r) => String(r.id) === repuestoId);
+  const pideMotivo = pideMotivoDelRepuesto(pideMotivoSinPedido, repuestoElegido);
 
   // CO1, 8.4: si está previsto en una tarea sin hacer, se avisa sin frenar: al marcarla se cuenta otra vez
   const { data: tareas } = useQuery<IntervencionTareasRespuesta>({
@@ -167,7 +168,7 @@ export function ModalConsumo({
       }
     }
 
-    if (pideMotivoSinPedido) {
+    if (pideMotivo) {
       const errSP = errorMotivoSinPedido(motivoSinPedido, observacion);
       if (errSP) {
         setErrorSinPedido(errSP);
@@ -191,7 +192,7 @@ export function ModalConsumo({
       if (esFinalizada) {
         payload.motivo = motivo.trim();
       }
-      if (pideMotivoSinPedido && motivoSinPedido) {
+      if (pideMotivo && motivoSinPedido) {
         payload.motivo_sin_pedido = motivoSinPedido;
       }
 
@@ -270,7 +271,7 @@ export function ModalConsumo({
             </Text>
           )}
 
-          {pideMotivoSinPedido && (
+          {pideMotivo && (
             <Select
               label="¿Por qué se carga sin requerimiento?"
               placeholder="Elegí el motivo"
@@ -287,8 +288,8 @@ export function ModalConsumo({
 
           <Textarea
             label="Observación"
-            placeholder={pideMotivoSinPedido && motivoSinPedido === 'OTRO' ? 'Contá por qué' : 'Opcional'}
-            required={pideMotivoSinPedido && motivoSinPedido === 'OTRO'}
+            placeholder={pideMotivo && motivoSinPedido === 'OTRO' ? 'Contá por qué' : 'Opcional'}
+            required={pideMotivo && motivoSinPedido === 'OTRO'}
             rows={2}
             value={observacion}
             onChange={(e) => {

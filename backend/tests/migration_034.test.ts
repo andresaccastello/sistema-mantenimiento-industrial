@@ -58,7 +58,8 @@ test('Migración 034 — Solicitudes de compra (M34-01 a M34-04)', async (t) => 
         ]
       );
       const nulas = cols.filter((c) => c.is_nullable === 'YES').map((c) => c.column_name).sort();
-      assert.deepStrictEqual(nulas, ['enviado_en', 'observacion', 'proximo_intento_en', 'responder_a', 'ultimo_error']);
+      // intervencion_id: desde la 040, un requerimiento para stock no tiene intervención (D-054)
+      assert.deepStrictEqual(nulas, ['enviado_en', 'intervencion_id', 'observacion', 'proximo_intento_en', 'responder_a', 'ultimo_error']);
       assert.match(cols.find((c) => c.column_name === 'estado_envio').column_default, /PENDIENTE/);
       assert.strictEqual(cols.find((c) => c.column_name === 'observacion').character_maximum_length, 500);
 

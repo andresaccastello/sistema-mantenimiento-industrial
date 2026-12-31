@@ -331,6 +331,11 @@ export function pideMotivoSinPedido(habilitado: boolean, estadoIntervencion: str
   return habilitado && (estadoIntervencion === 'EN_PROCESO' || estadoIntervencion === 'EN_ESPERA_REPUESTOS');
 }
 
+/** CO7 (D-054): lo que lleva stock sale del depósito, y no se pregunta. Hasta elegir el repuesto, tampoco. */
+export function pideMotivoDelRepuesto(pide: boolean, repuesto: { lleva_stock: boolean } | undefined): boolean {
+  return pide && repuesto !== undefined && !repuesto.lleva_stock;
+}
+
 /** El error del motivo, o null: sin motivo, o con "Otro" sin observación. */
 export function errorMotivoSinPedido(motivo: MotivoSinPedido | null, observacion: string): string | null {
   if (!motivo) return 'Elegí por qué se carga sin requerimiento.';
