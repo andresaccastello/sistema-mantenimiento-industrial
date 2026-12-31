@@ -49,7 +49,7 @@ export function horasDelCuerpo(valor: unknown): number | null {
   return horas;
 }
 
-function fechaDelCuerpo(valor: unknown): string | null {
+export function fechaDelCuerpo(valor: unknown): string | null {
   if (!presente(valor)) return null;
   const f = typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor) ? new Date(`${valor}T00:00:00Z`) : null;
   if (f === null || Number.isNaN(f.getTime()) || f.toISOString().slice(0, 10) !== valor) {
@@ -103,6 +103,55 @@ export function autorizarHoras(usuario: UsuarioVisibilidad, intervencion: { esta
   if (!permisosCostos(usuario, intervencion).puede_registrar) {
     throw new ErrorNegocio(403, 'PERMISO_INSUFICIENTE', 'No tiene permiso para cargar horas en esta intervención');
   }
+}
+
+const SQL_ZONA = `COALESCE((SELECT zona_horaria FROM configuracion_sistema WHERE id = 1), 'America/Argentina/Buenos_Aires')`;
+const SQL_DIA = (instante: string) => `TO_CHAR(${instante} AT TIME ZONE ${SQL_ZONA}, 'YYYY-MM-DD')`;
+
+/**
+ * CO6, 4: corrige quién hizo un servicio ya realizado y cuándo. `quien` y `fecha` en null: queda lo que hay.
+ * Devuelve lo de antes y lo de ahora, para el historial; null si no cambió nada.
+ */
+export async function corregirRealizacion(
+  client: pg.PoolClient,
+  d: { pedidoId: number; quien: QuienHizo | null; fecha: string | null; usuarioId: number }
+): Promise<{ antes: string; ahora: string } | null> {
+  const leer = async () =>
+    (
+      await client.query(
+        `SELECT COALESCE(pr.realizado_por_texto, p.nombre) AS quien, ${SQL_DIA('pr.recibido_en')} AS fecha,
+                TO_CHAR(hoy_instalacion(), 'YYYY-MM-DD') AS hoy
+         FROM pedidos_repuesto pr LEFT JOIN proveedores p ON p.id = pr.realizado_por_id WHERE pr.id = $1`,
+        [d.pedidoId]
+      )
+    ).rows[0];
+  const antes = await leer();
+  if (d.fecha !== null && d.fecha > antes.hoy) {
+    throw new ErrorNegocio(422, 'FECHA_INCOHERENTE', 'La fecha del trabajo no puede estar en el futuro');
+  }
+  if (d.quien !== null) {
+    await client.query('UPDATE pedidos_repuesto SET realizado_por_id = $1, realizado_por_texto = $2 WHERE id = $3', [
+      d.quien.id,
+      d.quien.id === null ? d.quien.nombre : null,
+      d.pedidoId,
+    ]);
+  }
+  if (d.fecha !== null && d.fecha !== antes.fecha) {
+    await client.query(
+      `UPDATE pedidos_repuesto
+       SET recibido_en = CASE WHEN $1::date = hoy_instalacion() THEN NOW() ELSE ($1::date + TIME '12:00') AT TIME ZONE ${SQL_ZONA} END
+       WHERE id = $2`,
+      [d.fecha, d.pedidoId]
+    );
+  }
+  const ahora = await leer();
+  const texto = (x: { quien: string | null; fecha: string }) => `${x.quien ?? 'sin decir quién'}, ${x.fecha.split('-').reverse().join('/')}`;
+  if (texto(antes) === texto(ahora)) return null;
+  await client.query('UPDATE pedidos_repuesto SET actualizado_por_usuario_id = $1, actualizado_en = NOW() WHERE id = $2', [
+    d.usuarioId,
+    d.pedidoId,
+  ]);
+  return { antes: texto(antes), ahora: texto(ahora) };
 }
 
 /** El renglón de horas del servicio: mano de obra de un tercero, sin importe (D-048). */

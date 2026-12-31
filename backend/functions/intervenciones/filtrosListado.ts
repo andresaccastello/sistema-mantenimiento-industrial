@@ -93,6 +93,12 @@ export async function armarFiltrosListado(
     responsableIdFiltro = parsed;
   }
 
+  // CO6, 4.2 (D-053): las mixtas aparecen en los dos, porque participaron los dos
+  const ejecucionParam = c.req.query('ejecucion')?.trim();
+  if (ejecucionParam && ejecucionParam !== 'INTERNA' && ejecucionParam !== 'EXTERNA') {
+    throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'El parámetro ejecucion debe ser INTERNA o EXTERNA');
+  }
+
   const miasParam = c.req.query('mias');
   const filtrarMias = miasParam === 'true';
 
@@ -169,6 +175,11 @@ export async function armarFiltrosListado(
   if (responsableIdFiltro !== null) {
     params.push(responsableIdFiltro);
     conditions.push(`i.responsable_usuario_id = $${params.length}`);
+  }
+
+  if (ejecucionParam) {
+    params.push([ejecucionParam, 'MIXTA']);
+    conditions.push(`i.ejecucion = ANY($${params.length})`);
   }
 
   if (filtrarMias) {

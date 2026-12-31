@@ -29,6 +29,7 @@ import { validarFechaFalla } from './intervenciones/fechas.ts';
 import { armarFiltrosListado } from './intervenciones/filtrosListado.ts';
 import { CAMPO_COSTO_RECIBIDO } from './compras/asignacion.ts';
 import { sinImporte } from './compras/asignarCostos.ts';
+import { estadoCompras } from './compras/comun.ts';
 import { mandarSolicitud, solicitudAlFinalizar } from './compras/crearSolicitud.ts';
 
 const intervencionesApp = new Hono();
@@ -412,6 +413,19 @@ intervencionesApp.get('/', requirePermission('INTERVENCIONES_VER'), async (c) =>
 intervencionesApp.get('/exportar', requirePermission('INTERVENCIONES_VER'), exportarIntervenciones);
 
 /**
+ * CO6, 4.1: si al pasar a la espera lo único abierto eran servicios. Un pedido estaba abierto si ya existía y
+ * sigue abierto o se cerró después: su último cambio es posterior.
+ */
+const SQL_ESPERA_SERVICIO = `(
+  h.estado_nuevo = 'EN_ESPERA_REPUESTOS'
+  AND COALESCE((
+    SELECT bool_and(pe.tipo = 'SERVICIO') FROM pedidos_repuesto pe
+    WHERE pe.intervencion_id = h.intervencion_id AND pe.creado_en <= h.cambiado_en
+      AND (pe.estado IN ('PENDIENTE', 'PEDIDO') OR pe.actualizado_en > h.cambiado_en)
+  ), FALSE)
+)`;
+
+/**
  * 7.3 GET /api/intervenciones/:id
  * Consulta de detalle: fuera de alcance devuelve 404 INTERVENCION_NO_ENCONTRADA.
  * Historial ordenado por cambiado_en ASC, id ASC.
@@ -485,13 +499,17 @@ intervencionesApp.get('/:id', requirePermission('INTERVENCIONES_VER'), async (c)
     // Historial de cambios de estado ordenado por cambiado_en ASC, id ASC
     const resHistorial = await pool.query(
       `SELECT h.id, h.estado_anterior, h.estado_nuevo, h.observacion, h.cambiado_en, h.fecha_efectiva,
-              u.id AS usuario_id, u.legajo AS usuario_legajo, u.nombre AS usuario_nombre, u.apellido AS usuario_apellido
+              u.id AS usuario_id, u.legajo AS usuario_legajo, u.nombre AS usuario_nombre, u.apellido AS usuario_apellido,
+              ${SQL_ESPERA_SERVICIO} AS espera_servicio
        FROM historial_estados_intervencion h
        JOIN usuarios u ON h.cambiado_por_usuario_id = u.id
        WHERE h.intervencion_id = $1
        ORDER BY h.cambiado_en ASC, h.id ASC`,
       [id]
     );
+
+    // CO6, 4.1: "Esperando un servicio", solo con el circuito de compras
+    const dicenServicio = resHistorial.rows.some((h) => h.espera_servicio) && (await estadoCompras()).habilitado;
 
     // Períodos de detención
     const resPeriodos = await pool.query(
@@ -617,6 +635,7 @@ intervencionesApp.get('/:id', requirePermission('INTERVENCIONES_VER'), async (c)
           nombre: h.usuario_nombre,
           apellido: h.usuario_apellido ?? null,
         },
+        ...(dicenServicio && h.espera_servicio ? { espera: 'SERVICIO' as const } : {}),
       })),
       periodos_detencion: resPeriodos.rows.map((p) => ({
         id: Number(p.id),
@@ -955,6 +974,7 @@ intervencionesApp.post('/:id/finalizar', async (c) => {
         fecha_finalizacion: body.fecha_finalizacion,
         trabajo_realizado: body.trabajo_realizado,
         ejecucion: body.ejecucion,
+        servicio_nuevo: Array.isArray(body.servicios_realizados) && body.servicios_realizados.length > 0,
         observacion: body.observacion,
         maquina_recuperada: body.maquina_recuperada,
         fecha_recuperacion: body.fecha_recuperacion,
@@ -998,6 +1018,7 @@ const resolverAhoraHandler = async (c: any) => {
         fecha_finalizacion: body.fecha_finalizacion,
         trabajo_realizado: body.trabajo_realizado,
         ejecucion: body.ejecucion,
+        servicio_nuevo: Array.isArray(body.servicios_realizados) && body.servicios_realizados.length > 0,
         observacion: body.observacion,
         maquina_recuperada: body.maquina_recuperada,
         fecha_recuperacion: body.fecha_recuperacion,

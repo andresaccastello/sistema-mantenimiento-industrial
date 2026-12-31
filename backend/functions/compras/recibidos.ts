@@ -166,13 +166,26 @@ export interface CostoDeSolicitud {
   por_revisar: number;
 }
 
+/**
+ * D-050: los renglones recibidos `cr` (con su asignación `a`) que son del requerimiento `s`. Uno por revisar
+ * puede no tener intervención: cuenta por su número de requerimiento.
+ */
+const SQL_RENGLON_DEL_REQUERIMIENTO = `cr.requerimiento = s.id
+       AND (a.estado = 'PENDIENTE' AND (a.intervencion_id IS NULL OR a.intervencion_id = s.intervencion_id)
+            OR a.estado IN ('ASIGNADO', 'STOCK') AND a.intervencion_id = s.intervencion_id)`;
+
+/** CO6, 1.2: del requerimiento `s` no llegó ninguna factura, ni hay una por revisar. */
+export const SQL_SIN_FACTURA = `NOT EXISTS (
+    SELECT 1 FROM comprobante_renglones cr JOIN renglon_asignaciones a ON a.renglon_id = cr.id
+    WHERE ${SQL_RENGLON_DEL_REQUERIMIENTO}
+  )`;
+
 /** El costo de cada requerimiento, por su número. Los que no tienen nada también están. */
 export async function costosDeSolicitudes(db: Db, ids: number[], veCostos: boolean): Promise<Map<number, CostoDeSolicitud>> {
   const costos = new Map<number, CostoDeSolicitud>(
     ids.map((id) => [id, { comprobantes: [], total: veCostos ? 0 : null, por_revisar: 0 }])
   );
   if (ids.length === 0) return costos;
-  // Uno por revisar puede no tener intervención: cuenta por su número de requerimiento
   const r = await db.query(
     `SELECT s.id AS solicitud_id, c.id, c.tipo, c.letra, c.punto_venta, c.numero,
             count(*) FILTER (WHERE a.estado = 'PENDIENTE')::int AS por_revisar,
@@ -184,8 +197,7 @@ export async function costosDeSolicitudes(db: Db, ids: number[], veCostos: boole
      JOIN comprobantes_costo c ON c.id = cr.comprobante_id
      JOIN renglon_asignaciones a ON a.renglon_id = cr.id
      WHERE s.id = ANY($1::bigint[])
-       AND (a.estado = 'PENDIENTE' AND (a.intervencion_id IS NULL OR a.intervencion_id = s.intervencion_id)
-            OR a.estado IN ('ASIGNADO', 'STOCK') AND a.intervencion_id = s.intervencion_id)
+       AND ${SQL_RENGLON_DEL_REQUERIMIENTO}
      GROUP BY s.id, c.id
      ORDER BY c.fecha, c.id`,
     [ids]

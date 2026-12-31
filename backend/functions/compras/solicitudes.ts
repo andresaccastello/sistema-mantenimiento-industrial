@@ -62,7 +62,7 @@ async function intervencionVisible(id: number, usuario: UsuarioVisibilidad): Pro
   };
 }
 
-const SQL_SOLICITUD = `
+export const SQL_SOLICITUD = `
   SELECT s.id, s.intervencion_id, s.estado_envio, s.intentos, s.enviado_en, s.destino, s.observacion, s.creado_en,
          u.id AS u_id, u.nombre AS u_nombre, u.apellido AS u_apellido,
          (SELECT count(*)::int FROM pedidos_repuesto pr WHERE pr.solicitud_id = s.id) AS renglones,
@@ -75,7 +75,7 @@ const SQL_SOLICITUD = `
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 /** Una solicitud, sin el texto ni el CSV. `puedeReenviarla`: habilitada, gestiona y en un estado que lo permite. */
-function armarSolicitud(row: any, puedeReenviarla: boolean, costo: CostoDeSolicitud) {
+export function armarSolicitud(row: any, puedeReenviarla: boolean, costo: CostoDeSolicitud) {
   const cancelada = Boolean(row.cancelada);
   return {
     id: Number(row.id),

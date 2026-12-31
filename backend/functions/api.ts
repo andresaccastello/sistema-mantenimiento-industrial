@@ -17,6 +17,7 @@ import { enviarAlTerminar } from './avisos/envioAlMomento.ts';
 import proveedoresApp from './proveedores.ts';
 import repuestosApp from './repuestos.ts';
 import pedidosRepuestoApp from './pedidosRepuesto.ts';
+import requerimientosApp from './compras/requerimientos.ts';
 import costosApp from './costos.ts';
 import planesApp from './planes.ts';
 import medidoresApp from './medidores.ts';
@@ -60,6 +61,7 @@ app.route('/api/plantas', plantasApp);
 app.route('/api/proveedores', proveedoresApp);
 app.route('/api/repuestos', repuestosApp);
 app.route('/api/pedidos-repuesto', pedidosRepuestoApp);
+app.route('/api/requerimientos', requerimientosApp);
 // CO2b: antes que los costos recibidos, que piden sesión; esta se autentica con su secreto
 app.route('/api/costos-recibidos/entrada', entradaCostosApp);
 app.route('/api/costos-recibidos', costosRecibidosApp);

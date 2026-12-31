@@ -24,6 +24,8 @@ export interface DatosMail {
   intervencion: number;
   maquinaCodigo: string | null;
   maquinaNombre: string;
+  /** CO6, 4.1: para qué es: la falla, o el trabajo de una preventiva. */
+  trabajo?: { preventivo: boolean; descripcion: string };
   sector: string;
   solicitante: string;
   /** Con email, la respuesta al mail le llega a quien lo pidió. */
@@ -71,6 +73,23 @@ export function textoRealizado(t: TrabajoRealizado, descripcion: string): string
   return `${cuando}: ${descripcion}${/[.!?]$/.test(descripcion) ? '' : '.'}`;
 }
 
+/** CO6, 4.1: "Requerimiento de servicio", según todos sus renglones. */
+export function nombreRequerimiento(renglones: readonly { tipo: 'MATERIAL' | 'SERVICIO' }[]): string {
+  const servicios = renglones.some((r) => r.tipo === 'SERVICIO');
+  if (!servicios) return 'Requerimiento de materiales';
+  return renglones.some((r) => r.tipo === 'MATERIAL') ? 'Requerimiento de materiales y servicios' : 'Requerimiento de servicio';
+}
+
+const MAXIMO_TRABAJO = 300;
+
+/** "Falla: Pierde aceite", en un solo renglón y cortada en 300 caracteres. */
+function textoTrabajo(t: NonNullable<DatosMail['trabajo']>): string {
+  const d = t.descripcion.replace(/\s+/g, ' ').trim();
+  const letras = [...d];
+  const corta = letras.length > MAXIMO_TRABAJO ? `${letras.slice(0, MAXIMO_TRABAJO - 1).join('').trimEnd()}…` : d;
+  return `${t.preventivo ? 'Trabajo' : 'Falla'}: ${corta}`;
+}
+
 const TITULO_REALIZADOS = 'Trabajos ya realizados: no hay que contratarlos';
 
 export function armarMailSolicitud(d: DatosMail): MailArmado {
@@ -78,7 +97,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   const porConseguir = d.renglones.filter((r) => !r.realizado);
   const realizados = d.renglones.filter((r) => r.realizado);
   // CO5, 2.2: si todo está hecho, no se pide nada
-  const titulo = `${porConseguir.length === 0 ? 'Trabajo ya realizado' : 'Requerimiento de materiales'} N.º ${d.solicitud}`;
+  const titulo = `${porConseguir.length === 0 ? 'Trabajo ya realizado' : nombreRequerimiento(d.renglones)} N.º ${d.solicitud}`;
   const asunto = `${titulo} — Intervención N.º ${d.intervencion} — ${d.maquinaCodigo ?? d.maquinaNombre}`;
   const avisoIntervencion = (numero: string) =>
     `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
@@ -102,6 +121,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     '',
     `Pide: ${d.solicitante}`,
     `Máquina: ${maquina}`,
+    ...(d.trabajo ? [textoTrabajo(d.trabajo)] : []),
     `Sector: ${d.sector}`,
   ];
   if (porConseguir.length > 0) lineas.push('', 'Qué se necesita:');
@@ -166,7 +186,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   ].join('');
   const html = [
     `<p><strong>${titulo}</strong><br />Intervención N.º ${d.intervencion}</p>`,
-    `<p>Pide: ${escaparHtml(d.solicitante)}<br />Máquina: ${escaparHtml(maquina)}<br />Sector: ${escaparHtml(d.sector)}</p>`,
+    `<p>Pide: ${escaparHtml(d.solicitante)}<br />Máquina: ${escaparHtml(maquina)}<br />${d.trabajo ? `${escaparHtml(textoTrabajo(d.trabajo))}<br />` : ''}Sector: ${escaparHtml(d.sector)}</p>`,
     porConseguir.length > 0 ? tabla : '',
     realizados.length > 0 ? parteRealizados : '',
     d.observacionGeneral ? `<p>Observación: ${escaparHtml(d.observacionGeneral)}</p>` : '',

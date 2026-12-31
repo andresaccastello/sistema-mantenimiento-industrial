@@ -11,6 +11,7 @@ import { sanitizarError } from '../avisos/transporteEmail.ts';
 import { armarCsvSolicitud, fechaCsv, type RenglonCsv } from './csvSolicitud.ts';
 import { armarMailSolicitud, textoMaquina, textoRealizado } from './mailSolicitud.ts';
 import { estadoCompras, noConfigurado } from './comun.ts';
+import { sumarEjecucion } from './ejecucion.ts';
 import { enviarSolicitud } from './envio.ts';
 import { autorizarHoras, insertarHorasServicio, resolverQuien, validarServicios, type ServicioCuerpo } from './servicios.ts';
 
@@ -211,6 +212,10 @@ export async function crearSolicitud(
     intervencionId: id, usuarioId: usuario.id, servicios, hoy, motivo: d.motivo ?? null,
   });
   const ids = [...porConseguir, ...realizados];
+  // CO6, 4.2 (D-053): un trabajo de afuera olvidado, con la intervención ya finalizada
+  if (d.motivo && realizados.length > 0) {
+    await sumarEjecucion(client, { intervencionId: id, trabajo: 'DE_AFUERA', motivo: d.motivo, usuarioId: usuario.id });
+  }
 
   // 4. La solicitud, con el texto y el CSV ya armados
   const resUsr = await client.query('SELECT nombre, apellido, email FROM usuarios WHERE id = $1', [usuario.id]);
@@ -259,11 +264,19 @@ export async function crearSolicitud(
   });
 
   const resSector = await client.query('SELECT nombre FROM sectores WHERE id = $1', [maquina.sector_id]);
+  const trabajo = (
+    await client.query(
+      `SELECT i.descripcion, ti.codigo AS tipo FROM intervenciones i
+       JOIN tipos_intervencion ti ON ti.id = i.tipo_intervencion_id WHERE i.id = $1`,
+      [id]
+    )
+  ).rows[0];
   const mail = armarMailSolicitud({
     solicitud: sid,
     intervencion: id,
     maquinaCodigo: maquina.codigo,
     maquinaNombre: maquina.nombre,
+    trabajo: { preventivo: trabajo.tipo === 'PREVENTIVO', descripcion: trabajo.descripcion },
     sector: resSector.rows[0]?.nombre ?? '',
     solicitante,
     solicitanteConEmail: responderA !== null,

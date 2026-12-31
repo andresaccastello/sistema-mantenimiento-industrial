@@ -516,7 +516,7 @@ test('Etapa CO5 — Los servicios de terceros (SV-01 a SV-10)', async (t) => {
           ['3', 'S', 'Soldadura', '', 'Herrero de prueba', `YA REALIZADO el ${ddmmaaaa(hoy)}`],
         ]
       );
-      assert.ok(s.asunto.startsWith(`Requerimiento de materiales N.º ${r.id} — `), 'Todavía hay algo que conseguir');
+      assert.ok(s.asunto.startsWith(`Requerimiento de servicio N.º ${r.id} — `), 'Todavía hay algo que conseguir');
       const [pide, hechos] = s.texto.split('Trabajos ya realizados: no hay que contratarlos');
       assert.ok(pide.includes('1. Rebobinado de motor') && !pide.includes('contactor'), s.texto);
       assert.ok(hechos.includes('Vino de urgencia') && hechos.includes('Cuando lleguen las facturas, cargalas con la'), s.texto);

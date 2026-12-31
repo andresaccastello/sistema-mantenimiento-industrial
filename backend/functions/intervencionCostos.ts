@@ -8,6 +8,7 @@ import { UsuarioVisibilidad, puedeVerIntervencion } from './intervenciones/visib
 import { registrarAuditoria } from './intervenciones/auditoria.ts';
 import { recalcularCostosIntervencion } from './intervenciones/costos.ts';
 import { costoDelSistemaContable, estadoCompras } from './compras/comun.ts';
+import { sumarEjecucion } from './compras/ejecucion.ts';
 import { costosPendientes, recibidosDeIntervencion } from './compras/recibidos.ts';
 import { parseIdRuta, validarIdCuerpo, formatearCantidad } from './repuestos/validaciones.ts';
 import { validarMotivo, controlarTopeMotivo } from './validations.ts';
@@ -591,6 +592,9 @@ intervencionCostosApp.post('/:id/costos', async (c) => {
     // 6. Auditoría, sin importes
     if (finalizada) {
       await auditarAlta(client, id, renglonId, r.motivo, usuario.id);
+      if (r.usuarioId !== null) {
+        await sumarEjecucion(client, { intervencionId: id, trabajo: 'PROPIO', motivo: r.motivo, usuarioId: usuario.id });
+      }
     }
 
     await client.query('COMMIT');
@@ -668,6 +672,10 @@ intervencionCostosApp.post('/:id/costos/lote', async (c) => {
     if (finalizada) {
       for (let i = 0; i < ids.length; i++) {
         await auditarAlta(client, id, ids[i], renglones[i].motivo, usuario.id);
+      }
+      const propio = renglones.find((r) => r.usuarioId !== null);
+      if (propio) {
+        await sumarEjecucion(client, { intervencionId: id, trabajo: 'PROPIO', motivo: propio.motivo, usuarioId: usuario.id });
       }
     }
 

@@ -30,8 +30,11 @@ import {
   realizacionDePedido,
   solicitudDePedido,
 } from './compras/comun.ts';
+import { ejecucionSinServicio } from './compras/ejecucion.ts';
 import {
   autorizarHoras,
+  corregirRealizacion,
+  fechaDelCuerpo,
   horasDelCuerpo,
   insertarHorasServicio,
   quienDelCuerpo,
@@ -1269,10 +1272,11 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/recibir', async (c) => {
 });
 
 /**
- * CO5, 1.2 (D-051): POST /:id/pedidos/:pedidoId/horas, las horas de un servicio ya realizado.
- * `{ horas, motivo? }`: carga las que faltan, o las corrige: anula el renglón que había y crea otro, para
- * que quede el rastro. `horas: null` solo anula. Con la intervención finalizada, el motivo es obligatorio.
- * Si el servicio no dice quién lo hizo (los de antes), también `realizado_por_id` o `realizado_por_nombre`.
+ * CO5, 1.2 (D-051) y CO6, 4: POST /:id/pedidos/:pedidoId/horas, corregir un servicio ya realizado.
+ * `{ horas?, realizado_por_id? | realizado_por_nombre?, fecha?, motivo? }`: solo lo que cambia. Las horas llevan
+ * el nombre de quien vino: si cambia cualquiera de los dos, se anula el renglón que había y se crea otro, en
+ * la misma transacción. `horas: null` solo anula. Con la intervención finalizada, el motivo es obligatorio.
+ * Permisos: quién vino y la fecha, los de pedir; y si el servicio tiene horas o se cambian, los de los costos.
  */
 const MOTIVO_CORRECCION_HORAS = 'Corrección de las horas del servicio';
 
@@ -1292,14 +1296,22 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/horas', async (c) => {
     } catch {
       body = null;
     }
-    if (body === null || typeof body !== 'object' || Array.isArray(body) || body.horas === undefined) {
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá las horas del servicio', { campo: 'horas' });
     }
 
     await client.query('BEGIN');
 
     const { intervencion } = await bloquearIntervencion(client, id, usuario);
-    autorizarHoras(usuario, intervencion);
+    const cambiaRealizacion = [body.realizado_por_id, body.realizado_por_nombre, body.fecha].some((v) => v !== undefined && v !== null);
+    if (cambiaRealizacion) validarAutorizacionPedidos(usuario, intervencion);
+    if (intervencion.estado === 'PENDIENTE' || intervencion.estado === 'CANCELADA') {
+      throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_COSTOS', 'El estado de la intervención no permite corregir el servicio');
+    }
+    const finalizada = intervencion.estado === 'FINALIZADA';
+    if (finalizada && !('INTERVENCIONES_CORREGIR' in usuario.permisos)) {
+      throw new ErrorNegocio(403, 'PERMISO_INSUFICIENTE', 'No tiene permiso para corregir una intervención finalizada');
+    }
     if (!(await estadoCompras(client)).habilitado) throw noConfigurado();
 
     const pedRes = await client.query('SELECT * FROM pedidos_repuesto WHERE id = $1 FOR UPDATE', [pedidoId]);
@@ -1307,14 +1319,58 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/horas', async (c) => {
       throw new ErrorNegocio(404, 'PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado');
     }
     const pedido = pedRes.rows[0];
+    const actual = (
+      await client.query('SELECT id, horas FROM intervencion_costos WHERE pedido_id = $1 AND anulado_en IS NULL FOR UPDATE', [pedidoId])
+    ).rows[0];
+    if (actual || body.horas !== undefined) autorizarHoras(usuario, intervencion);
     if (pedido.tipo !== 'SERVICIO' || pedido.estado !== 'RECIBIDO') {
       throw new ErrorNegocio(409, 'SERVICIO_SIN_REALIZAR', 'Las horas se cargan en un servicio realizado');
     }
 
+    // 1. Lo que se pide cambiar
     const horas = horasDelCuerpo(body.horas);
-    const finalizada = intervencion.estado === 'FINALIZADA';
+    const quienPedido = quienDelCuerpo(body);
+    const fecha = fechaDelCuerpo(body.fecha);
+    if (body.horas === undefined && quienPedido === null && fecha === null) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá qué se corrige: quién vino, la fecha o las horas', { campo: 'horas' });
+    }
+    if (body.horas === null && !actual && quienPedido === null && fecha === null) {
+      throw new ErrorNegocio(409, 'SERVICIO_SIN_HORAS', 'Este servicio no tiene horas cargadas');
+    }
     const motivo = finalizada ? validarMotivo(body.motivo) : null;
 
+    // 2. Quién lo hizo. Los servicios realizados antes de la 038 no lo dicen: con horas, hace falta
+    const actualId = pedido.realizado_por_id === null ? null : Number(pedido.realizado_por_id);
+    const anterior: QuienHizo | null =
+      pedido.realizado_por_texto !== null
+        ? { id: null, nombre: pedido.realizado_por_texto }
+        : actualId !== null
+          ? await resolverQuien(client, { id: actualId }, actualId)
+          : null;
+    const quedanHoras = body.horas === undefined ? (actual ? Number(actual.horas) : null) : horas;
+    const sugeridoId = Number(pedido.proveedor_id) || null;
+    const elegido = quienPedido ?? (anterior === null && quedanHoras !== null && sugeridoId !== null ? { id: sugeridoId } : null);
+    const nuevo = elegido === null ? null : await resolverQuien(client, elegido, actualId ?? sugeridoId);
+    const quien = nuevo ?? anterior;
+    if (quedanHoras !== null && quien === null) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá quién hizo el trabajo', { campo: 'realizado_por' });
+    }
+
+    // 3. Quién y cuándo
+    const cambio = await corregirRealizacion(client, { pedidoId, quien: nuevo, fecha, usuarioId: usuario.id });
+    if (finalizada && cambio !== null) {
+      await registrarAuditoria(client, {
+        intervencionId: id,
+        tipoEvento: 'OTRO',
+        campo: 'servicios',
+        valorAnterior: cambio.antes,
+        valorNuevo: `Se corrigió "${pedido.descripcion}". Antes: ${cambio.antes}. Ahora: ${cambio.ahora}.`,
+        motivo,
+        usuarioId: usuario.id,
+      });
+    }
+
+    // 4. Las horas: se anulan y se crean otra vez si cambiaron ellas o quién las hizo
     const auditar = async (accion: string, renglonId: number) => {
       if (!finalizada) return;
       await registrarAuditoria(client, {
@@ -1326,54 +1382,27 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/horas', async (c) => {
         usuarioId: usuario.id,
       });
     };
-
-    const actual = (
-      await client.query('SELECT id FROM intervencion_costos WHERE pedido_id = $1 AND anulado_en IS NULL FOR UPDATE', [pedidoId])
-    ).rows[0];
-    if (!actual && horas === null) {
-      throw new ErrorNegocio(409, 'SERVICIO_SIN_HORAS', 'Este servicio no tiene horas cargadas');
-    }
-    if (actual) {
-      await client.query(
-        'UPDATE intervencion_costos SET anulado_en = NOW(), anulado_por_usuario_id = $1, motivo_anulacion = $2 WHERE id = $3',
-        [usuario.id, motivo ?? MOTIVO_CORRECCION_HORAS, actual.id]
-      );
-      await auditar('Se anuló', Number(actual.id));
-    }
-
-    if (horas !== null) {
-      // Quién lo hizo no cambia; los servicios realizados antes de la 038 no lo dicen: se completa acá
-      let quien: QuienHizo;
-      if (pedido.realizado_por_texto !== null) {
-        quien = { id: null, nombre: pedido.realizado_por_texto };
-      } else {
-        const sugeridoId = Number(pedido.realizado_por_id ?? pedido.proveedor_id) || null;
-        const elegido =
-          pedido.realizado_por_id !== null
-            ? { id: Number(pedido.realizado_por_id) }
-            : (quienDelCuerpo(body) ?? (sugeridoId === null ? null : { id: sugeridoId }));
-        if (elegido === null) {
-          throw new ErrorNegocio(422, 'DATOS_INVALIDOS', 'Indicá quién hizo el trabajo', { campo: 'realizado_por' });
-        }
-        quien = await resolverQuien(client, elegido, sugeridoId);
-        if (pedido.realizado_por_id === null) {
-          await client.query(
-            `UPDATE pedidos_repuesto SET realizado_por_id = $1, realizado_por_texto = $2,
-                    actualizado_por_usuario_id = $3, actualizado_en = NOW() WHERE id = $4`,
-            [quien.id, quien.id === null ? quien.nombre : null, usuario.id, pedidoId]
-          );
-        }
+    const otroQuien = nuevo !== null && (nuevo.id !== (anterior?.id ?? null) || nuevo.nombre !== anterior?.nombre);
+    if (body.horas !== undefined || (actual && otroQuien)) {
+      if (actual) {
+        await client.query(
+          'UPDATE intervencion_costos SET anulado_en = NOW(), anulado_por_usuario_id = $1, motivo_anulacion = $2 WHERE id = $3',
+          [usuario.id, motivo ?? MOTIVO_CORRECCION_HORAS, actual.id]
+        );
+        await auditar('Se anuló', Number(actual.id));
       }
-      const renglonId = await insertarHorasServicio(client, {
-        intervencionId: id,
-        pedidoId,
-        quien,
-        horas,
-        descripcion: pedido.descripcion,
-        motivo,
-        usuarioId: usuario.id,
-      });
-      await auditar('Se agregó', renglonId);
+      if (quedanHoras !== null) {
+        const renglonId = await insertarHorasServicio(client, {
+          intervencionId: id,
+          pedidoId,
+          quien: quien!,
+          horas: quedanHoras,
+          descripcion: pedido.descripcion,
+          motivo,
+          usuarioId: usuario.id,
+        });
+        await auditar('Se agregó', renglonId);
+      }
     }
 
     await client.query('COMMIT');
@@ -1437,6 +1466,9 @@ intervencionRepuestosApp.post('/:id/pedidos/:pedidoId/cancelar', async (c) => {
        WHERE id = $3`,
       [motivoTrim, usuario.id, pedidoId]
     );
+    if (pedido.tipo === 'SERVICIO') {
+      await ejecucionSinServicio(client, { intervencionId: id, motivo: motivoTrim, usuarioId: usuario.id });
+    }
 
     await client.query('COMMIT');
 

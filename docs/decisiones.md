@@ -739,12 +739,41 @@ Vale solo con el circuito activado. Apagado, las horas externas y los costos se 
 1. **Un solo camino.** Todo trabajo de un tercero es un renglón `SERVICIO` de un requerimiento, por conseguir o ya hecho. Las horas externas sueltas se rechazan con 422 `USAR_REQUERIMIENTO`; las que ya existían se ven y se anulan igual.
 2. **Un trabajo ya hecho nace enviado y realizado,** con quién vino (obligatorio), la fecha y las horas (opcionales). Existe recién cuando se envía: hasta entonces está solo en el diálogo, que pide confirmación antes de perderlo.
 3. **Quién vino** es un proveedor del catálogo o un nombre libre. El nombre libre se ve en los costos y en el reporte de horas, y no crea un proveedor.
-4. **Las horas son un renglón de mano de obra externa sin importe, unido a su pedido** (migración 038), uno vigente por pedido. Así los reportes no cambian ni las cuentan dos veces. Corregirlas anula ese renglón y crea otro; el motivo se pide solo con la intervención finalizada.
+4. **Las horas son un renglón de mano de obra externa sin importe, unido a su pedido** (migración 038), uno vigente por pedido. Así los reportes no cambian ni las cuentan dos veces. Corregirlas anula ese renglón y crea otro; el motivo se pide solo con la intervención finalizada. Desde la CO6 se corrigen también quién vino y la fecha, de la misma forma.
 5. **Permisos.** Marcar un servicio como realizado lleva el permiso de pedir. Las horas, además, `COSTOS_REGISTRAR`, y con la intervención finalizada, `INTERVENCIONES_CORREGIR` y un motivo.
 6. **Un servicio sin enviar no se marca como realizado** (409 `SERVICIO_SIN_ENVIAR`): administración no se enteraría.
-7. **El cierre.** Es una excepción a D-029: un servicio ya enviado no impide finalizar, solo se avisa. Los materiales y lo que está sin enviar siguen frenando. Si no hay ningún servicio, finalizar y resolver ahora preguntan "¿Trabajó alguien de afuera?"; con Sí, el requerimiento nace en la misma transacción que el cierre.
+7. **El cierre.** Es una excepción a D-029: un servicio ya enviado no impide finalizar, solo se avisa. Los materiales y lo que está sin enviar siguen frenando. Si no hay ningún servicio, finalizar y resolver ahora preguntan "¿Trabajó alguien de afuera?"; con Sí, el requerimiento nace en la misma transacción que el cierre. Lo demás que se pregunta está en la D-053.
 8. **Con la intervención finalizada** se puede cargar un trabajo ya hecho, con `INTERVENCIONES_CORREGIR` y un motivo que queda en el historial. No se piden materiales ni servicios por conseguir.
 9. **La factura es independiente** de que esté realizado (D-050): puede llegar antes o después.
-10. **"Esperando un servicio"** es el mismo estado `EN_ESPERA_REPUESTOS`. Lo dice solo el detalle, cuando todo lo abierto son servicios.
+10. **"Esperando un servicio"** es el mismo estado `EN_ESPERA_REPUESTOS`. Lo dice solo el detalle, cuando todo lo abierto son servicios; desde la CO6, también el historial.
 
 **Motivo:** en el ensayo, un trabajo externo se podía cargar como servicio pedido, que avisa pero no tenía horas, o como horas externas, que tenían horas y no avisaban a nadie. La factura llegaba y administración no sabía de qué era.
+
+## D-052 — El requerimiento reemplaza al pedido en pantalla
+
+**Estado:** Aceptada
+
+Vale solo con el circuito activado. Apagado, "Pedidos" sigue como estaba.
+
+1. **Cambia lo que se ve, no la tabla.** Un pedido es un renglón de un requerimiento; `pedidos_repuesto`, las rutas de la API y los nombres internos no cambian. Repuestos muestra "Requerimientos" en el lugar de "Pedidos", en la misma dirección.
+2. **Dos estados por requerimiento, separados** (D-050): lo que se pidió (esperando, una parte, completo o cancelado) y la factura. Los renglones cancelados no cuentan.
+3. **Abre en "Falta que llegue".** Es la pregunta de todos los días. Los otros filtros son la factura, los atrasados y todos.
+4. **Lo que no se mandó no es un requerimiento:** se avisa arriba, con el enlace a su intervención. Un pedido de antes del circuito se ve con "Sin requerimiento".
+5. **Permisos:** el de "Pedidos", y solo lo de las intervenciones que la persona puede ver. Sin `COSTOS_VER`, ningún importe.
+6. **Un requerimiento puede no tener intervención** en la API: es lo que necesita reponer el stock, que queda para otra etapa.
+
+**Motivo:** la lista de pedidos sueltos no la usaba nadie. El responsable y administración hablan por el número de requerimiento, y la pregunta es qué se pidió y todavía no llegó.
+
+## D-053 — Quién hizo el trabajo sale de lo cargado
+
+**Estado:** Aceptada. Cambia el punto 7 de la D-051.
+
+1. **Tres valores:** `INTERNA`, `EXTERNA` y `MIXTA` (migración 039). En pantalla, "Personal propio", "Servicio externo" y "Personal propio y externo".
+2. **Con el circuito activado no se elige: se calcula.** Trabajó alguien de afuera si hay un servicio realizado, o uno enviado y no cancelado. Trabajó la empresa si tiene horas propias cargadas.
+3. **Se pregunta solo lo que falta.** Sin servicios, "¿Trabajó alguien de afuera?". Con alguno y sin horas propias, "¿También trabajó gente de la empresa?", sin contestar de antemano. Si lo que llega a la API contradice lo cargado, vale lo cargado.
+4. **Después de finalizar** el valor acompaña a lo que se carga: un trabajo de afuera u horas propias olvidadas lo pasan a `MIXTA`, y cancelar el único servicio lo pasa a `INTERNA`. Queda en el historial. Marcar como realizado un servicio que ya contaba no cambia nada.
+5. **Con el circuito apagado** se pregunta "¿Quién lo hizo?", con "Los dos".
+6. **Una mixta aparece en los dos filtros,** porque participaron los dos, y en los totales es un grupo aparte: no se cuenta dos veces.
+7. **Las intervenciones ya finalizadas no cambian.**
+
+**Motivo:** la pregunta repetía lo que ya decían los servicios, y obligaba a elegir uno cuando habían trabajado los dos.

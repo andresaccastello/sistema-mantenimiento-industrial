@@ -13,7 +13,7 @@ import { ahoraNoAntesDe, validarFechaISO, validarFechaFalla } from './fechas.ts'
 import { validarDecisionRecuperacion, aplicarDecisionRecuperacion } from './recuperacion.ts';
 import { verificarRegistrarDetencion } from './detenciones.ts';
 import { soltarDeEliminada } from '../compras/asignacion.ts';
-import { estadoCompras } from '../compras/comun.ts';
+import { leerDatosDeCierre, resolverEjecucion, type DatosDeCierre } from '../compras/ejecucion.ts';
 export { verificarRegistrarDetencion };
 
 /**
@@ -766,15 +766,7 @@ export async function ejecutarTransicionServicio(
  * D-051: con el circuito de compras, un servicio ya mandado a administración no frena: se puede marcar
  * como realizado después.
  */
-async function verificarSinPedidosAbiertos(client: pg.PoolClient, intervencionId: number): Promise<void> {
-  const { habilitado } = await estadoCompras(client);
-  const res = await client.query(
-    `SELECT count(*)::int AS n FROM pedidos_repuesto
-     WHERE intervencion_id = $1 AND estado IN ('PENDIENTE', 'PEDIDO')
-       AND NOT ($2::boolean AND tipo = 'SERVICIO' AND estado = 'PEDIDO' AND solicitud_id IS NOT NULL)`,
-    [intervencionId, habilitado]
-  );
-  const n = Number(res.rows[0].n);
+function verificarSinPedidosAbiertos({ pedidosAbiertos: n }: DatosDeCierre): void {
   if (n > 0) {
     throw new ErrorNegocio(
       409,
@@ -797,6 +789,8 @@ export async function finalizarIntervencionServicio(
     fecha_finalizacion?: unknown;
     trabajo_realizado?: unknown;
     ejecucion?: unknown;
+    /** CO6: el cierre trae además un trabajo de alguien de afuera. */
+    servicio_nuevo?: boolean;
     observacion?: unknown;
     maquina_recuperada?: unknown;
     fecha_recuperacion?: unknown;
@@ -821,7 +815,8 @@ export async function finalizarIntervencionServicio(
 
   const transicion = await verificarTransicion(client, 'FINALIZAR', intervencion, maquina, usuario);
   // D1, 1: no se finaliza con pedidos sin recibir (la intervención ya está bloqueada)
-  await verificarSinPedidosAbiertos(client, intervencionId);
+  const datosDeCierre = await leerDatosDeCierre(client, intervencionId);
+  verificarSinPedidosAbiertos(datosDeCierre);
 
   // Validaciones de datos
   const trabajoRealizado = typeof body.trabajo_realizado === 'string' ? body.trabajo_realizado.trim() : '';
@@ -833,13 +828,8 @@ export async function finalizarIntervencionServicio(
     );
   }
 
-  if (body.ejecucion !== 'INTERNA' && body.ejecucion !== 'EXTERNA') {
-    throw new ErrorNegocio(
-      422,
-      'EJECUCION_REQUERIDA',
-      'Debe indicar si la ejecución fue INTERNA o EXTERNA'
-    );
-  }
+  // CO6, 4.2 (D-053): con el circuito de compras, sale de lo cargado
+  const ejecucion = resolverEjecucion(datosDeCierre, body.ejecucion, body.servicio_nuevo === true);
 
   let fechaFinalizacion: string;
   const finalizacionDelServidor = !(body.fecha_finalizacion !== undefined && body.fecha_finalizacion !== null && String(body.fecha_finalizacion).trim() !== '');
@@ -899,7 +889,7 @@ export async function finalizarIntervencionServicio(
     camposExtra: {
       fecha_finalizacion: fechaFinalizacion,
       trabajo_realizado: trabajoRealizado,
-      ejecucion: body.ejecucion,
+      ejecucion,
     },
     fechaEfectiva: fechaFinalizacion,
   });
@@ -924,14 +914,14 @@ export async function finalizarIntervencionServicio(
   if (
     intervencion.ejecucion !== null &&
     intervencion.ejecucion !== undefined &&
-    intervencion.ejecucion !== body.ejecucion
+    intervencion.ejecucion !== ejecucion
   ) {
     await registrarAuditoria(client, {
       intervencionId,
       tipoEvento: 'OTRO',
       campo: 'ejecucion',
       valorAnterior: intervencion.ejecucion,
-      valorNuevo: String(body.ejecucion),
+      valorNuevo: ejecucion,
       motivo: 'Nueva finalización tras reapertura',
       usuarioId: usuario.id,
     });
@@ -1016,6 +1006,8 @@ export async function resolverAhoraIntervencionServicio(
     fecha_finalizacion?: unknown;
     trabajo_realizado?: unknown;
     ejecucion?: unknown;
+    /** CO6: el cierre trae además un trabajo de alguien de afuera. */
+    servicio_nuevo?: boolean;
     observacion?: unknown;
     maquina_recuperada?: unknown;
     fecha_recuperacion?: unknown;
@@ -1040,7 +1032,8 @@ export async function resolverAhoraIntervencionServicio(
 
   const transicion = await verificarTransicion(client, 'RESOLVER_AHORA', intervencion, maquina, usuario);
   // D1, 1: también al resolver ahora (una intervención reabierta puede traer pedidos de antes)
-  await verificarSinPedidosAbiertos(client, intervencionId);
+  const datosDeCierre = await leerDatosDeCierre(client, intervencionId);
+  verificarSinPedidosAbiertos(datosDeCierre);
 
   // fecha_inicio es obligatoria
   if (body.fecha_inicio === undefined || body.fecha_inicio === null || String(body.fecha_inicio).trim() === '') {
@@ -1089,13 +1082,8 @@ export async function resolverAhoraIntervencionServicio(
     );
   }
 
-  if (body.ejecucion !== 'INTERNA' && body.ejecucion !== 'EXTERNA') {
-    throw new ErrorNegocio(
-      422,
-      'EJECUCION_REQUERIDA',
-      'Debe indicar si la ejecución fue INTERNA o EXTERNA'
-    );
-  }
+  // CO6, 4.2 (D-053): con el circuito de compras, sale de lo cargado
+  const ejecucion = resolverEjecucion(datosDeCierre, body.ejecucion, body.servicio_nuevo === true);
 
   // Decisión de recuperación (validación antes de mutar)
   const validacionRecup = await validarDecisionRecuperacion(client, {
@@ -1147,7 +1135,7 @@ export async function resolverAhoraIntervencionServicio(
     camposExtra: {
       fecha_finalizacion: fechaFinalizacion,
       trabajo_realizado: trabajoRealizado,
-      ejecucion: body.ejecucion,
+      ejecucion,
     },
     fechaEfectiva: fechaFinalizacion,
   });

@@ -380,7 +380,7 @@ test('Etapa 4B — Motor de estados: cierres, recuperación de la máquina y est
       const r2 = await app.request(`/api/intervenciones/${inv.id}/finalizar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${resp1Token}` },
-        body: JSON.stringify({ estado_esperado: 'EN_PROCESO', trabajo_realizado: 'ok', ejecucion: 'MIXTA' })
+        body: JSON.stringify({ estado_esperado: 'EN_PROCESO', trabajo_realizado: 'Trabajo de prueba', ejecucion: 'OTRA' })
       });
       assert.strictEqual(r2.status, 422);
 

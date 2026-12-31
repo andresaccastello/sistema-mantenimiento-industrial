@@ -201,6 +201,13 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
       intervencion = parseEnteroTexto(rawIntervencion, 1);
       if (intervencion === null) throw invalido('intervencion tiene que ser un número de intervención', 'intervencion');
     }
+    // CO6, 1.6: los de un requerimiento
+    const rawRequerimiento = c.req.query('requerimiento');
+    let requerimiento: number | null = null;
+    if (rawRequerimiento !== undefined && rawRequerimiento !== '') {
+      requerimiento = parseEnteroTexto(rawRequerimiento, 1);
+      if (requerimiento === null) throw invalido('requerimiento tiene que ser un número de requerimiento', 'requerimiento');
+    }
     const rawEstado = c.req.query('estado');
     if (rawEstado !== undefined && rawEstado !== '' && !(ESTADOS_ASIGNACION as readonly string[]).includes(rawEstado)) {
       throw invalido(`estado tiene que ser ${ESTADOS_ASIGNACION.join(', ')}`, 'estado');
@@ -231,6 +238,12 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
              -- CO4: también lo de sus requerimientos, aunque diga otro número
              OR ri.requerimiento IN (SELECT s.id FROM solicitudes_compra s WHERE s.intervencion_id = $${params.length}))
          )`
+      );
+    }
+    if (requerimiento !== null) {
+      params.push(requerimiento);
+      condiciones.push(
+        `EXISTS (SELECT 1 FROM comprobante_renglones rq WHERE rq.comprobante_id = cc.id AND rq.requerimiento = $${params.length})`
       );
     }
     if (estado) {
