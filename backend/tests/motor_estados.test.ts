@@ -7,8 +7,8 @@ import app from '../functions/api.ts';
 import { recalcularEstadoMaquina } from '../functions/intervenciones/recalculoMaquina.ts';
 import { transicionesDeAccion } from '../functions/intervenciones/transiciones.ts';
 
-// Configurar timeout de bloqueo para pruebas de concurrencia (3s para absorber latencia de red en Neon)
-process.env.LOCK_TIMEOUT = '3s';
+// Configurar timeout de bloqueo para pruebas de concurrencia (10s: iniciar retiene la máquina 3 a 5 s con la latencia de Neon)
+process.env.LOCK_TIMEOUT = '10s';
 
 // Identificación estricta de la rama de Neon
 const dbUrl = process.env.DATABASE_URL || '';
