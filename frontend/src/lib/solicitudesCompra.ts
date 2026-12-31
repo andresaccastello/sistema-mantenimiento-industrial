@@ -9,6 +9,7 @@ import type {
   MotivoSinPedido,
   PedidoBase,
   SolicitudCompraItem,
+  TipoPedido,
 } from '../api/tipos';
 import { formatFechaHora } from './formato';
 
@@ -56,8 +57,9 @@ export function tituloPedido(
     const texto = p.descripcion ? `${p.repuesto.nombre} - ${p.descripcion}` : p.repuesto.nombre;
     return `${texto} × ${formatCantidad(p.cantidad)} ${p.repuesto.unidad}`;
   }
-  const texto = `${p.descripcion ?? ''} × ${formatCantidad(p.cantidad)}`;
-  return p.tipo === 'SERVICIO' ? `${texto} (servicio)` : texto;
+  // CO6, 4.1: un servicio se pide casi siempre de a uno, y no hace falta decirlo
+  if (p.tipo === 'SERVICIO') return `${p.descripcion ?? ''}${p.cantidad === 1 ? '' : ` × ${formatCantidad(p.cantidad)}`} (servicio)`;
+  return `${p.descripcion ?? ''} × ${formatCantidad(p.cantidad)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +250,16 @@ export function cuerpoSolicitud(
 // 4.5 La espera, una vez después de enviar
 // ---------------------------------------------------------------------------
 
-/** "Esperando: requerimiento de materiales N.º 12 (3 renglones)". */
-export function observacionEsperaSolicitud(s: Pick<SolicitudCompraItem, 'id' | 'renglones'>): string {
-  return `Esperando: requerimiento de materiales N.º ${s.id} (${textoRenglones(s.renglones)})`;
+/** CO6, 4.1: "requerimiento de materiales", "de servicio" o "de materiales y servicios", por lo que tiene. */
+export function nombreRequerimiento(tipos: readonly TipoPedido[]): string {
+  const servicio = tipos.includes('SERVICIO');
+  if (servicio && tipos.includes('MATERIAL')) return 'requerimiento de materiales y servicios';
+  return servicio ? 'requerimiento de servicio' : 'requerimiento de materiales';
+}
+
+/** "Esperando: requerimiento de materiales N.º 12 (3 renglones)". `tipos`: los de sus renglones. */
+export function observacionEsperaSolicitud(s: Pick<SolicitudCompraItem, 'id' | 'renglones'>, tipos: readonly TipoPedido[] = []): string {
+  return `Esperando: ${nombreRequerimiento(tipos)} N.º ${s.id} (${textoRenglones(s.renglones)})`;
 }
 
 /** El aviso del requerimiento enviado: si el mail salió o quedó para después. */
@@ -285,6 +294,7 @@ export function pedidoYaSolicitado(p: Pick<PedidoBase, 'solicitud'> | null | und
 
 /** El aviso del diálogo de cancelar un pedido que administración ya recibió (8.1). */
 export const AVISO_CANCELAR_SOLICITADO = 'Administración ya recibió este pedido. Avisales que no lo compren.';
+export const AVISO_CANCELAR_SERVICIO = 'Administración ya recibió este pedido. Avisales que no contraten el servicio.';
 
 // ---------------------------------------------------------------------------
 // 8.3 Usos sin requerimiento

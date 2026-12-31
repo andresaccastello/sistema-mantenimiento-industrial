@@ -11,6 +11,8 @@ export interface CargaServicios {
   puede: boolean;
   /** Con la intervención finalizada: solo lo ya hecho, con un motivo (D-051). */
   soloRealizados: boolean;
+  /** Puede corregir lo de una intervención finalizada. */
+  corrige: boolean;
   /** Las horas llevan, además, el permiso de registrar costos. */
   conHoras: boolean;
 }
@@ -30,6 +32,7 @@ export function useCargaServicios(intervencionId: number, estadoIntervencion: st
     circuito,
     puede: soloRealizados || (circuito && data?.puede_crear === true),
     soloRealizados,
+    corrige,
     conHoras: tienePermiso('COSTOS_REGISTRAR') && (!finalizada || corrige),
   };
 }

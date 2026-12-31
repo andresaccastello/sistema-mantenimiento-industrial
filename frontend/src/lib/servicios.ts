@@ -2,7 +2,7 @@
  * Etapa CO5: los trabajos de terceros van por requerimiento (D-051).
  * Lógica pura, sin React ni Mantine.
  */
-import type { PedidoBase, ProveedorCompra, ProveedorOpcion, QuienHizoCuerpo, ServicioRealizadoCuerpo } from '../api/tipos';
+import type { CuerpoHorasServicio, Ejecucion, PedidoBase, ProveedorCompra, ProveedorOpcion, QuienHizoCuerpo, ServicioRealizadoCuerpo } from '../api/tipos';
 import { formatHoras, validarHoras } from './costos';
 import { formatCantidad } from './formato';
 import { hoyLocal } from './repuestos';
@@ -151,20 +151,94 @@ export function serviciosSinMarcar<T extends PedidoParaCierre>(pedidos: readonly
   return circuito ? pedidos.filter(servicioSinMarcar) : [];
 }
 
+/** CO6, 4.2 (D-053): un trabajo de afuera es un servicio realizado, o uno enviado y no cancelado. Igual que en la API. */
+export function esTrabajoDeAfuera(p: PedidoParaCierre): boolean {
+  return p.tipo === 'SERVICIO' && (p.estado === 'RECIBIDO' || (p.solicitud !== null && p.estado !== 'CANCELADO'));
+}
+
 /** Si al cerrar se pregunta "¿Trabajó alguien de afuera?": con el circuito y sin ningún servicio cargado. */
 export function preguntaTrabajoDeAfuera(pedidos: readonly PedidoParaCierre[], circuito: boolean): boolean {
-  return circuito && !pedidos.some((p) => p.tipo === 'SERVICIO' && p.estado !== 'CANCELADO');
+  return circuito && !pedidos.some(esTrabajoDeAfuera);
 }
+
+/**
+ * CO6, 4.2: si al cerrar se pregunta "¿También trabajó gente de la empresa?": hubo alguien de afuera, cargado
+ * o contestado ahí mismo, y no hay horas de la empresa que ya lo digan.
+ */
+export function preguntaTrabajoPropio(d: {
+  circuito: boolean;
+  pedidos: readonly PedidoParaCierre[];
+  vinoAlguien: boolean;
+  horasPropias: boolean;
+}): boolean {
+  return d.circuito && !d.horasPropias && (d.vinoAlguien || d.pedidos.some(esTrabajoDeAfuera));
+}
+
+export const QUIEN_LO_HIZO: ReadonlyArray<{ value: Ejecucion; label: string }> = [
+  { value: 'INTERNA', label: 'Personal propio' },
+  { value: 'EXTERNA', label: 'Servicio externo' },
+  { value: 'MIXTA', label: 'Los dos' },
+];
+
+/** "Personal propio", "Servicio externo" o "Personal propio y externo". */
+export function textoEjecucion(ejecucion: string | null | undefined): string {
+  if (ejecucion === 'EXTERNA') return 'Servicio externo';
+  return ejecucion === 'MIXTA' ? 'Personal propio y externo' : 'Personal propio';
+}
+
+export const ESPERANDO_SERVICIO = 'Esperando un servicio';
 
 /** "Esperando un servicio", si lo único que falta es un servicio. Null: el texto de siempre. */
 export function textoEsperaServicio(estado: string, pedidos: readonly PedidoParaCierre[], circuito: boolean): string | null {
   if (!circuito || estado !== 'EN_ESPERA_REPUESTOS') return null;
   const abiertos = pedidos.filter(abierto);
-  return abiertos.length > 0 && abiertos.every((p) => p.tipo === 'SERVICIO') ? 'Esperando un servicio' : null;
+  return abiertos.length > 0 && abiertos.every((p) => p.tipo === 'SERVICIO') ? ESPERANDO_SERVICIO : null;
 }
 
 /** "Rebobinado del motor": lo que se nombra de un servicio en el aviso del cierre, con su requerimiento. */
 export function textoServicioSinMarcar(p: Pick<PedidoBase, 'descripcion' | 'cantidad' | 'solicitud'>): string {
   const cantidad = p.cantidad === 1 ? '' : ` × ${formatCantidad(p.cantidad)}`;
   return `${p.descripcion ?? 'Servicio'}${cantidad}${p.solicitud ? ` (Req. ${p.solicitud.id})` : ''}`;
+}
+
+// ---------------------------------------------------------------------------
+// CO6, 4 Corregir un servicio realizado
+// ---------------------------------------------------------------------------
+
+export interface BorradorCorreccion {
+  quien: string;
+  /** YYYY-MM-DD. */
+  fecha: string | null;
+  horas: number | string;
+}
+
+/** Lo que dice hoy un servicio realizado, para el diálogo. */
+export function borradorCorreccion(p: Pick<PedidoBase, 'proveedor' | 'recibido_en' | 'realizacion'>): BorradorCorreccion {
+  return {
+    quien: p.realizacion?.por?.nombre ?? p.proveedor?.nombre ?? '',
+    fecha: p.recibido_en ? hoyLocal(p.recibido_en) : null,
+    horas: p.realizacion?.horas ?? '',
+  };
+}
+
+/** Solo lo que cambió. Las horas vacías se quitan. Null si no cambió nada. */
+export function cuerpoCorreccion(
+  p: Pick<PedidoBase, 'proveedor' | 'recibido_en' | 'realizacion'>,
+  b: BorradorCorreccion,
+  proveedores: readonly ProveedorOpcion[],
+  puede: { realizacion: boolean; horas: boolean }
+): CuerpoHorasServicio | null {
+  const cuerpo: CuerpoHorasServicio = {};
+  if (puede.realizacion) {
+    const actual = p.realizacion?.por ?? null;
+    if (b.quien.trim() !== '' && (actual === null || normalizar(actual.nombre) !== normalizar(b.quien))) {
+      Object.assign(cuerpo, cuerpoQuien(b.quien, proveedores, p.proveedor));
+    }
+    if (b.fecha && b.fecha !== borradorCorreccion(p).fecha) cuerpo.fecha = b.fecha;
+  }
+  if (puede.horas) {
+    const horas = sinHoras(b.horas) ? null : Number(b.horas);
+    if (horas !== (p.realizacion?.horas ?? null)) cuerpo.horas = horas;
+  }
+  return Object.keys(cuerpo).length > 0 ? cuerpo : null;
 }

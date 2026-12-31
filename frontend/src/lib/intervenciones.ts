@@ -2,6 +2,7 @@ import { destinoInicio, PermisosAlcanceEntrada } from './inicio.js';
 import { obtenerInfoEstado } from './estados.js';
 import { formatDuracion } from './formato.js';
 import { nombreCompleto } from './personas.js';
+import { ESPERANDO_SERVICIO, textoEjecucion } from './servicios.js';
 import type { Persona, AuditoriaItem, HistorialEstado } from '../api/tipos';
 
 export const ESTADOS_ABIERTOS = ['PENDIENTE', 'EN_PROCESO', 'EN_ESPERA_REPUESTOS'] as const;
@@ -229,7 +230,8 @@ export function eventosHistorial(detalle: {
         detalle.tipo === 'PREVENTIVO' && (h.estado_anterior === null || h.estado_anterior === undefined);
       eventosEstado.push({
         clave: `estado-${h.id}`,
-        titulo: generada ? 'Intervención generada' : info.titulo,
+        // CO6, 4.1: lo que faltaba en ese momento era solo un servicio
+        titulo: generada ? 'Intervención generada' : h.espera === 'SERVICIO' ? ESPERANDO_SERVICIO : info.titulo,
         fecha: info.fecha,
         registrado: h.cambiado_en,
         mostrarRegistrado,
@@ -282,8 +284,13 @@ export function eventosHistorial(detalle: {
           detalleTexto = 'Antes: ' + (a.valor_anterior ?? '');
         } else if (a.campo_modificado === 'ejecucion') {
           titulo = 'Cambió quién hizo el trabajo';
-          const val = a.valor_anterior === 'EXTERNA' ? 'Servicio externo' : 'Personal propio';
-          detalleTexto = 'Antes: ' + val;
+          detalleTexto = 'Antes: ' + textoEjecucion(a.valor_anterior);
+          // CO6 (D-053): el cambio lo hizo lo que se cargó después de finalizar
+          if (a.valor_nuevo && a.motivo) detalleTexto += `. Ahora: ${textoEjecucion(a.valor_nuevo)}. Motivo: ${a.motivo}`;
+        } else if (a.campo_modificado === 'servicios') {
+          // CO5 y CO6, 4: un servicio cargado o corregido con la intervención finalizada
+          titulo = 'Corrección de servicios';
+          detalleTexto = [a.valor_nuevo?.replace(/\.$/, ''), a.motivo ? `Motivo: ${a.motivo}` : null].filter(Boolean).join('. ') || null;
         }
       } else if (a.tipo_evento === 'CORRECCION_TAREA') {
         // PV2: marcar, desmarcar o cambiar la observación de una tarea, con la intervención finalizada

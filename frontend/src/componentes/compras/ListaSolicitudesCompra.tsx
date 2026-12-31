@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Anchor, Badge, Button, Group, Modal, Paper, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDownload, IconSend } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { SolicitudCompraItem, SolicitudEnviadaRespuesta } from '../../api/tipos';
+import type { SolicitudCompraItem } from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import { textoCostoSolicitud } from '../../lib/costosRecibidos';
 import { mensajeError } from '../../lib/errores';
@@ -16,16 +15,16 @@ import {
   proximoCambioReenvio,
   textoDatosEnvio,
   textoEnvioSolicitud,
-  textoReenvio,
   textoRenglones,
 } from '../../lib/solicitudesCompra';
 import { guardarArchivo } from '../intervenciones/BotonExportar';
+import { useReenviarSolicitud } from './useReenviarSolicitud';
 
 interface Props {
-  intervencionId: number;
   solicitudes: SolicitudCompraItem[];
   /** El circuito de compras está activado: se dice qué se sabe del costo. */
   habilitado: boolean;
+  titulo?: string;
 }
 
 /** CO4, 1.2 (D-050): si llegó la factura. Es aparte del estado de los pedidos. */
@@ -86,9 +85,8 @@ function CostoDelRequerimiento({ solicitud: s }: { solicitud: SolicitudCompraIte
  * CO1, 4.3 y 8.2: los requerimientos de la intervención. "Intentar ahora" si nunca salió; si salió,
  * "Reenviar" recién a los 15 minutos y con confirmación. Y "Descargar CSV".
  */
-export function ListaSolicitudesCompra({ intervencionId, solicitudes, habilitado }: Props) {
-  const queryClient = useQueryClient();
-  const [reenviando, setReenviando] = useState<number | null>(null);
+export function ListaSolicitudesCompra({ solicitudes, habilitado, titulo = 'Requerimientos enviados' }: Props) {
+  const { reenviando, mandar } = useReenviarSolicitud();
   const [bajando, setBajando] = useState<number | null>(null);
   const [aConfirmar, setAConfirmar] = useState<{ solicitud: SolicitudCompraItem; texto: string } | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
@@ -104,28 +102,16 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes, habilitado
 
   if (solicitudes.length === 0) return null;
 
-  const mandar = async (s: SolicitudCompraItem, reenvio: boolean) => {
+  const reenviar = async (s: SolicitudCompraItem, reenvio: boolean) => {
     setAConfirmar(null);
-    setReenviando(s.id);
-    try {
-      const r = await clienteApi.post<SolicitudEnviadaRespuesta>(
-        `/api/intervenciones/${intervencionId}/solicitudes/${s.id}/reenviar`
-      );
-      const aviso = textoReenvio(r, reenvio);
-      notifications.show({ message: aviso.texto, color: aviso.color });
-    } catch (err) {
-      notifications.show({ message: mensajeError(err), color: 'red' });
-    } finally {
-      setReenviando(null);
-      setAhora(Date.now());
-      queryClient.invalidateQueries({ queryKey: ['intervencion', intervencionId] });
-    }
+    await mandar(s, reenvio);
+    setAhora(Date.now());
   };
 
   const descargar = async (s: SolicitudCompraItem) => {
     setBajando(s.id);
     try {
-      const { archivo } = await clienteApi.descargar(`/api/intervenciones/${intervencionId}/solicitudes/${s.id}/csv`);
+      const { archivo } = await clienteApi.descargar(`/api/intervenciones/${s.intervencion_id}/solicitudes/${s.id}/csv`);
       guardarArchivo(nombreArchivoSolicitud(s.id), archivo);
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });
@@ -137,7 +123,7 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes, habilitado
   return (
     <Stack gap="xs">
       <Text size="sm" fw={600}>
-        Requerimientos enviados
+        {titulo}
       </Text>
       {solicitudes.map((s, i) => {
         const envio = textoEnvioSolicitud(s);
@@ -183,7 +169,7 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes, habilitado
                     color={s.estado_envio === 'ERROR' ? 'red' : undefined}
                     leftSection={<IconSend size={14} />}
                     loading={reenviando === s.id}
-                    onClick={() => mandar(s, false)}
+                    onClick={() => reenviar(s, false)}
                   >
                     Intentar ahora
                   </Button>
@@ -225,7 +211,7 @@ export function ListaSolicitudesCompra({ intervencionId, solicitudes, habilitado
             <Button variant="default" onClick={() => setAConfirmar(null)}>
               Cancelar
             </Button>
-            <Button color="marca" onClick={() => aConfirmar && mandar(aConfirmar.solicitud, true)}>
+            <Button color="marca" onClick={() => aConfirmar && reenviar(aConfirmar.solicitud, true)}>
               Reenviar
             </Button>
           </Group>

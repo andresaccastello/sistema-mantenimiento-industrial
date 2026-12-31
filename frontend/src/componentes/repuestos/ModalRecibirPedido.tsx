@@ -226,10 +226,11 @@ export function ModalRecibirPedido({
       );
 
       notifications.show({
-        message: esServicio ? 'Servicio marcado como realizado.' : 'Pedido marcado como recibido.',
+        message: esServicio ? 'Servicio marcado como realizado.' : ocultarCostoYComprobante ? 'Material recibido.' : 'Pedido marcado como recibido.',
         color: 'green',
       });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
+      queryClient.invalidateQueries({ queryKey: ['requerimientos'] });
       queryClient.invalidateQueries({ queryKey: ['intervencion', pedido.intervencion_id] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
       queryClient.invalidateQueries({ queryKey: ['reportes'] });
@@ -253,7 +254,7 @@ export function ModalRecibirPedido({
   }));
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title={esServicio ? 'Marcar el servicio como realizado' : 'Recibir pedido de repuesto'}>
+    <Modal opened={abierto} onClose={onCerrar} title={esServicio ? 'Marcar el servicio como realizado' : ocultarCostoYComprobante ? 'Recibir material' : 'Recibir pedido de repuesto'}>
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
           <SelectorMomento

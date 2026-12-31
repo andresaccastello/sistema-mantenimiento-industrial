@@ -151,9 +151,11 @@ export function IntervencionesLista() {
   const handleTabChange = (value: string | null) => {
     if (!value) return;
     const nuevaVista = value as VistaIntervenciones;
+    // CO6: "¿Quién lo hizo?" es solo de las cerradas
+    const { ejecucion: _ejecucion, ...resto } = filtros;
     setSearchParams(
       escribirFiltros({
-        ...filtros,
+        ...resto,
         vista: nuevaVista,
         estados: [],
         pagina: 1,
@@ -238,6 +240,12 @@ export function IntervencionesLista() {
     setSearchParams(escribirFiltros({ ...resto, ...(tipo ? { tipo } : {}), pagina: 1 }));
   };
 
+  const handleEjecucionChange = (v: string | null) => {
+    const { ejecucion: _anterior, ...resto } = filtros;
+    const ejecucion = v === 'INTERNA' || v === 'EXTERNA' ? v : undefined;
+    setSearchParams(escribirFiltros({ ...resto, ...(ejecucion ? { ejecucion } : {}), pagina: 1 }));
+  };
+
   const handleRangoFechasChange = (dates: [string | null, string | null]) => {
     const desde = dates[0] ? dates[0] : null;
     const hasta = dates[1] ? dates[1] : null;
@@ -318,6 +326,7 @@ export function IntervencionesLista() {
         onSector={handleSectorChange}
         onMaquina={handleMaquinaChange}
         onTipo={handleTipoChange}
+        onEjecucion={handleEjecucionChange}
         onRangoFechas={handleRangoFechasChange}
       />
 

@@ -4,7 +4,6 @@ import {
   Stack,
   Text,
   Textarea,
-  SegmentedControl,
   Group,
   Button,
   Alert,
@@ -19,7 +18,7 @@ import { validarMomento, momentoAIso, Momento } from '../../lib/fechas';
 import type { CierreIntervencionRespuesta, IntervencionPedidosRespuesta, PedidoIntervencionItem, PeriodoDetencion } from '../../api/tipos';
 import { bloqueoPedidosAbiertos } from '../../lib/compras';
 import { useAccionIntervencion } from './useAccionIntervencion';
-import { SeccionTrabajoDeAfuera, AvisoServiciosSinMarcar } from '../compras/SeccionTrabajoDeAfuera';
+import { SeccionQuienLoHizo, AvisoServiciosSinMarcar } from '../compras/SeccionTrabajoDeAfuera';
 import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 import { useTrabajoDeAfuera } from '../compras/useTrabajoDeAfuera';
 import { ModalRecibirPedido } from '../repuestos/ModalRecibirPedido';
@@ -53,7 +52,6 @@ export function ModalFinalizar({
   const isMobile = useMediaQuery('(max-width: 48em)');
 
   const [trabajoRealizadoTexto, setTrabajoRealizadoTexto] = useState('');
-  const [ejecucionValor, setEjecucionValor] = useState<string>('');
   const [momentoAccion, setMomentoAccion] = useState<Momento>({ modo: 'ahora', fecha: null });
   const [observacionTexto, setObservacionTexto] = useState('');
 
@@ -77,16 +75,15 @@ export function ModalFinalizar({
   // CO5, 3 (D-051): con el circuito, un servicio ya pedido no frena: se avisa y se puede completar acá
   const circuito = useComprasHabilitado();
   const pedidos = datosPedidos?.pedidos ?? [];
-  const bloqueo = bloqueoPedidosAbiertos(pedidosQueFrenan(pedidos, circuito));
+  const bloqueo = bloqueoPedidosAbiertos(pedidosQueFrenan(pedidos, circuito), circuito);
   const servicioSinEnviar = circuito && pedidos.some((p) => p.tipo === 'SERVICIO' && p.estado === 'PENDIENTE');
   const sinMarcar = serviciosSinMarcar(pedidos, circuito);
   const [servicioParaMarcar, setServicioParaMarcar] = useState<PedidoIntervencionItem | null>(null);
-  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, datosPedidos?.pedidos, ejecucionValor);
+  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, intervencionId, datosPedidos?.pedidos);
 
   useEffect(() => {
     if (abierto) {
       setTrabajoRealizadoTexto('');
-      setEjecucionValor('');
       setMomentoAccion({ modo: 'ahora', fecha: null });
       setObservacionTexto('');
       setMaquinaRecuperada(null);
@@ -104,10 +101,6 @@ export function ModalFinalizar({
     const trabTrim = trabajoRealizadoTexto.trim();
     if (trabTrim.length < 5) {
       setErrorModal('Describí el trabajo realizado (al menos 5 caracteres).');
-      return;
-    }
-    if (!ejecucionValor) {
-      setErrorModal('Indicá si lo hizo personal propio o un servicio externo.');
       return;
     }
 
@@ -145,10 +138,10 @@ export function ModalFinalizar({
       }
     }
 
-    // CO5, 3: lo que hizo alguien de afuera
-    const servicios = trabajoDeAfuera.servicios();
-    if (servicios === null) {
-      setErrorModal('Completá los datos del trabajo de afuera, o elegí No.');
+    // CO6, 4.2: quién hizo el trabajo
+    const quien = trabajoDeAfuera.resolver();
+    if (typeof quien === 'string') {
+      setErrorModal(quien);
       return;
     }
 
@@ -158,13 +151,12 @@ export function ModalFinalizar({
       const r = await clienteApi.post<CierreIntervencionRespuesta>(`/api/intervenciones/${intervencionId}/finalizar`, {
         estado_esperado: estadoAlAbrir,
         trabajo_realizado: trabTrim,
-        ejecucion: ejecucionValor,
+        ...quien,
         fecha_finalizacion: fFinIso,
         observacion: obsTrim.length > 0 ? obsTrim : undefined,
         maquina_recuperada: reqRecuperada,
         fecha_recuperacion: reqFechaRec,
         observacion_recuperacion: reqObsRec,
-        servicios_realizados: servicios,
       });
       trabajoDeAfuera.avisar(r);
     });
@@ -215,22 +207,7 @@ export function ModalFinalizar({
             required
           />
 
-          <Stack gap={4}>
-            <Text size="sm" fw={500}>
-              ¿Quién lo hizo?
-            </Text>
-            <SegmentedControl
-              value={ejecucionValor}
-              onChange={setEjecucionValor}
-              data={[
-                { label: 'Personal propio', value: 'INTERNA' },
-                { label: 'Servicio externo', value: 'EXTERNA' },
-              ]}
-              disabled={guardando}
-            />
-          </Stack>
-
-          <SeccionTrabajoDeAfuera trabajo={trabajoDeAfuera} disabled={guardando} />
+          <SeccionQuienLoHizo trabajo={trabajoDeAfuera} disabled={guardando} />
 
           <SelectorMomento
             label="¿Cuándo terminó?"

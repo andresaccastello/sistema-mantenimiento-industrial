@@ -13,8 +13,9 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { clienteApi } from '../../api/cliente';
 import { PedidoBase } from '../../api/tipos';
-import { ApiError, mensajeError } from '../../lib/errores';
-import { AVISO_CANCELAR_SOLICITADO, pedidoYaSolicitado } from '../../lib/solicitudesCompra';
+import { mensajeError } from '../../lib/errores';
+import { AVISO_CANCELAR_SERVICIO, AVISO_CANCELAR_SOLICITADO, pedidoYaSolicitado } from '../../lib/solicitudesCompra';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 
 export interface ModalCancelarPedidoProps {
   abierto: boolean;
@@ -30,6 +31,7 @@ export function ModalCancelarPedido({
   onExito,
 }: ModalCancelarPedidoProps) {
   const queryClient = useQueryClient();
+  const circuito = useComprasHabilitado();
   const [motivo, setMotivo] = useState('');
   const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -42,6 +44,10 @@ export function ModalCancelarPedido({
   }, [abierto]);
 
   if (!pedido) return null;
+
+  // CO6, 3: con el circuito, es un renglón: se nombra por lo que es
+  const esServicio = pedido.tipo === 'SERVICIO';
+  const cosa = !circuito ? 'pedido' : esServicio ? 'servicio' : 'material';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,8 +67,9 @@ export function ModalCancelarPedido({
         { motivo: m }
       );
 
-      notifications.show({ message: 'Pedido cancelado.', color: 'green' });
+      notifications.show({ message: circuito ? 'Renglón cancelado.' : 'Pedido cancelado.', color: 'green' });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
+      queryClient.invalidateQueries({ queryKey: ['requerimientos'] });
       queryClient.invalidateQueries({ queryKey: ['intervencion', pedido.intervencion_id] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
       if (pedido.repuesto?.id) {
@@ -78,11 +85,11 @@ export function ModalCancelarPedido({
   };
 
   return (
-    <Modal opened={abierto} onClose={onCerrar} title="Cancelar pedido de repuesto">
+    <Modal opened={abierto} onClose={onCerrar} title={circuito ? `Cancelar ${cosa}` : 'Cancelar pedido de repuesto'}>
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
           <Text size="sm">
-            Vas a cancelar el pedido de{' '}
+            {circuito ? 'Vas a cancelar' : 'Vas a cancelar el pedido de'}{' '}
             <strong>{pedido.repuesto?.nombre || pedido.descripcion}</strong>. Esta acción no se
             puede deshacer.
           </Text>
@@ -90,14 +97,14 @@ export function ModalCancelarPedido({
           {/* CO1, 1.8: cancelar no manda otro mail */}
           {pedidoYaSolicitado(pedido) && (
             <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
-              {AVISO_CANCELAR_SOLICITADO}
+              {esServicio ? AVISO_CANCELAR_SERVICIO : AVISO_CANCELAR_SOLICITADO}
             </Alert>
           )}
 
           <Textarea
             label="Motivo de la cancelación"
             maxLength={500}
-            placeholder="Indicá por qué se cancela el pedido (mínimo 5 caracteres)"
+            placeholder={circuito ? 'Indicá por qué se cancela (mínimo 5 caracteres)' : 'Indicá por qué se cancela el pedido (mínimo 5 caracteres)'}
             required
             rows={3}
             value={motivo}
@@ -113,7 +120,7 @@ export function ModalCancelarPedido({
               Volver
             </Button>
             <Button type="submit" color="red" loading={guardando}>
-              Cancelar pedido
+              Cancelar {cosa}
             </Button>
           </Group>
         </Stack>

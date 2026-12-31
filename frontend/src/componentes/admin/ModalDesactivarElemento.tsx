@@ -13,6 +13,7 @@ import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconAlertCircle } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
 import { mensajeError } from '../../lib/errores';
+import { useComprasHabilitado } from '../compras/useComprasHabilitado';
 
 export interface ModalDesactivarElementoProps {
   abierto: boolean;
@@ -32,6 +33,7 @@ export function ModalDesactivarElemento({
   motivoBloqueo,
 }: ModalDesactivarElementoProps) {
   const queryClient = useQueryClient();
+  const circuito = useComprasHabilitado();
   const esCelular = useMediaQuery('(max-width: 48em)');
   const [guardando, setGuardando] = useState(false);
   const [errorAlerta, setErrorAlerta] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function ModalDesactivarElemento({
         const ped = datos.pedidos_abiertos ?? 0;
         const partes: string[] = [];
         if (rep > 0) partes.push(`${rep} ${rep === 1 ? 'repuesto activo' : 'repuestos activos'}`);
-        if (ped > 0) partes.push(`${ped} ${ped === 1 ? 'pedido abierto' : 'pedidos abiertos'}`);
+        if (ped > 0) partes.push(`${ped} ${circuito ? (ped === 1 ? 'renglón sin recibir' : 'renglones sin recibir') : ped === 1 ? 'pedido abierto' : 'pedidos abiertos'}`);
         const detalle = partes.length > 0 ? ` Lo usan ${partes.join(' y ')}.` : '';
         const msg = `No se puede desactivar.${detalle}`;
         setErrorAlerta(msg);

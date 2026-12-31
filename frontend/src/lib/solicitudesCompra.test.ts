@@ -89,7 +89,7 @@ describe('FE-214: la marca de un pedido con compras (CO1, 4.3)', () => {
 
   it('el título: catálogo con unidad, texto libre sin unidad, y el servicio lo dice', () => {
     const base = { repuesto: null, descripcion: 'Rebobinado de motor', cantidad: 1 };
-    assert.equal(tituloPedido({ ...base, tipo: 'SERVICIO' }, formatCantidad), 'Rebobinado de motor × 1 (servicio)');
+    assert.equal(tituloPedido({ ...base, tipo: 'SERVICIO' }, formatCantidad), 'Rebobinado de motor (servicio)');
     assert.equal(tituloPedido({ ...base, tipo: 'MATERIAL', cantidad: 2.5 }, formatCantidad), 'Rebobinado de motor × 2,5');
     assert.equal(
       tituloPedido(

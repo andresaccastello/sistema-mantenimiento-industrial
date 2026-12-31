@@ -481,6 +481,7 @@ export function filaTiempos(fila: any, agrupar: AgrupacionTiempos): FilaTiemposV
     const val = fila.ejecucion ?? fila.grupo;
     if (val === 'INTERNA') grupo = 'Interna';
     else if (val === 'EXTERNA') grupo = 'Externa';
+    else if (val === 'MIXTA') grupo = 'Personal propio y externo';
     else grupo = 'Sin definir';
   } else if (agrupar === 'tipo') {
     grupo = fila.tipo?.nombre ?? fila.grupo ?? 'Sin definir';

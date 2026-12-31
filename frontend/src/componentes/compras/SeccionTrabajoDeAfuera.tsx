@@ -1,29 +1,58 @@
+import type { ReactNode } from 'react';
 import { Alert, Button, Group, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
-import type { PedidoIntervencionItem } from '../../api/tipos';
-import { textoServicioSinMarcar } from '../../lib/servicios';
+import type { Ejecucion, PedidoIntervencionItem } from '../../api/tipos';
+import { QUIEN_LO_HIZO, textoServicioSinMarcar } from '../../lib/servicios';
 import { CamposTrabajoRealizado } from './CamposTrabajoRealizado';
 import type { TrabajoDeAfuera } from './useTrabajoDeAfuera';
 
-/** CO5, 3: la pregunta del cierre y, con Sí, lo mismo que se pide de un trabajo ya hecho. */
-export function SeccionTrabajoDeAfuera({ trabajo: t, disabled }: { trabajo: TrabajoDeAfuera; disabled: boolean }) {
-  if (!t.pregunta) return null;
+const SI_NO = [
+  { label: 'No', value: 'no' },
+  { label: 'Sí', value: 'si' },
+];
+
+function Pregunta({ texto, children }: { texto: string; children: ReactNode }) {
   return (
-    <Stack gap="xs">
-      <Stack gap={4}>
-        <Text size="sm" fw={500}>
-          ¿Trabajó alguien de afuera?
-        </Text>
+    <Stack gap={4}>
+      <Text size="sm" fw={500}>
+        {texto}
+      </Text>
+      {children}
+    </Stack>
+  );
+}
+
+/**
+ * CO5, 3 y CO6, 4.2 (D-053): quién hizo el trabajo. Con el circuito, si vino alguien de afuera (y, con Sí, lo
+ * mismo que se pide de un trabajo ya hecho) y si además trabajó la empresa. Apagado, "¿Quién lo hizo?".
+ */
+export function SeccionQuienLoHizo({ trabajo: t, disabled }: { trabajo: TrabajoDeAfuera; disabled: boolean }) {
+  if (!t.circuito) {
+    return (
+      <Pregunta texto="¿Quién lo hizo?">
         <SegmentedControl
-          value={t.respuesta ? 'si' : 'no'}
-          onChange={(v) => t.setRespuesta(v === 'si')}
-          data={[
-            { label: 'No', value: 'no' },
-            { label: 'Sí', value: 'si' },
-          ]}
+          aria-label="¿Quién lo hizo?"
+          value={t.quienLoHizo ?? ''}
+          onChange={(v) => t.setQuienLoHizo(v as Ejecucion)}
+          data={[...QUIEN_LO_HIZO]}
           disabled={disabled}
         />
-      </Stack>
+      </Pregunta>
+    );
+  }
+  return (
+    <>
+      {t.pregunta && (
+        <Pregunta texto="¿Trabajó alguien de afuera?">
+          <SegmentedControl
+            aria-label="¿Trabajó alguien de afuera?"
+            value={t.respuesta ? 'si' : 'no'}
+            onChange={(v) => t.setRespuesta(v === 'si')}
+            data={SI_NO}
+            disabled={disabled}
+          />
+        </Pregunta>
+      )}
       {t.respuesta && (
         <Paper withBorder p="sm" radius="md">
           <Stack gap="sm">
@@ -41,7 +70,18 @@ export function SeccionTrabajoDeAfuera({ trabajo: t, disabled }: { trabajo: Trab
           </Stack>
         </Paper>
       )}
-    </Stack>
+      {t.preguntaPropio && (
+        <Pregunta texto="¿También trabajó gente de la empresa?">
+          <SegmentedControl
+            aria-label="¿También trabajó gente de la empresa?"
+            value={t.propio === null ? '' : t.propio ? 'si' : 'no'}
+            onChange={(v) => t.setPropio(v === 'si')}
+            data={SI_NO}
+            disabled={disabled}
+          />
+        </Pregunta>
+      )}
+    </>
   );
 }
 

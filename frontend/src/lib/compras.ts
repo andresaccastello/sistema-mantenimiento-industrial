@@ -128,15 +128,19 @@ export interface BloqueoPedidos {
  * ninguno abierto.
  */
 export function bloqueoPedidosAbiertos(
-  pedidos: ReadonlyArray<{ estado: string; cantidad: number; descripcion: string | null; repuesto: { nombre: string } | null }>
+  pedidos: ReadonlyArray<{ estado: string; cantidad: number; descripcion: string | null; repuesto: { nombre: string } | null }>,
+  circuito = false
 ): BloqueoPedidos | null {
   const abiertos = pedidos.filter((p) => p.estado === 'PENDIENTE' || p.estado === 'PEDIDO');
   if (abiertos.length === 0) return null;
   const n = abiertos.length;
+  // CO6, 3: con el circuito, un pedido es un renglón de un requerimiento, o algo que falta enviar
+  const cosa = circuito ? ['renglón', 'renglones'] : ['pedido', 'pedidos'];
+  const pendiente = circuito ? 'Sin enviar' : 'Pendiente';
   return {
-    titulo: n === 1 ? 'Hay 1 pedido sin recibir' : `Hay ${n} pedidos sin recibir`,
+    titulo: n === 1 ? `Hay 1 ${cosa[0]} sin recibir` : `Hay ${n} ${cosa[1]} sin recibir`,
     pedidos: abiertos.map(
-      (p) => `${nombrePedido(p)} · ${formatCantidad(p.cantidad)} · ${p.estado === 'PEDIDO' ? 'Pedido' : 'Pendiente'}`
+      (p) => `${nombrePedido(p)} · ${formatCantidad(p.cantidad)} · ${p.estado === 'PEDIDO' ? 'Pedido' : pendiente}`
     ),
   };
 }

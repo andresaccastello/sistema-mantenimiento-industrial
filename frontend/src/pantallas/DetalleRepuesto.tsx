@@ -47,6 +47,7 @@ import { formatCantidad, formatFechaHora, formatMoneda } from '../lib/formato';
 import { nombreCompleto } from '../lib/personas';
 import { ApiError } from '../lib/errores';
 import { AYUDA_STOCK_MINIMO } from '../lib/avisos';
+import { useComprasHabilitado } from '../componentes/compras/useComprasHabilitado';
 import { FichaProveedor } from '../componentes/repuestos/FichaProveedor';
 import {
   infoEstadoStock,
@@ -56,6 +57,7 @@ import {
 } from '../lib/repuestos';
 
 export function DetalleRepuesto() {
+  const circuito = useComprasHabilitado();
   const { id } = useParams<{ id: string }>();
   const repuestoId = Number(id);
 
@@ -284,7 +286,7 @@ export function DetalleRepuesto() {
             <Text size="sm" fw={500}>{repuesto.ubicacion || '—'}</Text>
           </Stack>
           <Stack gap={2}>
-            <Text size="xs" c="dimmed">Pedidos abiertos</Text>
+            <Text size="xs" c="dimmed">{circuito ? 'Pedido y sin recibir' : 'Pedidos abiertos'}</Text>
             <Text size="sm" fw={500}>{repuesto.pedidos_abiertos}</Text>
           </Stack>
           <Stack gap={2}>

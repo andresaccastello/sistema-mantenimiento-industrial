@@ -29,6 +29,7 @@ import {
 
 import { useAuth } from '../auth/AuthContext';
 import { formatFechaHora, parsearId } from '../lib/formato';
+import { textoEjecucion } from '../lib/servicios';
 import { colorTipoIntervencion } from '../lib/tipoIntervencion';
 import { ordenarAcciones, etiquetaAccion, CodigoAccion } from '../lib/acciones';
 import { BloqueRepuestosIntervencion } from '../componentes/repuestos/BloqueRepuestosIntervencion';
@@ -268,7 +269,7 @@ export function DetalleIntervencion() {
                   <Text size="sm" c="var(--sm-titulo)" style={{ whiteSpace: 'pre-wrap' }}>{reporte.trabajo_realizado}</Text>
                   <Group justify="space-between" mt="xs" wrap="wrap">
                     <Text size="xs" c="dimmed">
-                      Lo hizo: {reporte.ejecucion === 'EXTERNA' ? 'Servicio externo' : 'Personal propio'}
+                      Lo hizo: {textoEjecucion(reporte.ejecucion)}
                     </Text>
                     {reporte.fecha_finalizacion && (
                       <Text size="xs" c="dimmed">Finalizado: {formatFechaHora(reporte.fecha_finalizacion)}</Text>

@@ -4,7 +4,6 @@ import {
   Stack,
   Text,
   Textarea,
-  SegmentedControl,
   Group,
   Button,
   Alert,
@@ -25,7 +24,7 @@ import {
 } from '../../lib/fechas';
 import type { CierreIntervencionRespuesta, IntervencionPedidosRespuesta, PeriodoDetencion } from '../../api/tipos';
 import { useAccionIntervencion } from './useAccionIntervencion';
-import { SeccionTrabajoDeAfuera } from '../compras/SeccionTrabajoDeAfuera';
+import { SeccionQuienLoHizo } from '../compras/SeccionTrabajoDeAfuera';
 import { useTrabajoDeAfuera } from '../compras/useTrabajoDeAfuera';
 import { AvisoTareasSinMarcar } from '../preventivos/AvisoTareasSinMarcar';
 
@@ -56,7 +55,6 @@ export function ModalResolverAhora({
 
   const [fechaInicioResolver, setFechaInicioResolver] = useState('');
   const [trabajoRealizadoTexto, setTrabajoRealizadoTexto] = useState('');
-  const [ejecucionValor, setEjecucionValor] = useState<string>('');
   const [momentoAccion, setMomentoAccion] = useState<Momento>({ modo: 'ahora', fecha: null });
   const [observacionTexto, setObservacionTexto] = useState('');
 
@@ -77,13 +75,12 @@ export function ModalResolverAhora({
     queryFn: () => clienteApi.get<IntervencionPedidosRespuesta>(`/api/intervenciones/${intervencionId}/pedidos`),
     enabled: abierto,
   });
-  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, datosPedidos?.pedidos, ejecucionValor);
+  const trabajoDeAfuera = useTrabajoDeAfuera(abierto, intervencionId, datosPedidos?.pedidos);
 
   useEffect(() => {
     if (abierto) {
       setFechaInicioResolver(fechaLocalTexto(new Date(fechaMinima)));
       setTrabajoRealizadoTexto('');
-      setEjecucionValor('');
       setMomentoAccion({ modo: 'ahora', fecha: null });
       setObservacionTexto('');
       setMaquinaRecuperada(null);
@@ -111,10 +108,6 @@ export function ModalResolverAhora({
     const trabTrim = trabajoRealizadoTexto.trim();
     if (trabTrim.length < 5) {
       setErrorModal('Describí el trabajo realizado (al menos 5 caracteres).');
-      return;
-    }
-    if (!ejecucionValor) {
-      setErrorModal('Indicá si lo hizo personal propio o un servicio externo.');
       return;
     }
 
@@ -151,10 +144,10 @@ export function ModalResolverAhora({
       }
     }
 
-    // CO5, 3: lo que hizo alguien de afuera
-    const servicios = trabajoDeAfuera.servicios();
-    if (servicios === null) {
-      setErrorModal('Completá los datos del trabajo de afuera, o elegí No.');
+    // CO6, 4.2: quién hizo el trabajo
+    const quien = trabajoDeAfuera.resolver();
+    if (typeof quien === 'string') {
+      setErrorModal(quien);
       return;
     }
 
@@ -165,13 +158,12 @@ export function ModalResolverAhora({
         estado_esperado: estadoAlAbrir,
         fecha_inicio: isoInicio,
         trabajo_realizado: trabTrim,
-        ejecucion: ejecucionValor,
+        ...quien,
         fecha_finalizacion: fFinIso,
         observacion: obsTrim.length > 0 ? obsTrim : undefined,
         maquina_recuperada: reqRecuperada,
         fecha_recuperacion: reqFechaRec,
         observacion_recuperacion: reqObsRec,
-        servicios_realizados: servicios,
       });
       trabajoDeAfuera.avisar(r);
     });
@@ -225,22 +217,7 @@ export function ModalResolverAhora({
             required
           />
 
-          <Stack gap={4}>
-            <Text size="sm" fw={500}>
-              ¿Quién lo hizo?
-            </Text>
-            <SegmentedControl
-              value={ejecucionValor}
-              onChange={setEjecucionValor}
-              data={[
-                { label: 'Personal propio', value: 'INTERNA' },
-                { label: 'Servicio externo', value: 'EXTERNA' },
-              ]}
-              disabled={guardando}
-            />
-          </Stack>
-
-          <SeccionTrabajoDeAfuera trabajo={trabajoDeAfuera} disabled={guardando} />
+          <SeccionQuienLoHizo trabajo={trabajoDeAfuera} disabled={guardando} />
 
           <SelectorMomento
             label="¿Cuándo terminó?"

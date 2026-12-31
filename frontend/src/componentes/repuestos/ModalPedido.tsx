@@ -228,14 +228,15 @@ export function ModalPedido({
       let creado: PedidoIntervencionItem | null = null;
       if (esEdicion && pedido) {
         await clienteApi.patch<PedidoIntervencionItem>(`/api/intervenciones/${intervencionId}/pedidos/${pedido.id}`, payload);
-        notifications.show({ message: 'Pedido actualizado.', color: 'green' });
+        notifications.show({ message: compras ? 'Renglón actualizado.' : 'Pedido actualizado.', color: 'green' });
       } else {
         creado = await clienteApi.post<PedidoIntervencionItem>(`/api/intervenciones/${intervencionId}/pedidos`, payload);
-        notifications.show({ message: 'Pedido creado.', color: 'green' });
+        notifications.show({ message: compras ? 'Renglón agregado.' : 'Pedido creado.', color: 'green' });
       }
 
       queryClient.invalidateQueries({ queryKey: ['intervencion', intervencionId, 'pedidos'] });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
+      queryClient.invalidateQueries({ queryKey: ['requerimientos'] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
       onCerrar();
       if (onExito) onExito();
@@ -251,7 +252,7 @@ export function ModalPedido({
     <Modal
       opened={abierto}
       onClose={onCerrar}
-      title={esEdicion ? 'Editar pedido de repuesto' : soloRealizado ? 'Agregar un trabajo ya realizado' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
+      title={esEdicion ? (compras ? 'Editar renglón' : 'Editar pedido de repuesto') : soloRealizado ? 'Agregar un trabajo ya realizado' : compras ? 'Agregar renglón' : 'Agregar pedido de repuesto'}
       size="md"
       fullScreen={esCelular}
     >
@@ -305,7 +306,7 @@ export function ModalPedido({
           )}
           {solicitado && (
             <Text size="sm" c="dimmed">
-              Ya se mandó a compras: solo se cambian la fecha esperada y la observación.
+              Ya se mandó a administración: solo se cambian la fecha esperada y la observación.
             </Text>
           )}
           {!esServicio && (
@@ -410,7 +411,7 @@ export function ModalPedido({
               Cancelar
             </Button>
             <Button type="submit" color="marca" loading={guardando}>
-              {esEdicion ? 'Guardar cambios' : esTrabajoHecho ? 'Agregar' : 'Crear pedido'}
+              {esEdicion ? 'Guardar cambios' : esTrabajoHecho || compras ? 'Agregar' : 'Crear pedido'}
             </Button>
           </Group>
         </Stack>

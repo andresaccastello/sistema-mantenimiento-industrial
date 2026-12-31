@@ -21,6 +21,8 @@ export interface FiltrosIntervenciones {
   pagina: number;             // desde 1
   /** PV2: Correctivas o Preventivas; sin la clave, todas. */
   tipo?: TipoIntervencion;
+  /** CO6, 4.2: quién lo hizo, solo en las cerradas; las mixtas aparecen en los dos. Sin la clave, todas. */
+  ejecucion?: 'INTERNA' | 'EXTERNA';
 }
 
 export const FILTROS_POR_DEFECTO: FiltrosIntervenciones = {
@@ -130,6 +132,10 @@ export function leerFiltros(
   if (tipoParam === 'CORRECTIVO' || tipoParam === 'PREVENTIVO') {
     filtros.tipo = tipoParam;
   }
+  const ejecucionParam = params.get('ejecucion');
+  if (vistaValida === 'cerradas' && (ejecucionParam === 'INTERNA' || ejecucionParam === 'EXTERNA')) {
+    filtros.ejecucion = ejecucionParam;
+  }
 
   return filtros;
 }
@@ -175,6 +181,9 @@ export function escribirFiltros(filtros: FiltrosIntervenciones): URLSearchParams
 
   if (filtros.tipo) {
     params.set('tipo', filtros.tipo);
+  }
+  if (filtros.ejecucion) {
+    params.set('ejecucion', filtros.ejecucion);
   }
 
   if (filtros.pagina > 1) {
@@ -241,6 +250,9 @@ export function paramsListado(
   if (filtros.tipo) {
     p.tipo = filtros.tipo;
   }
+  if (filtros.ejecucion) {
+    p.ejecucion = filtros.ejecucion;
+  }
 
   return p;
 }
@@ -258,7 +270,8 @@ export function hayFiltros(filtros: FiltrosIntervenciones): boolean {
     filtros.desde !== null ||
     filtros.hasta !== null ||
     filtros.texto.trim().length > 0 ||
-    Boolean(filtros.tipo)
+    Boolean(filtros.tipo) ||
+    Boolean(filtros.ejecucion)
   );
 }
 

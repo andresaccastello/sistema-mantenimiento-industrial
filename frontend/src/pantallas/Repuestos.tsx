@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Stack, Title, Tabs } from '@mantine/core';
+import { Badge, Skeleton, Stack, Title, Tabs } from '@mantine/core';
 import { clienteApi } from '../api/cliente';
 import type { CostosPorRevisarRespuesta } from '../api/tipos';
 import {
@@ -14,13 +14,14 @@ import {
 import { TabRepuestos } from '../componentes/repuestos/TabRepuestos';
 import { TabPedidos } from '../componentes/repuestos/TabPedidos';
 import { TabProveedores } from '../componentes/repuestos/TabProveedores';
+import { TabRequerimientos } from '../componentes/compras/TabRequerimientos';
 import { TabCostosRecibidos } from '../componentes/compras/TabCostosRecibidos';
-import { useComprasHabilitado } from '../componentes/compras/useComprasHabilitado';
+import { useCircuitoCompras } from '../componentes/compras/useComprasHabilitado';
 
 export function Repuestos() {
   const [searchParams, setSearchParams] = useSearchParams();
   // CO2, 5.1: "Costos recibidos", solo con la función habilitada
-  const comprasHabilitado = useComprasHabilitado();
+  const { habilitado: comprasHabilitado, cargando } = useCircuitoCompras();
 
   // Filtros desde la URL
   const filtros = useMemo(() => leerFiltrosRepuestos(searchParams), [searchParams]);
@@ -51,7 +52,8 @@ export function Repuestos() {
       <Tabs value={vista} onChange={handleCambiarVista}>
         <Tabs.List mb="md">
           <Tabs.Tab value="repuestos">Repuestos</Tabs.Tab>
-          <Tabs.Tab value="pedidos">Pedidos</Tabs.Tab>
+          {/* CO6, 1 (D-052): con el circuito, un pedido es un renglón de un requerimiento */}
+          <Tabs.Tab value="pedidos">{comprasHabilitado ? 'Requerimientos' : 'Pedidos'}</Tabs.Tab>
           <Tabs.Tab value="proveedores">Proveedores</Tabs.Tab>
           {comprasHabilitado && (
             <Tabs.Tab
@@ -74,7 +76,13 @@ export function Repuestos() {
         </Tabs.Panel>
 
         <Tabs.Panel value="pedidos">
-          <TabPedidos filtros={filtros} onCambiarFiltros={handleCambiarFiltros} />
+          {cargando ? (
+            <Skeleton height={120} />
+          ) : comprasHabilitado ? (
+            <TabRequerimientos />
+          ) : (
+            <TabPedidos filtros={filtros} onCambiarFiltros={handleCambiarFiltros} />
+          )}
         </Tabs.Panel>
 
         <Tabs.Panel value="proveedores">

@@ -324,7 +324,7 @@ export interface InfoPedido {
  * Devuelve información visual y de plazo de un pedido de repuesto.
  */
 export function infoPedido(
-  pedido: { estado: string; esperado_para?: string | null },
+  pedido: { estado: string; esperado_para?: string | null; tipo?: string },
   hoyInput?: Date | string
 ): InfoPedido {
   let etiqueta: string;
@@ -401,7 +401,8 @@ export function infoPedido(
     return {
       etiqueta,
       color,
-      plazo: 'Llega hoy',
+      // CO6, 4.1: un servicio no llega
+      plazo: pedido.tipo === 'SERVICIO' ? 'Para hoy' : 'Llega hoy',
       atrasado: false,
     };
   }

@@ -6,6 +6,7 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import type { ComprobanteCostoItem, RenglonComprobanteCosto } from '../../api/tipos';
 import { formatCantidad, formatMoneda } from '../../lib/formato';
 import { fechaCompra } from '../../lib/compras';
+import { rutaRequerimiento } from '../../lib/requerimientos';
 import {
   colorEstadoRenglon,
   numeroComprobante,
@@ -129,7 +130,17 @@ function Renglones({ c, onRevisar }: { c: ComprobanteCostoItem; onRevisar?: Prop
               <ArticuloRenglon r={r} />
               <Text size="xs" c="dimmed">
                 {formatCantidad(r.cantidad)} × {formatMoneda(r.costo_unitario)}
-                {r.requerimiento !== null ? ` · Requerimiento N.º ${r.requerimiento}` : ''} · {textoTipoGasto(r.asignacion.tipo_gasto)}
+                {r.requerimiento !== null && (
+                  <>
+                    {' · '}
+                    {/* CO6, 1.6: no lleva a ningún lado si el número no es de un requerimiento que exista: la pantalla lo dice */}
+                    <Link to={rutaRequerimiento(r.requerimiento)} style={enlace}>
+                      Requerimiento N.º {r.requerimiento}
+                    </Link>
+                  </>
+                )}
+                {' · '}
+                {textoTipoGasto(r.asignacion.tipo_gasto)}
               </Text>
               <EstadoRenglon r={r} />
               {onRevisar && (

@@ -199,6 +199,8 @@ export interface HistorialEstado {
   estado_anterior: string | null;
   estado_nuevo: string;
   observacion: string | null;
+  /** CO6, 4.1: al empezar una espera, si lo único que faltaba era un servicio. */
+  espera?: 'SERVICIO';
   cambiado_en: string;
   fecha_efectiva: string | null;
   cambiado_por: Persona;
@@ -973,12 +975,17 @@ export interface ServicioRealizadoCuerpo extends QuienHizoCuerpo {
   observacion?: string;
 }
 
-/** CO5: `POST /api/intervenciones/:id/pedidos/:pedidoId/horas`. Con `horas` null, se quitan. */
+/** CO5 y CO6, 4: `POST /api/intervenciones/:id/pedidos/:pedidoId/horas`. Solo lo que cambia; con `horas` null, se quitan. */
 export interface CuerpoHorasServicio extends QuienHizoCuerpo {
-  horas: number | null;
+  horas?: number | null;
+  /** YYYY-MM-DD. */
+  fecha?: string;
   /** Con la intervención finalizada. */
   motivo?: string;
 }
+
+/** CO6 (D-053): quién hizo el trabajo de una intervención finalizada. */
+export type Ejecucion = 'INTERNA' | 'EXTERNA' | 'MIXTA';
 
 /** CO5: lo que suma la respuesta de finalizar y de resolver ahora si nació un requerimiento. */
 export interface CierreIntervencionRespuesta {
@@ -2002,6 +2009,42 @@ export interface SolicitudCompraItem {
   creado_por: { id: number; nombre: string; apellido: string | null };
   creado_en: string;
   costo: CostoSolicitud;
+}
+
+// CO6 — La pantalla de Requerimientos (D-052)
+
+export type FiltroRequerimientos = 'FALTA_LLEGAR' | 'FALTA_FACTURA' | 'ATRASADOS' | 'TODOS';
+export type EstadoMaterial = 'ESPERANDO' | 'PARTE' | 'COMPLETO' | 'CANCELADO';
+
+/** Una fila de `GET /api/requerimientos`. */
+export interface RequerimientoItem {
+  /** Null en un pedido de antes de activar el circuito: entonces viene `pedido_id`. */
+  numero: number | null;
+  pedido_id: number | null;
+  creado_en: string;
+  creado_por: { id: number; nombre: string; apellido: string | null } | null;
+  /** Hoy siempre viene; más adelante, un requerimiento puede no ser de una intervención. */
+  intervencion: { id: number; estado: string; descripcion: string } | null;
+  maquina: { id: number; codigo: string | null; nombre: string } | null;
+  renglones: number;
+  /** Los dos primeros. `unidad` null: no es del catálogo. */
+  primeros: Array<{ tipo: TipoPedido; descripcion: string; cantidad: number; unidad: string | null }>;
+  /** Sin contar los renglones cancelados. */
+  material: { estado: EstadoMaterial; recibidos: number; total: number };
+  atrasado: boolean;
+  solicitud: SolicitudCompraItem | null;
+}
+
+export interface RequerimientosRespuesta {
+  total: number;
+  requerimientos: RequerimientoItem[];
+  /** Los pedidos que todavía no se mandaron, por intervención. */
+  sin_enviar: Array<{ intervencion_id: number; maquina: { codigo: string | null; nombre: string }; pedidos: number }>;
+}
+
+/** `GET /api/requerimientos/:id`. */
+export interface RequerimientoDetalle extends RequerimientoItem {
+  pedidos: PedidoIntervencionItem[];
 }
 
 export interface SolicitudesIntervencionRespuesta {

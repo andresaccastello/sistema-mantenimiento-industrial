@@ -5,7 +5,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { clienteApi } from '../../api/cliente';
-import type { BorradorSolicitud, CuerpoSolicitud, SolicitudEnviadaRespuesta } from '../../api/tipos';
+import type { BorradorSolicitud, CuerpoSolicitud, SolicitudEnviadaRespuesta, TipoPedido } from '../../api/tipos';
 import { validarMotivoCosto } from '../../lib/costos';
 import { mensajeError } from '../../lib/errores';
 import { formatCantidad } from '../../lib/formato';
@@ -33,8 +33,8 @@ interface Props {
   intervencionId: number;
   /** A dónde sale. */
   emailCompras: string | null;
-  /** CO1, 4.5: después de enviar algo que hay que conseguir, con la solicitud, para preguntar una vez por la espera. */
-  onEnviada?: (solicitud: SolicitudEnviadaRespuesta) => void;
+  /** CO1, 4.5: después de enviar algo que hay que conseguir, con la solicitud y qué tiene, para preguntar una vez por la espera. */
+  onEnviada?: (solicitud: SolicitudEnviadaRespuesta, tipos: TipoPedido[]) => void;
   /** CO5, 1.5: se abre con un servicio ya elegido. */
   conServicio?: boolean;
   /** CO5 (D-051): con la intervención finalizada, solo trabajos ya hechos y con un motivo. */
@@ -142,10 +142,14 @@ export function ModalPedirACompras({
       notifications.show({ message: aviso.texto, color: aviso.color });
       queryClient.invalidateQueries({ queryKey: ['intervencion', intervencionId] });
       queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
+      queryClient.invalidateQueries({ queryKey: ['requerimientos'] });
       queryClient.invalidateQueries({ queryKey: ['repuestos'] });
       if (trabajos.length > 0) queryClient.invalidateQueries({ queryKey: ['reportes'] });
       onCerrar();
-      if (onEnviada && porConseguir > 0) onEnviada(s);
+      if (onEnviada && porConseguir > 0) {
+        const tipos = marcados.pedidos.map((p) => p.tipo);
+        onEnviada(s, [...tipos, ...marcados.previstos.map(() => 'MATERIAL' as const), ...trabajos.map(() => 'SERVICIO' as const)]);
+      }
     } catch (err) {
       notifications.show({ message: mensajeError(err), color: 'red' });
       queryClient.invalidateQueries({ queryKey: claveBorrador });

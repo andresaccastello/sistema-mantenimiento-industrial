@@ -52,6 +52,7 @@ interface Props {
   onSector: (val: string | null) => void;
   onMaquina: (val: string | null) => void;
   onTipo: (val: string | null) => void;
+  onEjecucion: (val: string | null) => void;
   onRangoFechas: (fechas: [string | null, string | null]) => void;
 }
 
@@ -70,11 +71,12 @@ export function FiltrosIntervenciones({
   onSector,
   onMaquina,
   onTipo,
+  onEjecucion,
   onRangoFechas,
 }: Props) {
   return (
     <SimpleGrid
-      cols={{ base: 1, sm: 2, lg: 3, xl: mostrarPlanta ? 7 : 6 }}
+      cols={{ base: 1, sm: 2, lg: 3, xl: filtros.vista === 'cerradas' ? 4 : mostrarPlanta ? 7 : 6 }}
       spacing="sm"
     >
       <TextInput
@@ -155,6 +157,21 @@ export function FiltrosIntervenciones({
         allowDeselect={false}
         onChange={onTipo}
       />
+
+      {/* CO6, 4.2: las mixtas aparecen en los dos. Sin finalizar, todavía no se sabe */}
+      {filtros.vista === 'cerradas' && (
+        <Select
+          aria-label="¿Quién lo hizo?"
+          placeholder="¿Quién lo hizo?"
+          data={[
+            { value: 'INTERNA', label: 'Personal propio' },
+            { value: 'EXTERNA', label: 'Servicio externo' },
+          ]}
+          value={filtros.ejecucion ?? null}
+          onChange={onEjecucion}
+          clearable
+        />
+      )}
 
       <DatePickerInput
         aria-label="Reportadas entre"

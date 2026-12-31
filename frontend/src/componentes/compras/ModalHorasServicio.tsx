@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { DatePickerInput } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
 import { clienteApi } from '../../api/cliente';
-import type { CuerpoHorasServicio, PedidoIntervencionItem } from '../../api/tipos';
-import { validarHoras, validarMotivoCosto } from '../../lib/costos';
+import type { PedidoIntervencionItem } from '../../api/tipos';
+import { validarMotivoCosto } from '../../lib/costos';
 import { mensajeError } from '../../lib/errores';
-import { cuerpoQuien, datosRealizacion, errorQuien, textoRealizacion } from '../../lib/servicios';
+import {
+  borradorCorreccion,
+  cuerpoCorreccion,
+  datosRealizacion,
+  errorHorasServicio,
+  errorQuien,
+  textoRealizacion,
+  type BorradorCorreccion,
+} from '../../lib/servicios';
 import { CampoHorasServicio, CampoQuienVino } from './CamposTrabajoRealizado';
 import { useProveedoresOpciones } from './useProveedoresOpciones';
 
@@ -14,27 +23,24 @@ interface Props {
   pedido: PedidoIntervencionItem | null;
   onCerrar: () => void;
   estadoIntervencion: string;
+  /** Sin el permiso de los costos, las horas no se muestran. */
+  conHoras: boolean;
 }
 
-/** CO5, 1.2: cargar, corregir o quitar las horas de un servicio ya realizado. */
-export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion }: Props) {
+/** CO5, 1.2 y CO6, 4: corregir un servicio ya realizado: quién vino, cuándo y sus horas. */
+export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion, conHoras }: Props) {
   const queryClient = useQueryClient();
   const finalizada = estadoIntervencion === 'FINALIZADA';
-  const actuales = pedido?.realizacion?.horas ?? null;
-  // Los realizados antes de la CO5 no dicen quién vino: se completa acá
-  const faltaQuien = pedido !== null && !pedido.realizacion?.por;
-  const proveedores = useProveedoresOpciones(faltaQuien);
+  const proveedores = useProveedoresOpciones(pedido !== null);
 
-  const [horas, setHoras] = useState<number | string>('');
-  const [quien, setQuien] = useState('');
+  const [borrador, setBorrador] = useState<BorradorCorreccion>({ quien: '', fecha: null, horas: '' });
   const [motivo, setMotivo] = useState('');
-  const [errores, setErrores] = useState<{ horas?: string | null; quien?: string | null; motivo?: string | null }>({});
+  const [errores, setErrores] = useState<{ quien?: string | null; fecha?: string | null; horas?: string | null; motivo?: string | null }>({});
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     if (pedido) {
-      setHoras(pedido.realizacion?.horas ?? '');
-      setQuien(pedido.proveedor?.nombre ?? '');
+      setBorrador(borradorCorreccion(pedido));
       setMotivo('');
       setErrores({});
     }
@@ -42,28 +48,34 @@ export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion }: Pro
 
   if (!pedido) return null;
   const realizado = datosRealizacion(pedido);
+  const cambiar = (cambios: Partial<BorradorCorreccion>) => {
+    setBorrador((prev) => ({ ...prev, ...cambios }));
+    setErrores({});
+  };
 
-  const guardar = async (nuevas: number | null) => {
+  const guardar = async (b: BorradorCorreccion) => {
+    const cuerpo = cuerpoCorreccion(pedido, b, proveedores, { realizacion: true, horas: conHoras });
     const e = {
-      horas: nuevas === null ? null : validarHoras(horas),
-      quien: nuevas !== null && faltaQuien ? errorQuien(quien) : null,
-      motivo: finalizada ? validarMotivoCosto(motivo) : null,
+      quien: errorQuien(b.quien),
+      fecha: b.fecha ? null : 'Indicá la fecha.',
+      horas: conHoras ? errorHorasServicio(b.horas) : null,
+      motivo: finalizada && cuerpo !== null ? validarMotivoCosto(motivo) : null,
     };
     setErrores(e);
-    if (e.horas || e.quien || e.motivo) return;
+    if (e.quien || e.fecha || e.horas || e.motivo) return;
+    if (cuerpo === null) {
+      onCerrar();
+      return;
+    }
+    if (finalizada) cuerpo.motivo = motivo.trim();
 
-    const cuerpo: CuerpoHorasServicio = {
-      horas: nuevas,
-      ...(nuevas !== null && faltaQuien ? cuerpoQuien(quien, proveedores, pedido.proveedor) : {}),
-      ...(finalizada ? { motivo: motivo.trim() } : {}),
-    };
     setGuardando(true);
     try {
       await clienteApi.post<PedidoIntervencionItem>(`/api/intervenciones/${pedido.intervencion_id}/pedidos/${pedido.id}/horas`, cuerpo);
-      notifications.show({ message: nuevas === null ? 'Horas quitadas.' : 'Horas guardadas.', color: 'green' });
-      queryClient.invalidateQueries({ queryKey: ['intervencion', pedido.intervencion_id] });
-      queryClient.invalidateQueries({ queryKey: ['pedidos-repuesto'] });
-      queryClient.invalidateQueries({ queryKey: ['reportes'] });
+      notifications.show({ message: 'Servicio corregido.', color: 'green' });
+      for (const clave of [['intervencion', pedido.intervencion_id], ['pedidos-repuesto'], ['requerimientos'], ['reportes']]) {
+        queryClient.invalidateQueries({ queryKey: clave });
+      }
       onCerrar();
     } catch (err: unknown) {
       notifications.show({ message: mensajeError(err), color: 'red' });
@@ -73,12 +85,12 @@ export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion }: Pro
   };
 
   return (
-    <Modal opened onClose={onCerrar} title={actuales === null ? 'Cargar las horas del servicio' : 'Corregir las horas del servicio'}>
+    <Modal opened onClose={onCerrar} title="Corregir el servicio">
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          guardar(Number(horas));
+          guardar(borrador);
         }}
       >
         <Stack gap="md">
@@ -87,13 +99,22 @@ export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion }: Pro
               {pedido.descripcion}
             </Text>
             {realizado && (
-              <Text size="sm" c="dimmed">
+              <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                 {textoRealizacion(realizado)}
               </Text>
             )}
           </Stack>
-          {faltaQuien && <CampoQuienVino valor={quien} onCambio={setQuien} proveedores={proveedores} error={errores.quien} />}
-          <CampoHorasServicio valor={horas} onCambio={setHoras} error={errores.horas} />
+          <CampoQuienVino valor={borrador.quien} onCambio={(quien) => cambiar({ quien })} proveedores={proveedores} error={errores.quien} />
+          <DatePickerInput
+            label="Cuándo se hizo"
+            valueFormat="DD/MM/YYYY"
+            required
+            maxDate={new Date()}
+            value={borrador.fecha}
+            onChange={(fecha) => cambiar({ fecha })}
+            error={errores.fecha}
+          />
+          {conHoras && <CampoHorasServicio valor={borrador.horas} onCambio={(horas) => cambiar({ horas })} error={errores.horas} />}
           {finalizada && (
             <Textarea
               label="Motivo de la corrección"
@@ -106,9 +127,14 @@ export function ModalHorasServicio({ pedido, onCerrar, estadoIntervencion }: Pro
               error={errores.motivo}
             />
           )}
+          {pedido.solicitud?.enviado_en && (
+            <Text size="xs" c="dimmed">
+              El mail que ya recibió administración no cambia, y no se manda otro.
+            </Text>
+          )}
           <Group justify="flex-end" mt="md">
-            {actuales !== null && (
-              <Button variant="subtle" color="red" onClick={() => guardar(null)} disabled={guardando}>
+            {conHoras && (pedido.realizacion?.horas ?? null) !== null && (
+              <Button variant="subtle" color="red" onClick={() => guardar({ ...borradorCorreccion(pedido), horas: '' })} disabled={guardando}>
                 Quitar las horas
               </Button>
             )}

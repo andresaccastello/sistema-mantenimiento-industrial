@@ -30,7 +30,7 @@ export function TiemposIntervencion({ reporte }: { reporte: IntervencionDetalle 
               {reporte.estado === 'EN_PROCESO' && <Badge color="yellow" variant="light" size="xs">en curso</Badge>}
             </Group>
           </Group>
-          <Text size="xs" c="dimmed">sin contar la espera de repuestos</Text>
+          <Text size="xs" c="dimmed">sin contar las esperas</Text>
         </Box>
         <Box>
           <Group justify="space-between" align="center">
