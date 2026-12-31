@@ -168,11 +168,12 @@ export interface CostoDeSolicitud {
 
 /**
  * D-050: los renglones recibidos `cr` (con su asignación `a`) que son del requerimiento `s`. Uno por revisar
- * puede no tener intervención: cuenta por su número de requerimiento.
+ * puede no tener intervención: cuenta por su número de requerimiento. Uno para stock (D-054) tampoco
+ * tiene, ni él ni sus renglones.
  */
 const SQL_RENGLON_DEL_REQUERIMIENTO = `cr.requerimiento = s.id
        AND (a.estado = 'PENDIENTE' AND (a.intervencion_id IS NULL OR a.intervencion_id = s.intervencion_id)
-            OR a.estado IN ('ASIGNADO', 'STOCK') AND a.intervencion_id = s.intervencion_id)`;
+            OR a.estado IN ('ASIGNADO', 'STOCK') AND a.intervencion_id IS NOT DISTINCT FROM s.intervencion_id)`;
 
 /** CO6, 1.2: del requerimiento `s` no llegó ninguna factura, ni hay una por revisar. */
 export const SQL_SIN_FACTURA = `NOT EXISTS (

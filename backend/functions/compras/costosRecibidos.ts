@@ -174,12 +174,13 @@ costosRecibidosApp.get('/importaciones/:id', requirePermission('REPUESTOS_GESTIO
   }
 });
 
-/** Un renglón sin intervención válida: sin número, con uno que no existe o de una eliminada. */
+/** Un renglón sin intervención válida: sin número, con uno que no existe o de una eliminada. Lo que es para stock no la lleva (D-054). */
 const SQL_SIN_INTERVENCION = `
   EXISTS (
     SELECT 1 FROM comprobante_renglones rs
     LEFT JOIN intervenciones iv ON iv.id = rs.intervencion_id
     WHERE rs.comprobante_id = cc.id AND (rs.intervencion_id IS NULL OR iv.eliminado_en IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM solicitudes_compra ss WHERE ss.id = rs.requerimiento AND ss.intervencion_id IS NULL)
   )`;
 
 // GET /comprobantes
@@ -251,7 +252,9 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
       condiciones.push(
         `EXISTS (
            SELECT 1 FROM comprobante_renglones re JOIN renglon_asignaciones ra ON ra.renglon_id = re.id
-           WHERE re.comprobante_id = cc.id AND ra.estado = $${params.length}
+           WHERE re.comprobante_id = cc.id AND (ra.estado = $${params.length}
+             -- D-054: "falta decir qué repuesto es" no frena nada, pero se resuelve en el mismo lugar
+             ${estado === 'PENDIENTE' ? `OR (ra.estado = 'STOCK' AND ra.repuesto_id IS NULL AND ra.tipo_gasto = 'REPUESTOS')` : ''})
          )`
       );
     }
@@ -293,6 +296,8 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
             )
           ).rows;
 
+    // D-054: los comprobantes con un renglón que tendría que tener intervención y no la tiene
+    const conSinIntervencion = new Set<number>();
     const porComprobante = new Map<number, any[]>();
     for (const r of renglones) {
       const cid = Number(r.comprobante_id);
@@ -300,6 +305,7 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
       if (r.intervencion_numero === null) estado = 'SIN_NUMERO';
       else if (r.intervencion_id !== null) estado = r.iv_eliminado_en === null ? 'VALIDA' : 'ELIMINADA';
       else estado = r.numero_eliminada ? 'ELIMINADA' : 'NO_EXISTE';
+      if (estado !== 'VALIDA' && !r.a_req_stock) conSinIntervencion.add(cid);
       const item = {
         id: Number(r.id),
         orden: Number(r.orden),
@@ -340,7 +346,7 @@ costosRecibidosApp.get('/comprobantes', requirePermission('REPUESTOS_GESTIONAR')
         proveedor_nombre: row.proveedor_nombre ?? null,
         total: centavos / 100,
         intervenciones,
-        sin_intervencion: items.some((r) => r.intervencion_estado !== 'VALIDA'),
+        sin_intervencion: conSinIntervencion.has(Number(row.id)),
         renglones: items,
         creado_en: iso(row.creado_en),
       };

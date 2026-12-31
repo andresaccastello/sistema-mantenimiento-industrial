@@ -9,17 +9,18 @@ import { parseEnteroTexto } from '../validations.ts';
 import { SQL_PEDIDO, armarPedidoRespuesta, permisosPedidos } from '../intervencionRepuestos.ts';
 import { ESTADOS_PARA_REENVIAR, estadoCompras, noConfigurado } from './comun.ts';
 import { SQL_SIN_FACTURA, costosDeSolicitudes } from './recibidos.ts';
+import requerimientosStockApp from './requerimientosStock.ts';
 import { SQL_SOLICITUD, armarSolicitud } from './solicitudes.ts';
 
 /**
  * Etapa CO6 (D-052): la pantalla de Requerimientos. Un pedido es un renglón de un requerimiento.
  * - GET /api/requerimientos: el listado paginado, con `filtro` y `q`, y lo que todavía no se mandó.
  * - GET /api/requerimientos/:id: uno, con todos sus renglones.
- * Con REPUESTOS_GESTIONAR, como "Pedidos", y solo de las intervenciones que la persona puede ver.
- * Un requerimiento se une a su intervención con LEFT JOIN: en la próxima etapa puede no tener.
+ * Con REPUESTOS_GESTIONAR, como "Pedidos", y solo de las intervenciones que la persona puede ver. Uno
+ * para stock no tiene intervención (CO7, D-054): lo ve quien gestiona repuestos, aunque no vea ninguna.
  */
 const requerimientosApp = new Hono();
-requerimientosApp.use('*', jwtVerify, dbVerify, requirePermission('REPUESTOS_GESTIONAR'), requirePermission('INTERVENCIONES_VER'));
+requerimientosApp.use('*', jwtVerify, dbVerify, requirePermission('REPUESTOS_GESTIONAR'));
 
 /** Los importes, solo con COSTOS_VER: el permiso de esta pantalla no alcanza. */
 const veImportes = (usuario: UsuarioVisibilidad) => 'COSTOS_VER' in usuario.permisos;
@@ -54,6 +55,8 @@ const SQL_FILAS = `
     SELECT count(*) FILTER (WHERE ${SQL_ABIERTO})::int AS abiertos,
            count(*) FILTER (WHERE pr.estado = 'RECIBIDO')::int AS recibidos,
            count(*)::int AS renglones,
+           -- D-054: los que siguen abiertos y ya recibieron una parte
+           count(*) FILTER (WHERE ${SQL_ABIERTO} AND EXISTS (SELECT 1 FROM pedido_recepciones rec WHERE rec.pedido_id = pr.id))::int AS en_parte,
            COALESCE(bool_or(${SQL_ABIERTO} AND pr.esperado_para < hoy_instalacion()), FALSE) AS atrasado
     FROM pedidos_repuesto pr WHERE ${SQL_DE_LA_FILA}
   ) t
@@ -62,6 +65,7 @@ const SQL_FILAS = `
 /** Las intervenciones que la persona puede ver: lo mismo que `puedeVerIntervencion`, en SQL. */
 function condicionVisible(usuario: UsuarioVisibilidad, params: unknown[]): string {
   const alcance = usuario.permisos['INTERVENCIONES_VER'];
+  if (alcance === undefined) return 'FALSE';
   if (alcance === 'TODAS') return 'i.eliminado_en IS NULL';
   if (alcance === 'SECTORES') {
     params.push(usuario.sectores);
@@ -96,17 +100,20 @@ const CONDICION_FILTRO: Record<Filtro, string | null> = {
   TODOS: null,
 };
 
-function estadoMaterial(f: { abiertos: number; recibidos: number }) {
+function estadoMaterial(f: { abiertos: number; recibidos: number; en_parte: number }) {
   if (f.abiertos === 0) return f.recibidos === 0 ? ('CANCELADO' as const) : ('COMPLETO' as const);
-  return f.recibidos === 0 ? ('ESPERANDO' as const) : ('PARTE' as const);
+  return f.recibidos === 0 && f.en_parte === 0 ? ('ESPERANDO' as const) : ('PARTE' as const);
 }
 
 const COLUMNAS_FILA = `
-  f.solicitud_id, f.pedido_id, f.creado_en, t.abiertos, t.recibidos, t.renglones, t.atrasado,
+  f.solicitud_id, f.pedido_id, f.creado_en, t.abiertos, t.recibidos, t.renglones, t.en_parte, t.atrasado,
   i.id AS int_id, i.estado AS int_estado, i.descripcion AS int_descripcion, i.responsable_usuario_id AS int_responsable,
   i.creado_por_usuario_id AS int_creador, m.sector_id AS maq_sector, m.id AS maq_id, m.codigo AS maq_codigo, m.nombre AS maq_nombre,
   u.id AS u_id, u.nombre AS u_nombre, u.apellido AS u_apellido`;
 const JOIN_USUARIO = 'LEFT JOIN usuarios u ON u.id = f.creado_por_usuario_id';
+
+/** D-054: la fila `f` es un requerimiento para stock. */
+const SQL_PARA_STOCK = 'f.intervencion_id IS NULL';
 
 const PRIMEROS_RENGLONES = 2;
 
@@ -135,13 +142,14 @@ async function armarFilas(filas: any[], usuario: UsuarioVisibilidad, conCostos: 
       f.int_id === null
         ? null
         : { id: Number(f.int_id), estado: f.int_estado as string, descripcion: f.int_descripcion as string };
-    const gestiona =
-      intervencion !== null &&
-      permisosPedidos(usuario, {
-        estado: intervencion.estado,
-        responsable_usuario_id: f.int_responsable === null ? null : Number(f.int_responsable),
-      }).puede_gestionar;
-    const reenvia = gestiona && ESTADOS_PARA_REENVIAR.includes(intervencion!.estado);
+    // Para stock alcanza con gestionar repuestos, que es el permiso de la pantalla
+    const reenvia =
+      intervencion === null ||
+      (ESTADOS_PARA_REENVIAR.includes(intervencion.estado) &&
+        permisosPedidos(usuario, {
+          estado: intervencion.estado,
+          responsable_usuario_id: f.int_responsable === null ? null : Number(f.int_responsable),
+        }).puede_gestionar);
     return {
       /** El número del requerimiento. Nulo en un pedido de antes de activar el circuito. */
       numero: sid,
@@ -182,8 +190,14 @@ requerimientosApp.get('/', async (c) => {
     const q = (c.req.query('q') ?? '').trim();
     if (q.length > 100) throw invalido('La búsqueda no puede superar los 100 caracteres', 'q');
 
+    // CO7, 2.4: solo los que son para stock
+    const rawStock = c.req.query('para_stock');
+    if (rawStock !== undefined && rawStock !== 'true' && rawStock !== 'false') {
+      throw invalido('para_stock tiene que ser true o false', 'para_stock');
+    }
+
     const params: unknown[] = [];
-    const condiciones = [condicionVisible(usuario, params)];
+    const condiciones = [rawStock === 'true' ? SQL_PARA_STOCK : `(${SQL_PARA_STOCK} OR (${condicionVisible(usuario, params)}))`];
     if (CONDICION_FILTRO[filtro]) condiciones.push(CONDICION_FILTRO[filtro]!);
     if (q !== '') condiciones.push(condicionBusqueda(q, params));
     const where = `WHERE ${condiciones.join(' AND ')}`;
@@ -239,11 +253,13 @@ requerimientosApp.get('/:id', async (c) => {
     const f = res.rows[0];
     const visible =
       f &&
-      puedeVerIntervencion(usuario, {
-        creado_por_usuario_id: Number(f.int_creador),
-        responsable_usuario_id: f.int_responsable === null ? null : Number(f.int_responsable),
-        sector_id: Number(f.maq_sector),
-      });
+      (f.int_id === null ||
+        ('INTERVENCIONES_VER' in usuario.permisos &&
+          puedeVerIntervencion(usuario, {
+            creado_por_usuario_id: Number(f.int_creador),
+            responsable_usuario_id: f.int_responsable === null ? null : Number(f.int_responsable),
+            sector_id: Number(f.maq_sector),
+          })));
     if (!visible) throw noEncontrado();
     const conCostos = veImportes(usuario);
     const [fila] = await armarFilas([f], usuario, conCostos);
@@ -253,5 +269,8 @@ requerimientosApp.get('/:id', async (c) => {
     return responderError(c, err);
   }
 });
+
+// CO7: pedir, reenviar, bajar el CSV, recibir y cancelar los que son para stock
+requerimientosApp.route('/', requerimientosStockApp);
 
 export default requerimientosApp;

@@ -48,9 +48,12 @@ export interface OpcionesEnvio {
   tiempos?: TiemposSmtp;
 }
 
-/** Una solicitud cancelada antes de enviarse: intervención cancelada o eliminada, o todos sus pedidos cancelados. */
+/**
+ * Una solicitud cancelada antes de enviarse: intervención cancelada o eliminada, o todos sus pedidos
+ * cancelados. Para stock (D-054) no hay intervención: se une con LEFT JOIN.
+ */
 export const SQL_CANCELADA = `(
-  i.estado = 'CANCELADA' OR i.eliminado_en IS NOT NULL
+  COALESCE(i.estado = 'CANCELADA', FALSE) OR i.eliminado_en IS NOT NULL
   OR NOT EXISTS (
     SELECT 1 FROM pedidos_repuesto pc WHERE pc.solicitud_id = s.id AND pc.estado <> 'CANCELADO'
   )
@@ -70,7 +73,7 @@ export async function enviarSolicitud(id: number, opciones: OpcionesEnvio): Prom
               (s.enviado_en > NOW() - make_interval(mins => ${ESPERA_REENVIO_MINUTOS})) AS reciente,
               s.enviado_en + make_interval(mins => ${ESPERA_REENVIO_MINUTOS}) AS disponible_en
        FROM solicitudes_compra s
-       JOIN intervenciones i ON i.id = s.intervencion_id
+       LEFT JOIN intervenciones i ON i.id = s.intervencion_id
        WHERE s.id = $1 ${filtroPendiente}
        FOR UPDATE OF s SKIP LOCKED`,
       [id]

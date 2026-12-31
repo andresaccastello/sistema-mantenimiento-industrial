@@ -29,7 +29,7 @@ Llega adjunto en el mail de la solicitud, con el nombre `requerimiento-<solicitu
 |---|---|---|---|---|
 | 1 | `solicitud` | Sí | entero | Número de la solicitud. **No se repite entre solicitudes.** |
 | 2 | `fecha` | Sí | 10 | Cuándo se pidió |
-| 3 | `intervencion` | Sí | entero | Número de la intervención (orden de trabajo). **Tiene que volver en las facturas.** |
+| 3 | `intervencion` | No | entero | Número de la intervención (orden de trabajo). **Tiene que volver en las facturas.** Vacía si es para reponer stock |
 | 4 | `renglon` | Sí | entero | 1, 2, 3… dentro de la solicitud |
 | 5 | `tipo` | Sí | 1 | `M` material, `S` servicio de un tercero |
 | 6 | `articulo_codigo` | No | 40 | Código del artículo en el sistema contable |
@@ -39,7 +39,7 @@ Llega adjunto en el mail de la solicitud, con el nombre `requerimiento-<solicitu
 | 10 | `proveedor_codigo` | No | 40 | Código del proveedor **sugerido** en el sistema contable |
 | 11 | `proveedor_nombre` | No | 150 | Nombre del proveedor sugerido. En un trabajo ya realizado, quien lo hizo |
 | 12 | `necesario_para` | No | 10 | Para cuándo hace falta |
-| 13 | `maquina` | Sí | 200 | Código y nombre de la máquina. Solo informativo |
+| 13 | `maquina` | No | 200 | Código y nombre de la máquina. Solo informativo. Vacía si es para reponer stock |
 | 14 | `solicitante` | Sí | 200 | Quién lo pide. Solo informativo |
 | 15 | `observacion` | No | 500 | La observación de ese renglón. En un trabajo ya realizado empieza con `YA REALIZADO` |
 | 16 | `observacion_general` | No | 500 | La observación de toda la solicitud |
@@ -54,6 +54,14 @@ YA REALIZADO el 28/12/2026, 5 horas. De noche, con la máquina parada
 
 En esos renglones, `proveedor_nombre` es quien vino, que puede no tener código. En una misma solicitud, primero van los renglones que hay que conseguir y después los ya realizados.
 
+### Un requerimiento para stock
+
+Si `intervencion` y `maquina` están vacías, el requerimiento es **para reponer stock**: no es de ninguna intervención. Las columnas son las mismas 16, y todos los renglones son `M`. En la factura no se inventa un número de intervención: se anota el del requerimiento, que es la `solicitud`.
+
+```
+400;28/12/2026;;1;M;004512;Rulemán 6204;10;unidad;0031;Rodamientos Ejemplo;;;Juan Pérez;;
+```
+
 ### Qué tiene que hacer el sistema contable al importarlo
 
 1. **Crear una orden de requerimiento por solicitud**, y guardar el número de `intervencion`.
@@ -61,7 +69,7 @@ En esos renglones, `proveedor_nombre` es quien vino, que puede no tener código.
 3. **Sin `articulo_codigo`,** o con uno que no existe: entrar igual, con la descripción, para que compras elija el artículo.
 4. **El proveedor es una sugerencia:** compras puede cambiarlo o dejarlo vacío.
 5. **No comprar nada solo:** el requerimiento queda para que lo revise una persona.
-6. **Pasar el número de `intervencion` a la orden de compra y a la factura**, para que vuelva en el archivo 2.
+6. **Pasar el número de `intervencion` a la orden de compra y a la factura**, para que vuelva en el archivo 2. Si está vacío, pasar el de la `solicitud`.
 
 El archivo se importa como llega. Si se abre y se guarda con Excel, se pueden perder los ceros de los códigos.
 
@@ -95,8 +103,8 @@ Las mismas de la sección 1: Windows-1252, `;`, CRLF, sin comillas, fechas `DD/M
 | 7 | `proveedor_cuit` | Sí en FC, ND y NC | 11 | Solo números, sin guiones. Vacío en un remito interno |
 | 8 | `proveedor_nombre` | Sí en FC, ND y NC | 150 | Razón social. Vacío en un remito interno |
 | 9 | `renglon` | Sí | entero | 1, 2, 3… dentro del comprobante |
-| 10 | `intervencion` | No | entero | **El número de intervención que vino en el requerimiento.** Si está vacío, mantenimiento la elige a mano |
-| 11 | `requerimiento` | No | entero | El número de `solicitud` del archivo 1, si se conserva |
+| 10 | `intervencion` | No | entero | **El número de intervención que vino en el requerimiento.** Si está vacío, mantenimiento la elige a mano, salvo que sea para stock |
+| 11 | `requerimiento` | No | entero | El número de `solicitud` del archivo 1, si se conserva. **Si era para reponer stock, hace falta:** es lo único que dice de qué es |
 | 12 | `articulo_codigo` | No | 40 | Código del artículo en el sistema contable. Vacío si es un servicio o texto libre |
 | 13 | `descripcion` | Sí | 200 | Nombre del artículo o detalle del renglón |
 | 14 | `cantidad` | Sí | número | Negativa en una nota de crédito |
@@ -106,6 +114,7 @@ Las mismas de la sección 1: Windows-1252, `;`, CRLF, sin comillas, fechas `DD/M
 ### Qué comprobantes van
 
 - Los que tienen número de intervención en algún renglón.
+- Los que tienen el número de un requerimiento para stock, con `intervencion` vacía y `requerimiento` cargado.
 - Si se puede reconocer que una compra es de mantenimiento aunque no tenga el número, también va, con `intervencion` vacía.
 - **Un mismo material va una sola vez:** si se compró con factura para una intervención y además se entregó con remito interno, va la factura y no el remito.
 - Los anulados no van.

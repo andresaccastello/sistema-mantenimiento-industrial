@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { pool } from './db.ts';
 import { jwtVerify, dbVerify, requirePermission } from './middleware.ts';
 import { ErrorNegocio, responderError } from './intervenciones/errores.ts';
-import { COLUMNAS_REALIZACION, JOIN_REALIZACION, realizacionDePedido, solicitudDePedido } from './compras/comun.ts';
+import { COLUMNA_RECIBIDA, COLUMNAS_REALIZACION, JOIN_REALIZACION, realizacionDePedido, recepcionDePedido, solicitudDePedido } from './compras/comun.ts';
 
 const pedidosRepuestoApp = new Hono();
 
@@ -44,11 +44,12 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
         s.nombre AS sector_nombre,
         sc.estado_envio AS solicitud_estado_envio,
         sc.enviado_en AS solicitud_enviado_en,
+        ${COLUMNA_RECIBIDA},
         ${COLUMNAS_REALIZACION}
       FROM pedidos_repuesto pr
-      JOIN intervenciones i ON i.id = pr.intervencion_id
-      JOIN maquinas m ON m.id = i.maquina_id
-      JOIN sectores s ON s.id = m.sector_id
+      LEFT JOIN intervenciones i ON i.id = pr.intervencion_id
+      LEFT JOIN maquinas m ON m.id = i.maquina_id
+      LEFT JOIN sectores s ON s.id = m.sector_id
       LEFT JOIN repuestos r ON r.id = pr.repuesto_id
       LEFT JOIN proveedores p ON p.id = pr.proveedor_id
       LEFT JOIN usuarios u ON u.id = pr.creado_por_usuario_id
@@ -62,7 +63,8 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
     const res = await pool.query(sql);
     const lista = res.rows.map((row) => ({
       id: Number(row.id),
-      intervencion_id: Number(row.intervencion_id),
+      // D-054: uno para stock no tiene intervención, ni máquina, ni sector
+      intervencion_id: row.intervencion_id === null ? null : Number(row.intervencion_id),
       tipo: row.tipo as 'MATERIAL' | 'SERVICIO',
       repuesto: row.repuesto_id
         ? {
@@ -75,6 +77,7 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
         : null,
       descripcion: row.descripcion || null,
       cantidad: Number(row.cantidad),
+      ...recepcionDePedido(row),
       proveedor: row.proveedor_id
         ? {
             id: Number(row.proveedor_id),
@@ -99,20 +102,13 @@ pedidosRepuestoApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) 
         : null,
       creado_en: row.creado_en,
       actualizado_en: row.actualizado_en,
-      intervencion: {
-        id: Number(row.intervencion_id),
-        estado: row.intervencion_estado,
-        descripcion: row.intervencion_descripcion,
-      },
-      maquina: {
-        id: Number(row.maquina_id),
-        codigo: row.maquina_codigo,
-        nombre: row.maquina_nombre,
-      },
-      sector: {
-        id: Number(row.sector_id),
-        nombre: row.sector_nombre,
-      },
+      intervencion:
+        row.intervencion_id === null
+          ? null
+          : { id: Number(row.intervencion_id), estado: row.intervencion_estado, descripcion: row.intervencion_descripcion },
+      maquina:
+        row.maquina_id === null ? null : { id: Number(row.maquina_id), codigo: row.maquina_codigo, nombre: row.maquina_nombre },
+      sector: row.sector_id === null ? null : { id: Number(row.sector_id), nombre: row.sector_nombre },
     }));
 
     return c.json(lista, 200);

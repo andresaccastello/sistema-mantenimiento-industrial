@@ -54,21 +54,21 @@ ALTER TABLE renglon_asignaciones
         AND (motivo_pendiente IS NULL OR motivo_pendiente NOT IN ('SIN_INTERVENCION', 'NO_COINCIDE') OR intervencion_id IS NULL)
     );
 
--- Lo que va al stock tiene su repuesto
+-- Lo que va al stock tiene su repuesto. Sin él, solo lo de un requerimiento para stock, que no tiene intervención (040)
 ALTER TABLE renglon_asignaciones
     DROP CONSTRAINT IF EXISTS ck_renglon_asignaciones_stock;
 ALTER TABLE renglon_asignaciones
     ADD CONSTRAINT ck_renglon_asignaciones_stock
-    CHECK (estado <> 'STOCK' OR repuesto_id IS NOT NULL);
+    CHECK (estado <> 'STOCK' OR repuesto_id IS NOT NULL OR intervencion_id IS NULL);
 
--- Una persona asigna o descarta, y queda quién; el descarte es siempre de una persona, con motivo
+-- Una persona asigna, manda al stock (040) o descarta, y queda quién; el descarte es siempre de una persona, con motivo
 ALTER TABLE renglon_asignaciones
     DROP CONSTRAINT IF EXISTS ck_renglon_asignaciones_manual;
 ALTER TABLE renglon_asignaciones
     ADD CONSTRAINT ck_renglon_asignaciones_manual
     CHECK (
         (manual = (usuario_id IS NOT NULL))
-        AND (NOT manual OR estado IN ('ASIGNADO', 'DESCARTADO'))
+        AND (NOT manual OR estado IN ('ASIGNADO', 'STOCK', 'DESCARTADO'))
         AND (estado <> 'DESCARTADO' OR manual)
     );
 

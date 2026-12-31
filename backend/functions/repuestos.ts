@@ -12,6 +12,8 @@ import {
   validarBooleano,
 } from './repuestos/validaciones.ts';
 import { moverStock, cambiarCosto } from './repuestos/stock.ts';
+import { DIAS_REPOSICION, consultarReposicion } from './repuestos/reposicion.ts';
+import { getUsuarioContext } from './preventivos/comun.ts';
 import { revisarStockBajo } from './repuestos/avisoStock.ts';
 import { parseEnteroTexto } from './validations.ts';
 import { textoOpcional } from './preventivos/validaciones.ts';
@@ -135,6 +137,20 @@ repuestosApp.get(
     }
   }
 );
+
+// CO7, 1: GET /reposicion?dias=30|60|90 (también antes de /:id)
+repuestosApp.get('/reposicion', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
+  try {
+    const crudo = c.req.query('dias') ?? '30';
+    const dias = DIAS_REPOSICION.find((d) => String(d) === crudo);
+    if (dias === undefined) {
+      throw new ErrorNegocio(422, 'DATOS_INVALIDOS', `dias tiene que ser ${DIAS_REPOSICION.join(', ')}`, { campo: 'dias' });
+    }
+    return c.json(await consultarReposicion(pool, dias, getUsuarioContext(c)));
+  } catch (err) {
+    return responderError(c, err);
+  }
+});
 
 // 2. GET /
 repuestosApp.get('/', requirePermission('REPUESTOS_GESTIONAR'), async (c) => {
@@ -544,6 +560,17 @@ repuestosApp.put('/:id', requirePermission('REPUESTOS_GESTIONAR'), async (c) => 
         if (cantActual > 0) {
           throw new ErrorNegocio(409, 'TIENE_STOCK', 'El repuesto tiene stock acumulado', {
             cantidad_disponible: cantActual,
+          });
+        }
+        // D-054: lo que se pidió para stock tiene que poder entrar
+        const paraStock = await client.query(
+          `SELECT count(*)::int AS n FROM pedidos_repuesto
+           WHERE repuesto_id = $1 AND intervencion_id IS NULL AND estado IN ('PENDIENTE', 'PEDIDO')`,
+          [id]
+        );
+        if (Number(paraStock.rows[0].n) > 0) {
+          throw new ErrorNegocio(409, 'EN_USO', 'El repuesto tiene pedidos para stock sin recibir: recibilos o cancelalos antes', {
+            pedidos_abiertos: Number(paraStock.rows[0].n),
           });
         }
       }

@@ -57,6 +57,7 @@ const TABLAS_CONTROL = [
   'intervencion_repuestos',
   'intervencion_costos',
   'pedidos_repuesto',
+  'pedido_recepciones',
   'plantas',
   'criticidades',
   'tipos_equipo',

@@ -22,12 +22,14 @@ import {
   anularConsumo,
 } from './repuestos/consumos.ts';
 import {
+  COLUMNA_RECIBIDA,
   COLUMNAS_REALIZACION,
   JOIN_REALIZACION,
   costoDelSistemaContable,
   estadoCompras,
   noConfigurado,
   realizacionDePedido,
+  recepcionDePedido,
   solicitudDePedido,
 } from './compras/comun.ts';
 import { ejecucionSinServicio } from './compras/ejecucion.ts';
@@ -266,6 +268,7 @@ export const SQL_PEDIDO = `
     u.id AS creador_id,
     sc.estado_envio AS solicitud_estado_envio,
     sc.enviado_en AS solicitud_enviado_en,
+    ${COLUMNA_RECIBIDA},
     ${COLUMNAS_REALIZACION}
   FROM pedidos_repuesto pr
   LEFT JOIN repuestos r ON r.id = pr.repuesto_id
@@ -282,7 +285,8 @@ export const SQL_PEDIDO = `
 export function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
   return {
     id: Number(row.id),
-    intervencion_id: Number(row.intervencion_id),
+    /** Nula en uno para stock (D-054). */
+    intervencion_id: row.intervencion_id === null ? null : Number(row.intervencion_id),
     tipo: row.tipo as 'MATERIAL' | 'SERVICIO',
     repuesto: row.repuesto_id
       ? {
@@ -295,6 +299,7 @@ export function armarPedidoRespuesta(row: any, tienePermisoCostos: boolean) {
       : null,
     descripcion: row.descripcion || null,
     cantidad: Number(row.cantidad),
+    ...recepcionDePedido(row),
     proveedor: row.proveedor_id
       ? {
           id: Number(row.proveedor_id),

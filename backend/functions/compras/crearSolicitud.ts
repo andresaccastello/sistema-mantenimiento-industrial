@@ -21,7 +21,7 @@ import { autorizarHoras, insertarHorasServicio, resolverQuien, validarServicios,
  * El mail se manda aparte, después del COMMIT, con `mandarSolicitud`.
  */
 
-const MAXIMO_RENGLONES = 50;
+export const MAXIMO_RENGLONES = 50;
 
 interface PrevistoCuerpo {
   repuestoId: number;
@@ -86,7 +86,7 @@ function descripcionRenglon(nombreRepuesto: string | null, descripcion: string |
   return nombreRepuesto ?? descripcion ?? '';
 }
 
-async function firmaDelSistema(db: Pick<pg.PoolClient, 'query'>): Promise<string> {
+export async function firmaDelSistema(db: Pick<pg.PoolClient, 'query'>): Promise<string> {
   const res = await db.query('SELECT nombre_sistema, nombre_empresa FROM configuracion_sistema WHERE id = 1');
   const row = res.rows[0];
   return (row?.nombre_empresa as string) || (row?.nombre_sistema as string) || 'Sistema de Mantenimiento Industrial';

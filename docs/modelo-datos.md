@@ -108,10 +108,21 @@ Seguimiento de pedidos de repuestos asociados a una intervención, con estados d
 - `tipo`: `MATERIAL` o `SERVICIO`, no nulo, por omisión `MATERIAL`. Un `SERVICIO` es texto libre: `repuesto_id`, `movimiento_id` y `consumo_id` van en nulo.
 - `solicitud_id`: la solicitud de compra en que se mandó (FK nula a `solicitudes_compra`, con índice). Un pedido va en una sola solicitud.
 
+Desde la migración 040 (D-054):
+
+- `intervencion_id` puede ser nula: es para reponer stock. Entonces es un `MATERIAL` con un repuesto que lleva stock y sin `consumo_id` (un `CHECK` y un disparador).
+- `resto_no_viene_en` y `resto_no_viene_por_usuario_id` (FK), nulas las dos o ninguna: se cerró con menos de lo pedido.
+
+### pedido_recepciones
+Cada vez que llegó algo de un pedido para stock (D-054, migración 040). Un pedido de una intervención se recibe entero y no la usa.
+
+- `pedido_id` (FK, con índice; se borra con él), `cantidad` (mayor que 0) y `movimiento_id` (FK única a `movimientos_stock`): su ingreso.
+- `recibido_en`, `registrado_por_usuario_id` (FK) y `creado_en`.
+
 ### solicitudes_compra
 Las solicitudes de compra que salen por mail a compras (D-046, migración 034). El `id` es el número de solicitud.
 
-- `intervencion_id` (FK, con índice) y `creado_por_usuario_id` (FK), `creado_en`.
+- `intervencion_id` (FK, con índice; nula si es para reponer stock, migración 040) y `creado_por_usuario_id` (FK), `creado_en`.
 - `destino`: el email de compras (o de administración) del último envío; `responder_a` (nulo): el email de quien la pidió.
 - `asunto`, `texto`, `html` y `csv` (no nulos): lo que se mandó, guardado al crearla; todo reenvío manda lo mismo, con la marca de reenvío arriba si ya había salido (8.2).
 - `observacion` (nula, hasta 500).
@@ -148,7 +159,7 @@ A dónde fue cada renglón recibido (D-048, migración 036). Una fila por rengl�
 - `renglon_id` (clave primaria, FK a `comprobante_renglones`).
 - `estado`: `ASIGNADO`, `PENDIENTE`, `STOCK` o `DESCARTADO`. Solo suma lo `ASIGNADO`.
 - `motivo_pendiente`: solo en lo `PENDIENTE`: `SIN_PROCESAR`, `SIN_INTERVENCION`, `NO_COINCIDE`, `FACTURA_Y_REMITO`, `POSIBLE_REPETIDO` o `ESPERA_FACTURA`.
-- `intervencion_id` (FK nula, con índice; no nula en lo `ASIGNADO`, nula en `SIN_INTERVENCION` y `NO_COINCIDE`) y `repuesto_id` (FK nula; no nula en lo `STOCK`).
+- `intervencion_id` (FK nula, con índice; no nula en lo `ASIGNADO`, nula en `SIN_INTERVENCION` y `NO_COINCIDE`) y `repuesto_id` (FK nula). Lo `STOCK` tiene su repuesto, salvo lo de un requerimiento para stock, que no tiene intervención: con `REPUESTOS`, falta decir cuál es (D-054).
 - `tipo_gasto`: `REPUESTOS`, `SERVICIO_EXTERNO`, `TRANSPORTE` u `OTRO`.
 - `manual` y `usuario_id` (FK nula): si lo decidió una persona, y quién. `motivo` (hasta 500): el del descarte, que es siempre de una persona.
 - `actualizado_en`. Un índice parcial sirve a lo que está por revisar.

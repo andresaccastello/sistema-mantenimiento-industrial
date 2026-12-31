@@ -532,10 +532,10 @@ test('CW-13: A qué intervención fue cada costo: hasta 10, y el stock en su fil
   const con = (n: number) =>
     armarRespuesta([bloqueImportacion('a.csv', resultado({ por_intervencion: [...Array.from({ length: n }, (_, i) => fila(i + 1)), { intervencion: null, importe: 50 }] }) as any)]);
   const diez = con(10);
-  assert.ok(diez.texto.includes('- N.º 9, Máquina: $9\n- N.º 10, M-10 Máquina: $10\n- Al stock: $50'), diez.texto);
+  assert.ok(diez.texto.includes('- N.º 9, Máquina: $9\n- N.º 10, M-10 Máquina: $10\n- Para stock: $50'), diez.texto);
   assert.ok(!diez.texto.includes('intervenciones más'));
   for (const { texto, html } of [con(14)]) {
-    assert.ok(texto.includes('- N.º 10, M-10 Máquina: $10\n- Al stock: $50\ny 4 intervenciones más'), texto);
+    assert.ok(texto.includes('- N.º 10, M-10 Máquina: $10\n- Para stock: $50\ny 4 intervenciones más'), texto);
     assert.ok(!texto.includes('N.º 11'));
     assert.strictEqual(html.split('<tr>').length - 1, 1 + 10 + 1, 'El encabezado, diez y el stock');
   }

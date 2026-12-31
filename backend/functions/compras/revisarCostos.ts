@@ -28,7 +28,7 @@ import {
   type RenglonCargado,
   type RenglonesAfectados,
 } from './asignacion.ts';
-import { TIPOS_GASTO, normalizarCodigo, tipoGastoAutomatico, type ResultadoAsignacion, type TipoGasto } from './asignarCostos.ts';
+import { TIPOS_GASTO, faltaRepuesto, normalizarCodigo, tipoGastoAutomatico, type ResultadoAsignacion, type TipoGasto } from './asignarCostos.ts';
 
 const invalido = (mensaje: string, campo?: string) =>
   new ErrorNegocio(422, 'DATOS_INVALIDOS', mensaje, campo ? { campo } : undefined);
@@ -50,6 +50,7 @@ export const SQL_ASIGNACION_COLUMNAS = `
   a.estado AS a_estado, a.motivo_pendiente AS a_motivo_pendiente, a.tipo_gasto AS a_tipo_gasto, a.manual AS a_manual,
   a.motivo AS a_motivo, a.actualizado_en AS a_actualizado_en,
   r.intervencion_id AS a_dice, r.requerimiento AS a_requerimiento, asol.intervencion_id AS a_del_requerimiento,
+  (asol.id IS NOT NULL AND asol.intervencion_id IS NULL) AS a_req_stock,
   a.intervencion_id AS a_intervencion_id, (ai.eliminado_en IS NOT NULL) AS a_intervencion_eliminada,
   arep.id AS a_repuesto_id, arep.codigo AS a_repuesto_codigo, arep.nombre AS a_repuesto_nombre,
   arep.lleva_stock AS a_repuesto_lleva_stock, arep.codigo_externo AS a_repuesto_codigo_externo,
@@ -71,10 +72,13 @@ export function armarAsignacion(r: any) {
           no_coincide: {
             intervencion: Number(r.a_dice),
             requerimiento: Number(r.a_requerimiento),
-            intervencion_requerimiento: Number(r.a_del_requerimiento),
+            // Nula: el requerimiento es para stock (D-054)
+            intervencion_requerimiento: r.a_del_requerimiento === null ? null : Number(r.a_del_requerimiento),
           },
         }
       : {}),
+    // D-054: fue al stock y no se sabe qué repuesto es
+    ...(faltaRepuesto({ estado: r.a_estado, repuesto_id: r.a_repuesto_id, tipo_gasto: r.a_tipo_gasto }) ? { falta_repuesto: true } : {}),
     intervencion:
       r.a_intervencion_id === null ? null : { id: Number(r.a_intervencion_id), eliminada: Boolean(r.a_intervencion_eliminada) },
     repuesto:
@@ -177,10 +181,32 @@ export async function opcionesRenglon(c: Context) {
         motivos: i.motivos as ('COMPROBANTE' | 'REQUERIMIENTO' | 'REPUESTO' | 'PROVEEDOR')[],
         total: veCostos ? Number(i.costo_total_estimado) : null,
       }));
-    return c.json({ opciones });
+    const paraStock = await requerimientoParaStock(pool, id);
+    return c.json({ opciones, ...(paraStock ? { para_stock: paraStock } : {}) });
   } catch (err) {
     return responderError(c, err);
   }
+}
+
+/** D-054: si el requerimiento del renglón es para stock, cuál es y los repuestos que pidió. */
+async function requerimientoParaStock(db: Pick<pg.PoolClient, 'query'>, renglonId: number) {
+  const r = await db.query(
+    `SELECT s.id AS solicitud_id, rep.id, rep.codigo, rep.nombre
+     FROM comprobante_renglones cr
+     JOIN solicitudes_compra s ON s.id = cr.requerimiento AND s.intervencion_id IS NULL
+     LEFT JOIN pedidos_repuesto pr ON pr.solicitud_id = s.id AND pr.estado <> 'CANCELADO'
+     LEFT JOIN repuestos rep ON rep.id = pr.repuesto_id
+     WHERE cr.id = $1
+     ORDER BY pr.id`,
+    [renglonId]
+  );
+  if (r.rows.length === 0) return null;
+  return {
+    requerimiento: Number(r.rows[0].solicitud_id),
+    repuestos: r.rows
+      .filter((f) => f.id !== null)
+      .map((f) => ({ id: Number(f.id), codigo: (f.codigo as string | null) || null, nombre: f.nombre as string })),
+  };
 }
 
 // -------------------------------------------------------------
@@ -189,6 +215,8 @@ export async function opcionesRenglon(c: Context) {
 
 type DecisionPedida =
   | { decision: 'ASIGNAR'; intervencionId: number; tipoGasto: TipoGasto | null; repuestoId: number | null | undefined; guardarCodigo: boolean }
+  /** D-054: es para stock, por su requerimiento. */
+  | { decision: 'STOCK'; tipoGasto: TipoGasto | null; repuestoId: number | null | undefined; guardarCodigo: boolean }
   | { decision: 'DESCARTAR'; motivo: string };
 
 function validarDecision(body: any): DecisionPedida {
@@ -201,8 +229,13 @@ function validarDecision(body: any): DecisionPedida {
     if (motivo.length > MAXIMO_MOTIVO) throw invalido(`El motivo no puede superar los ${MAXIMO_MOTIVO} caracteres`, 'motivo');
     return { decision: 'DESCARTAR', motivo };
   }
-  if (body.decision !== 'ASIGNAR') throw invalido('decision tiene que ser ASIGNAR o DESCARTAR', 'decision');
-  const intervencionId = validarIdCuerpo(body.intervencion_id, 'DATOS_INVALIDOS', 'intervencion_id');
+  if (body.decision !== 'ASIGNAR' && body.decision !== 'STOCK') {
+    throw invalido('decision tiene que ser ASIGNAR, STOCK o DESCARTAR', 'decision');
+  }
+  if (body.decision === 'STOCK' && body.intervencion_id !== undefined && body.intervencion_id !== null) {
+    throw invalido('Lo que es para stock no lleva intervención', 'intervencion_id');
+  }
+  const intervencionId = body.decision === 'STOCK' ? null : validarIdCuerpo(body.intervencion_id, 'DATOS_INVALIDOS', 'intervencion_id');
   let tipoGasto: TipoGasto | null = null;
   if (body.tipo_gasto !== undefined) {
     if (!(TIPOS_GASTO as readonly unknown[]).includes(body.tipo_gasto)) {
@@ -215,6 +248,7 @@ function validarDecision(body: any): DecisionPedida {
   const guardarCodigo = body.guardar_codigo ?? false;
   if (typeof guardarCodigo !== 'boolean') throw invalido('guardar_codigo tiene que ser true o false', 'guardar_codigo');
   if (guardarCodigo && !repuestoId) throw invalido('Para guardar el código, elegí el repuesto', 'repuesto_id');
+  if (intervencionId === null) return { decision: 'STOCK', tipoGasto, repuestoId, guardarCodigo };
   return { decision: 'ASIGNAR', intervencionId, tipoGasto, repuestoId, guardarCodigo };
 }
 
@@ -321,7 +355,7 @@ async function cambiarRenglon(
 
 const NADA: RenglonesAfectados = { intervenciones: [], sinIntervencion: [] };
 
-/** PUT /renglones/:id/asignacion: { decision: 'ASIGNAR', intervencion_id, … } o { decision: 'DESCARTAR', motivo }. */
+/** PUT /renglones/:id/asignacion: { decision: 'ASIGNAR', intervencion_id, … }, { decision: 'STOCK', repuesto_id, … } o { decision: 'DESCARTAR', motivo }. */
 export async function decidirRenglon(c: Context) {
   let d: DecisionPedida;
   try {
@@ -341,7 +375,7 @@ export async function decidirRenglon(c: Context) {
     async (client, { renglon }) => {
       if (d.decision === 'DESCARTAR') return { nuevas: [], afectados: NADA };
       return {
-        nuevas: [d.intervencionId],
+        nuevas: d.decision === 'STOCK' ? [] : [d.intervencionId],
         afectados: d.guardarCodigo ? await renglonesDeRepuesto(client, [renglon.articulo_codigo], d.repuestoId!) : NADA,
       };
     },
@@ -359,11 +393,18 @@ export async function decidirRenglon(c: Context) {
         return;
       }
 
+      if (d.decision === 'STOCK' && (await requerimientoParaStock(client, renglon.id)) === null) {
+        throw new ErrorNegocio(409, 'REQUERIMIENTO_NO_ES_STOCK', 'Solo va al stock lo que tiene un requerimiento para stock');
+      }
       const repuestoId = d.repuestoId === undefined ? (previa?.repuesto_id ?? renglon.repuesto?.id ?? null) : d.repuestoId;
       if (d.repuestoId) {
         const rep = await client.query('SELECT id, codigo_externo FROM repuestos WHERE id = $1 FOR UPDATE', [d.repuestoId]);
         if (rep.rows.length === 0) throw new ErrorNegocio(422, 'REPUESTO_INVALIDO', 'El repuesto no existe');
         if (d.guardarCodigo) await guardarCodigo(client, d.repuestoId, rep.rows[0].codigo_externo, renglon.articulo_codigo);
+      }
+      if (d.decision === 'STOCK') {
+        await mandarAlStock(client, { renglon, previa }, { repuestoId, tipoGasto: d.tipoGasto }, usuario.id);
+        return;
       }
       const nueva: ResultadoAsignacion = {
         estado: 'ASIGNADO',
@@ -377,6 +418,34 @@ export async function decidirRenglon(c: Context) {
       await actualizarUltimosCostos(client, [{ renglon, nueva }], usuario.id);
     }
   );
+}
+
+/** D-054: "Es para stock". Con un repuesto que lleve stock o, si es un flete o un servicio, sin ninguno. */
+async function mandarAlStock(
+  client: pg.PoolClient,
+  { renglon, previa }: RenglonCargado,
+  d: { repuestoId: number | null; tipoGasto: TipoGasto | null },
+  usuarioId: number
+): Promise<void> {
+  const tipoGasto = d.tipoGasto ?? (d.repuestoId !== null ? 'REPUESTOS' : (previa?.tipo_gasto ?? tipoGastoAutomatico(renglon)));
+  const repuestoId = tipoGasto === 'REPUESTOS' ? d.repuestoId : null;
+  if (tipoGasto === 'REPUESTOS') {
+    if (repuestoId === null) throw invalido('Elegí qué repuesto es', 'repuesto_id');
+    const rep = await client.query('SELECT lleva_stock FROM repuestos WHERE id = $1 FOR UPDATE', [repuestoId]);
+    if (!rep.rows[0]?.lleva_stock) {
+      throw new ErrorNegocio(422, 'REPUESTO_SIN_CONTROL_STOCK', 'Ese repuesto no lleva stock: elegí otro', { campo: 'repuesto_id' });
+    }
+  }
+  const nueva: ResultadoAsignacion = {
+    estado: 'STOCK',
+    motivo_pendiente: null,
+    intervencion_id: null,
+    repuesto_id: repuestoId,
+    tipo_gasto: tipoGasto,
+    manual: true,
+  };
+  await guardarAsignacion(client, { renglon, previa, nueva }, usuarioId);
+  await actualizarUltimosCostos(client, [{ renglon, nueva }], usuarioId);
 }
 
 /** "Es este repuesto": guarda el código del sistema contable en el repuesto, si no tenía uno. */

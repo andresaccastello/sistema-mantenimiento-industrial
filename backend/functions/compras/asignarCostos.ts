@@ -35,13 +35,16 @@ export interface ComprobanteEvaluar {
 /** Lo que decidió una persona (sección 3). */
 export type DecisionRenglon =
   | { estado: 'ASIGNADO'; intervencion_id: number; tipo_gasto: TipoGasto; repuesto_id: number | null }
+  /** D-054: es para stock, por su requerimiento. */
+  | { estado: 'STOCK'; tipo_gasto: TipoGasto; repuesto_id: number | null }
   | { estado: 'DESCARTADO'; motivo: string };
 
-/** 9.2: el renglón dice una intervención y su requerimiento es de otra, las dos válidas. */
+/** 9.2: el renglón dice una intervención y su requerimiento es de otra, las dos válidas, o es para stock (D-054). */
 export interface NoCoincide {
   intervencion: number;
   requerimiento: number;
-  intervencion_requerimiento: number;
+  /** Nula si el requerimiento es para stock. */
+  intervencion_requerimiento: number | null;
 }
 
 export interface RenglonEvaluar {
@@ -52,6 +55,11 @@ export interface RenglonEvaluar {
   intervencion_id: number | null;
   /** Cuando la suya y la de su requerimiento son distintas: no se elige ninguna (9.2). */
   no_coincide?: NoCoincide | null;
+  /**
+   * D-054: su requerimiento es para stock y no dice otra intervención: va al stock. En `repuesto` solo
+   * viene uno que lleve stock, por su código o porque era lo único que se pidió.
+   */
+  para_stock?: boolean;
   articulo_codigo: string | null;
   descripcion: string;
   cantidad: number;
@@ -101,8 +109,21 @@ export function normalizarDescripcion(texto: string): string {
     .trim();
 }
 
+/** D-054: en la factura de un requerimiento para stock, un renglón que no es lo que se pidió. */
+export function esTransporte(r: { articulo_codigo: string | null; descripcion: string }): boolean {
+  return (
+    normalizarCodigo(r.articulo_codigo) === null &&
+    /^(cargo (por|de) )?(flete|envio|transporte|acarreo)\b/.test(normalizarDescripcion(r.descripcion))
+  );
+}
+
+/** Falta decir qué repuesto es: fue al stock sin uno, y no es un flete ni un servicio (D-054). */
+export const faltaRepuesto = (a: { estado: EstadoAsignacion; repuesto_id: number | null; tipo_gasto: TipoGasto }): boolean =>
+  a.estado === 'STOCK' && a.repuesto_id === null && a.tipo_gasto === 'REPUESTOS';
+
 /** 2.3: el tipo del gasto, si nadie lo eligió. */
 export function tipoGastoAutomatico(r: RenglonEvaluar): TipoGasto {
+  if (r.para_stock && esTransporte(r)) return 'TRANSPORTE';
   if (r.repuesto || normalizarCodigo(r.articulo_codigo) || r.comprobante.tipo === 'RI') return 'REPUESTOS';
   const descripcion = normalizarDescripcion(r.descripcion);
   const iguales = r.pedidos.filter((p) => normalizarDescripcion(p.descripcion) === descripcion);
@@ -177,6 +198,9 @@ export function clasificarRenglones(
       const { intervencion_id, tipo_gasto, repuesto_id } = r.decision;
       resultado.set(r.id, { estado: 'ASIGNADO', motivo_pendiente: null, intervencion_id, repuesto_id, tipo_gasto, manual: true });
       sumar(intervencion_id, tipo_gasto, r.costo_total);
+    } else if (r.decision.estado === 'STOCK') {
+      const { tipo_gasto, repuesto_id } = r.decision;
+      resultado.set(r.id, { estado: 'STOCK', motivo_pendiente: null, intervencion_id: null, repuesto_id, tipo_gasto, manual: true });
     } else {
       resultado.set(r.id, {
         estado: 'DESCARTADO',
@@ -192,7 +216,7 @@ export function clasificarRenglones(
   // Las facturas de cada intervención, para la regla 4. Una descartada no cuenta
   const facturas = new Map<number, RenglonEvaluar[]>();
   for (const r of renglones) {
-    if (r.comprobante.tipo !== 'FC' || r.decision?.estado === 'DESCARTADO') continue;
+    if (r.comprobante.tipo !== 'FC' || r.decision?.estado === 'DESCARTADO' || r.decision?.estado === 'STOCK') continue;
     const intervencionId = r.decision ? r.decision.intervencion_id : r.intervencion_id;
     if (intervencionId === null) continue;
     const lista = facturas.get(intervencionId);
@@ -214,6 +238,11 @@ export function clasificarRenglones(
         manual: false,
       });
 
+    // D-054: lo de un requerimiento para stock va al stock, se reconozca o no el repuesto
+    if (r.para_stock) {
+      poner('STOCK');
+      continue;
+    }
     // Regla 2, y la de 9.2: con dos intervenciones distintas no se elige ninguna
     if (r.intervencion_id === null) {
       poner('PENDIENTE', r.no_coincide ? 'NO_COINCIDE' : 'SIN_INTERVENCION');

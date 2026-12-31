@@ -220,9 +220,14 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
     const renglonesNuevos = nuevos.flatMap((c) => c.renglones);
     const requerimientos = [...new Set(renglonesNuevos.map((r) => r.requerimiento).filter((n): n is number => n !== null))];
     const intervencionDeRequerimiento = new Map<number, number>();
+    // D-054: los que son para stock no tienen intervención
+    const paraStock = new Set<number>();
     if (requerimientos.length > 0) {
       const s = await client.query('SELECT id, intervencion_id FROM solicitudes_compra WHERE id = ANY($1::bigint[])', [requerimientos]);
-      for (const f of s.rows) intervencionDeRequerimiento.set(Number(f.id), Number(f.intervencion_id));
+      for (const f of s.rows) {
+        if (f.intervencion_id === null) paraStock.add(Number(f.id));
+        else intervencionDeRequerimiento.set(Number(f.id), Number(f.intervencion_id));
+      }
     }
     const intervenciones = await bloquearIntervencionesOrdenadas(client, [
       ...renglonesNuevos.map((r) => r.intervencion).filter((n): n is number => n !== null),
@@ -233,13 +238,15 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
     // Y después los repuestos, también por id: su último costo puede cambiar (2.5)
     const codigos = [...new Set(renglonesNuevos.map((r) => r.articuloCodigo?.trim().toUpperCase()).filter((x): x is string => !!x))];
     const repuestosPorCodigo = new Map<string, number>();
-    if (codigos.length > 0) {
+    if (codigos.length > 0 || paraStock.size > 0) {
       const rep = await client.query(
         `SELECT id, upper(trim(codigo_externo)) AS clave FROM repuestos
-         WHERE upper(trim(codigo_externo)) = ANY($1::text[]) ORDER BY id FOR UPDATE`,
-        [codigos]
+         WHERE upper(trim(codigo_externo)) = ANY($1::text[])
+            OR id IN (SELECT pr.repuesto_id FROM pedidos_repuesto pr WHERE pr.solicitud_id = ANY($2::bigint[]))
+         ORDER BY id FOR UPDATE`,
+        [codigos, [...paraStock]]
       );
-      for (const f of rep.rows) repuestosPorCodigo.set(f.clave, Number(f.id));
+      for (const f of rep.rows) if (f.clave) repuestosPorCodigo.set(f.clave, Number(f.id));
     }
 
     const idsNuevos: number[] = [];
@@ -282,10 +289,17 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         // CO3, regla 2: si no, la de su requerimiento
         const delRequerimiento = r.requerimiento !== null ? vigente(intervencionDeRequerimiento.get(r.requerimiento)) : null;
         // 9.2: con dos intervenciones distintas, no va a ninguna
-        const noCoincide = intervencionId !== null && delRequerimiento !== null && intervencionId !== delRequerimiento;
-        const porRequerimiento = delRequerimiento === null ? '' : `. Va a la N.º ${delRequerimiento}, la del requerimiento ${r.requerimiento}`;
+        // D-054: uno para stock no lleva intervención
+        const esStock = r.requerimiento !== null && paraStock.has(r.requerimiento);
+        const noCoincide =
+          intervencionId !== null && (esStock || (delRequerimiento !== null && intervencionId !== delRequerimiento));
+        const porRequerimiento = esStock
+          ? `. Va al stock, por el requerimiento ${r.requerimiento}`
+          : delRequerimiento === null
+            ? ''
+            : `. Va a la N.º ${delRequerimiento}, la del requerimiento ${r.requerimiento}`;
         if (r.intervencion === null) {
-          if (delRequerimiento === null) {
+          if (delRequerimiento === null && !esStock) {
             advertencias.push({ linea: r.linea, texto: `Línea ${r.linea}: sin número de intervención. Mantenimiento la elige a mano` });
           }
         } else if (!intervenciones.has(r.intervencion)) {
@@ -295,11 +309,13 @@ export async function importarCostos(pool: pg.Pool, entrada: EntradaImportacion)
         } else if (noCoincide) {
           advertencias.push({
             linea: r.linea,
-            texto: `Línea ${r.linea}: dice N.º ${intervencionId}, pero el requerimiento ${r.requerimiento} es de la N.º ${delRequerimiento}. Mantenimiento la elige a mano`,
+            texto: `Línea ${r.linea}: dice N.º ${intervencionId}, pero el requerimiento ${r.requerimiento} es ${
+              esStock ? 'para stock' : `de la N.º ${delRequerimiento}`
+            }. Mantenimiento la elige a mano`,
           });
         }
         const destino = noCoincide ? null : (intervencionId ?? delRequerimiento);
-        if (destino === null && !noCoincide) resultado.sin_intervencion++;
+        if (destino === null && !noCoincide && !esStock) resultado.sin_intervencion++;
 
         const ins = await client.query(
           `INSERT INTO comprobante_renglones

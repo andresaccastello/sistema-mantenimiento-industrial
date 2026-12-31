@@ -777,3 +777,22 @@ Vale solo con el circuito activado. Apagado, "Pedidos" sigue como estaba.
 7. **Las intervenciones ya finalizadas no cambian.**
 
 **Motivo:** la pregunta repetía lo que ya decían los servicios, y obligaba a elegir uno cuando habían trabajado los dos.
+
+## D-054 — El stock de mantenimiento lo lleva este sistema
+
+**Estado:** Aceptada
+
+Vale para la empresa que tiene un depósito de repuestos. Si ningún repuesto lleva stock, nada cambia.
+
+1. **El sistema contable solo ve compras.** Lo que ya está en el depósito se usa sin requerimiento y descuenta acá.
+2. **"Reposición" es una consulta.** Muestra lo que hay, el mínimo, lo ya pedido, los próximos preventivos (30, 60 o 90 días) y lo que va a quedar. Pedir es el mínimo menos lo que va a quedar. Bajo el mínimo es tener menos: con exactamente el mínimo dice "Justo en el mínimo".
+3. **Los próximos preventivos** salen de las intervenciones abiertas, de lo vencido sin su intervención y de la proyección del calendario, sin contar dos veces la misma tarea. Lo ya pedido para una intervención se resta de lo suyo. Se suman los de todos los sectores; el enlace aparece solo si la persona lo puede ver. De un plan por uso cuenta solo la próxima vez, con su fecha estimada, y se dice si alguno todavía no la tiene.
+4. **Un requerimiento para stock no tiene intervención** (migración 040): cada renglón es un repuesto del catálogo que lleva stock. La base también lo controla. Se pide, se reenvía, se recibe y se cancela con `REPUESTOS_GESTIONAR`. Los seis perfiles quedan como estaban.
+5. **El stock sube solo cuando una persona recibe.** Ni la factura ni un remito lo mueven (D-050).
+6. **Puede llegar en partes.** Cada una es un ingreso, en `pedido_recepciones`; el renglón no se parte, porque es el que ya se mandó. "El resto no viene" lo cierra con lo que llegó. Lo que llega de más se acepta con una confirmación. Es solo para stock: en una intervención se recibe como antes.
+7. **La factura con un requerimiento para stock va a `STOCK`** y no suma en ninguna intervención. Actualiza el último costo si se reconoce el repuesto: por su código, o por ser el único renglón pedido y facturado, sin contar fletes ni servicios. Si no, queda "Al stock, falta decir qué repuesto es": se elige en "Revisar", no frena nada y no suma en los pendientes. Si además trae una intervención, no coincide, y se elige entre las dos.
+8. **El uso toma el último costo que haya al usarlo.** Si la factura llega después, no se recalcula.
+
+**Lo que no entra, como mejoras futuras:** la carga inicial desde el contable, varios depósitos, ubicaciones, lotes, stock valorizado y órdenes de compra.
+
+**Motivo:** el sistema contable no sabe qué máquinas hay ni cuándo toca cada preventivo. Con el stock acá se puede saber qué va a faltar antes de que falte.

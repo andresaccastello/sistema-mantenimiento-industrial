@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { pool } from '../db.ts';
 import { requirePermission } from '../middleware.ts';
 import { ErrorNegocio, responderError } from '../intervenciones/errores.ts';
@@ -29,8 +29,8 @@ import { ESPERA_REENVIO_MINUTOS, SQL_CANCELADA, enviarSolicitud } from './envio.
 const solicitudesCompraApp = new Hono();
 
 const noEncontrada = () => new ErrorNegocio(404, 'INTERVENCION_NO_ENCONTRADA', 'Intervención no encontrada');
-const solicitudNoEncontrada = () => new ErrorNegocio(404, 'SOLICITUD_NO_ENCONTRADA', 'El requerimiento no existe');
-const solicitudCancelada = () =>
+export const solicitudNoEncontrada = () => new ErrorNegocio(404, 'SOLICITUD_NO_ENCONTRADA', 'El requerimiento no existe');
+export const solicitudCancelada = () =>
   new ErrorNegocio(409, 'SOLICITUD_CANCELADA', 'El requerimiento se canceló: no se vuelve a mandar');
 
 interface IntervencionSolicitudes {
@@ -68,7 +68,7 @@ export const SQL_SOLICITUD = `
          (SELECT count(*)::int FROM pedidos_repuesto pr WHERE pr.solicitud_id = s.id) AS renglones,
          ${SQL_CANCELADA} AS cancelada
   FROM solicitudes_compra s
-  JOIN intervenciones i ON i.id = s.intervencion_id
+  LEFT JOIN intervenciones i ON i.id = s.intervencion_id
   JOIN usuarios u ON u.id = s.creado_por_usuario_id
 `;
 
@@ -79,7 +79,8 @@ export function armarSolicitud(row: any, puedeReenviarla: boolean, costo: CostoD
   const cancelada = Boolean(row.cancelada);
   return {
     id: Number(row.id),
-    intervencion_id: Number(row.intervencion_id),
+    /** Nula en uno para stock (D-054). */
+    intervencion_id: row.intervencion_id === null ? null : Number(row.intervencion_id),
     estado_envio: row.estado_envio as 'PENDIENTE' | 'ENVIADO' | 'ERROR',
     intentos: Number(row.intentos),
     enviado_en: iso(row.enviado_en),
@@ -209,7 +210,7 @@ function soloRealizados(body: unknown): boolean {
   return !vacia(b.servicios_realizados) && vacia(b.pedido_ids) && vacia(b.previstos);
 }
 
-async function leerSolicitud(sid: number, puedeReenviarla: boolean, conCostos: boolean) {
+export async function leerSolicitud(sid: number, puedeReenviarla: boolean, conCostos: boolean) {
   const res = await pool.query(`${SQL_SOLICITUD} WHERE s.id = $1`, [sid]);
   const costos = await costosDeSolicitudes(pool, [sid], conCostos);
   return armarSolicitud(res.rows[0], puedeReenviarla, costos.get(sid)!);
@@ -269,6 +270,34 @@ solicitudesCompraApp.post('/:id/solicitudes', async (c) => {
   }
 });
 
+/** Vuelve a mandar uno, ya autorizado. Devuelve si salió ahora. */
+export async function reenviarSolicitud(sid: number): Promise<boolean> {
+  if (!(await estadoCompras()).habilitado) throw noConfigurado();
+  const r = await enviarSolicitud(sid, { modo: 'reenvio', tiempos: TIEMPOS_SMTP_PEDIDO });
+  if (r.resultado === 'CANCELADA') throw solicitudCancelada();
+  if (r.resultado === 'DESHABILITADO') throw noConfigurado();
+  if (r.resultado === 'RECIENTE') {
+    throw new ErrorNegocio(
+      409,
+      'ENVIO_RECIENTE',
+      `Se envió hace menos de ${ESPERA_REENVIO_MINUTOS} minutos. Antes de repetirlo, preguntales si les llegó.`,
+      { disponible_en: r.disponible_en }
+    );
+  }
+  if (r.resultado === 'NO_TOMADA') {
+    throw new ErrorNegocio(409, 'ENVIO_EN_CURSO', 'El requerimiento se está mandando en este momento. Probá de nuevo en un rato.');
+  }
+  return r.resultado === 'ENVIADO';
+}
+
+/** El CSV guardado, en Windows-1252. */
+export function responderCsv(c: Context, sid: number, csv: string) {
+  return c.body(new Uint8Array(aWindows1252(csv)), 200, {
+    'Content-Type': 'text/csv; charset=windows-1252',
+    'Content-Disposition': `attachment; filename="${nombreArchivoCsv(sid)}"`,
+  });
+}
+
 // -------------------------------------------------------------
 // POST /:id/solicitudes/:sid/reenviar
 // -------------------------------------------------------------
@@ -288,24 +317,8 @@ solicitudesCompraApp.post('/:id/solicitudes/:sid/reenviar', async (c) => {
     if (!ESTADOS_PARA_REENVIAR.includes(intervencion.estado)) {
       throw new ErrorNegocio(409, 'ESTADO_NO_PERMITE_PEDIDOS', 'El estado de la intervención no permite reenviar el requerimiento');
     }
-    const compras = await estadoCompras();
-    if (!compras.habilitado) throw noConfigurado();
-
-    const r = await enviarSolicitud(sid, { modo: 'reenvio', tiempos: TIEMPOS_SMTP_PEDIDO });
-    if (r.resultado === 'CANCELADA') throw solicitudCancelada();
-    if (r.resultado === 'DESHABILITADO') throw noConfigurado();
-    if (r.resultado === 'RECIENTE') {
-      throw new ErrorNegocio(
-        409,
-        'ENVIO_RECIENTE',
-        `Se envió hace menos de ${ESPERA_REENVIO_MINUTOS} minutos. Antes de repetirlo, preguntales si les llegó.`,
-        { disponible_en: r.disponible_en }
-      );
-    }
-    if (r.resultado === 'NO_TOMADA') {
-      throw new ErrorNegocio(409, 'ENVIO_EN_CURSO', 'El requerimiento se está mandando en este momento. Probá de nuevo en un rato.');
-    }
-    return c.json({ ...(await leerSolicitud(sid, true, veCostos(c))), enviado_ahora: r.resultado === 'ENVIADO' }, 200);
+    const enviado = await reenviarSolicitud(sid);
+    return c.json({ ...(await leerSolicitud(sid, true, veCostos(c))), enviado_ahora: enviado }, 200);
   } catch (err) {
     return responderError(c, err);
   }
@@ -323,10 +336,7 @@ solicitudesCompraApp.get('/:id/solicitudes/:sid/csv', requirePermission('INTERVE
     if (!sid) throw solicitudNoEncontrada();
     const res = await pool.query('SELECT csv FROM solicitudes_compra WHERE id = $1 AND intervencion_id = $2', [sid, id]);
     if (res.rows.length === 0) throw solicitudNoEncontrada();
-    return c.body(new Uint8Array(aWindows1252(res.rows[0].csv)), 200, {
-      'Content-Type': 'text/csv; charset=windows-1252',
-      'Content-Disposition': `attachment; filename="${nombreArchivoCsv(sid)}"`,
-    });
+    return responderCsv(c, sid, res.rows[0].csv);
   } catch (err) {
     return responderError(c, err);
   }

@@ -135,7 +135,7 @@ export function bloqueImportacion(archivo: string, r: ResultadoImportacion): Blo
     const maquina = enUnaLinea([i!.maquina.codigo, i!.maquina.nombre].filter(Boolean).join(' '));
     bloque.tabla.push([`N.º ${i!.id}, ${maquina}`, pesos(importe)]);
   }
-  for (const f of filas) if (f.intervencion === null) bloque.tabla.push(['Al stock', pesos(f.importe)]);
+  for (const f of filas) if (f.intervencion === null) bloque.tabla.push(['Para stock', pesos(f.importe)]);
 
   const faltan = intervenciones.length - MAXIMO_INTERVENCIONES;
   if (faltan > 0) bloque.notas.push(`y ${plural(faltan, '1 intervención más', 'intervenciones más')}`);

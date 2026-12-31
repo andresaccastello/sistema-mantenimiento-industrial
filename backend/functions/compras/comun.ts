@@ -62,6 +62,15 @@ export function realizacionDePedido(row: any): Realizacion | null {
   };
 }
 
+/** D-054: lo que ya llegó de un pedido `pr` para stock. */
+export const COLUMNA_RECIBIDA = `(SELECT SUM(rec.cantidad) FROM pedido_recepciones rec WHERE rec.pedido_id = pr.id) AS cantidad_recibida`;
+
+/** Solo en un pedido para stock: cuánto llegó, y si alguien dijo que el resto no viene. */
+export function recepcionDePedido(row: any): { recepcion?: { recibida: number; resto_no_viene: boolean } } {
+  if (row.intervencion_id !== null) return {};
+  return { recepcion: { recibida: Number(row.cantidad_recibida ?? 0), resto_no_viene: row.resto_no_viene_en !== null } };
+}
+
 /** Los estados de la intervención en los que se puede mandar una solicitud nueva (1.3). */
 export const ESTADOS_PARA_SOLICITAR = ['EN_PROCESO', 'EN_ESPERA_REPUESTOS'];
 

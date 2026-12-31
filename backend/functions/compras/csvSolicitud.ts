@@ -53,7 +53,9 @@ export interface SolicitudCsv {
   solicitud: number;
   /** YYYY-MM-DD: cuándo se pidió. */
   fecha: string;
-  intervencion: number;
+  /** Nula en uno para stock (D-054). */
+  intervencion: number | null;
+  /** Vacía en uno para stock. */
   maquina: string;
   solicitante: string;
   observacionGeneral: string | null;
@@ -114,7 +116,7 @@ export function armarCsvSolicitud(s: SolicitudCsv): string {
     const campos = [
       String(s.solicitud),
       fechaCsv(s.fecha),
-      String(s.intervencion),
+      s.intervencion === null ? '' : String(s.intervencion),
       String(i + 1),
       r.tipo === 'SERVICIO' ? 'S' : 'M',
       textoCsv(r.articuloCodigo, 40, false),

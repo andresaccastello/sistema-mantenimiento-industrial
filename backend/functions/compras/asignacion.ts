@@ -13,6 +13,7 @@ import { cambiarCosto } from '../repuestos/stock.ts';
 import {
   clasificarRenglones,
   compararRenglones,
+  esTransporte,
   normalizarCodigo,
   textoHistorial,
   tipoGastoAutomatico,
@@ -68,6 +69,9 @@ export interface RenglonCargado {
  * está eliminada, o si no la de su requerimiento (regla 2). Si las dos valen y son distintas, ninguna,
  * y `no_coincide` dice cuáles son (9.2). `repuesto`, el del catálogo que hoy tiene
  * ese código, o el que se reconoció al importar; en uno asignado a mano, el que eligió la persona.
+ *
+ * D-054: si el requerimiento es para stock y no dice una intervención válida, `para_stock`. Ahí el
+ * repuesto tiene que llevar stock; sin código, es el que se pidió si era lo único, acá y en la factura.
  */
 export async function cargarRenglones(
   db: Pick<pg.PoolClient, 'query'>,
@@ -79,6 +83,7 @@ export async function cargarRenglones(
             c.tipo, c.letra, c.punto_venta, c.numero, c.proveedor_cuit, to_char(c.fecha, 'YYYY-MM-DD') AS fecha, c.proveedor_id,
             CASE WHEN i1.eliminado_en IS NULL THEN i1.id END AS del_renglon,
             CASE WHEN i2.eliminado_en IS NULL THEN i2.id END AS del_requerimiento,
+            (sc.id IS NOT NULL AND sc.intervencion_id IS NULL) AS req_stock, r.comprobante_id,
             rep.id AS rep_id, rep.lleva_stock,
             a.renglon_id AS a_id, a.estado, a.motivo_pendiente, a.intervencion_id AS a_intervencion_id,
             a.repuesto_id AS a_repuesto_id, a.tipo_gasto, a.manual, a.motivo
@@ -90,7 +95,7 @@ export async function cargarRenglones(
      LEFT JOIN intervenciones i2 ON i2.id = sc.intervencion_id
      LEFT JOIN repuestos rc ON upper(trim(rc.codigo_externo)) = upper(trim(r.articulo_codigo))
      LEFT JOIN repuestos rep ON rep.id =
-       CASE WHEN a.manual AND a.estado = 'ASIGNADO' THEN a.repuesto_id ELSE COALESCE(rc.id, r.repuesto_id) END
+       CASE WHEN a.manual AND a.estado IN ('ASIGNADO', 'STOCK') THEN a.repuesto_id ELSE COALESCE(rc.id, r.repuesto_id) END
      WHERE ${condicion}`,
     params
   );
@@ -113,6 +118,8 @@ export async function cargarRenglones(
     }
   }
 
+  const unicos = await repuestosUnicos(db, res.rows.filter((r) => r.req_stock));
+
   const idONull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return res.rows.map((r) => {
     let decision: DecisionRenglon | null = null;
@@ -123,12 +130,21 @@ export async function cargarRenglones(
         tipo_gasto: r.tipo_gasto,
         repuesto_id: idONull(r.a_repuesto_id),
       };
+    } else if (r.manual && r.estado === 'STOCK') {
+      decision = { estado: 'STOCK', tipo_gasto: r.tipo_gasto, repuesto_id: idONull(r.a_repuesto_id) };
     } else if (r.manual) {
       decision = { estado: 'DESCARTADO', motivo: r.motivo };
     }
     const delRenglon = idONull(r.del_renglon);
     const delRequerimiento = idONull(r.del_requerimiento);
-    const noCoincide = delRenglon !== null && delRequerimiento !== null && delRenglon !== delRequerimiento;
+    const reqStock = Boolean(r.req_stock);
+    const noCoincide = delRenglon !== null && (reqStock || (delRequerimiento !== null && delRenglon !== delRequerimiento));
+    const paraStock = reqStock && !noCoincide;
+    let repuesto = r.rep_id === null ? null : { id: Number(r.rep_id), lleva_stock: Boolean(r.lleva_stock) };
+    if (paraStock && decision === null) {
+      if (repuesto && !repuesto.lleva_stock) repuesto = null;
+      else repuesto ??= unicos.get(Number(r.id)) ?? null;
+    }
     return {
       renglon: {
         id: Number(r.id),
@@ -146,12 +162,13 @@ export async function cargarRenglones(
         no_coincide: noCoincide
           ? { intervencion: delRenglon, requerimiento: Number(r.requerimiento), intervencion_requerimiento: delRequerimiento }
           : null,
+        ...(paraStock ? { para_stock: true } : {}),
         articulo_codigo: r.articulo_codigo ?? null,
         descripcion: r.descripcion,
         cantidad: Number(r.cantidad),
         costo_unitario: Number(r.costo_unitario),
         costo_total: Number(r.costo_total),
-        repuesto: r.rep_id === null ? null : { id: Number(r.rep_id), lleva_stock: Boolean(r.lleva_stock) },
+        repuesto,
         pedidos: r.requerimiento === null ? [] : (pedidos.get(Number(r.requerimiento)) ?? []),
         decision,
       },
@@ -168,6 +185,42 @@ export async function cargarRenglones(
             },
     };
   });
+}
+
+/**
+ * D-054: por renglón, el repuesto que no hace falta decir. El requerimiento para stock tiene un solo
+ * renglón sin cancelar, y el comprobante un solo renglón de material: es ese. No vale en una nota de crédito.
+ */
+async function repuestosUnicos(
+  db: Pick<pg.PoolClient, 'query'>,
+  filas: any[]
+): Promise<Map<number, { id: number; lleva_stock: boolean }>> {
+  const unicos = new Map<number, { id: number; lleva_stock: boolean }>();
+  const candidatas = filas.filter((r) => r.rep_id === null && r.tipo !== 'NC' && !esTransporte(r));
+  if (candidatas.length === 0) return unicos;
+  const pedidos = await db.query(
+    `SELECT pr.solicitud_id, min(pr.repuesto_id) AS repuesto_id
+     FROM pedidos_repuesto pr JOIN repuestos rep ON rep.id = pr.repuesto_id AND rep.lleva_stock
+     WHERE pr.solicitud_id = ANY($1::bigint[]) AND pr.estado <> 'CANCELADO'
+     GROUP BY pr.solicitud_id HAVING count(*) = 1`,
+    [[...new Set(candidatas.map((r) => Number(r.requerimiento)))]]
+  );
+  const pedido = new Map(pedidos.rows.map((p) => [Number(p.solicitud_id), Number(p.repuesto_id)]));
+  const hermanos = await db.query(
+    'SELECT comprobante_id, articulo_codigo, descripcion FROM comprobante_renglones WHERE comprobante_id = ANY($1::bigint[])',
+    [[...new Set(candidatas.map((r) => Number(r.comprobante_id)))]]
+  );
+  const materiales = new Map<number, number>();
+  for (const h of hermanos.rows) {
+    if (!esTransporte(h)) materiales.set(Number(h.comprobante_id), (materiales.get(Number(h.comprobante_id)) ?? 0) + 1);
+  }
+  for (const r of candidatas) {
+    const repuestoId = pedido.get(Number(r.requerimiento));
+    if (repuestoId !== undefined && materiales.get(Number(r.comprobante_id)) === 1) {
+      unicos.set(Number(r.id), { id: repuestoId, lleva_stock: true });
+    }
+  }
+  return unicos;
 }
 
 /** Lo que la intervención ya tiene, sin los renglones recibidos. */

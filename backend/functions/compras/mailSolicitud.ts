@@ -19,14 +19,24 @@ export interface RenglonMail {
   realizado?: TrabajoRealizado;
 }
 
-export interface DatosMail {
-  solicitud: number;
+/** De dónde sale el pedido: una intervención con su máquina, o nada de eso si es para stock (D-054). */
+interface OrigenIntervencion {
   intervencion: number;
   maquinaCodigo: string | null;
   maquinaNombre: string;
+  sector: string;
   /** CO6, 4.1: para qué es: la falla, o el trabajo de una preventiva. */
   trabajo?: { preventivo: boolean; descripcion: string };
-  sector: string;
+}
+
+interface OrigenStock {
+  intervencion: null;
+}
+
+export type DatosMail = DatosComunes & (OrigenIntervencion | OrigenStock);
+
+interface DatosComunes {
+  solicitud: number;
   solicitante: string;
   /** Con email, la respuesta al mail le llega a quien lo pidió. */
   solicitanteConEmail: boolean;
@@ -83,7 +93,7 @@ export function nombreRequerimiento(renglones: readonly { tipo: 'MATERIAL' | 'SE
 const MAXIMO_TRABAJO = 300;
 
 /** "Falla: Pierde aceite", en un solo renglón y cortada en 300 caracteres. */
-function textoTrabajo(t: NonNullable<DatosMail['trabajo']>): string {
+function textoTrabajo(t: NonNullable<OrigenIntervencion['trabajo']>): string {
   const d = t.descripcion.replace(/\s+/g, ' ').trim();
   const letras = [...d];
   const corta = letras.length > MAXIMO_TRABAJO ? `${letras.slice(0, MAXIMO_TRABAJO - 1).join('').trimEnd()}…` : d;
@@ -93,14 +103,20 @@ function textoTrabajo(t: NonNullable<DatosMail['trabajo']>): string {
 const TITULO_REALIZADOS = 'Trabajos ya realizados: no hay que contratarlos';
 
 export function armarMailSolicitud(d: DatosMail): MailArmado {
-  const maquina = textoMaquina(d.maquinaCodigo, d.maquinaNombre);
   const porConseguir = d.renglones.filter((r) => !r.realizado);
   const realizados = d.renglones.filter((r) => r.realizado);
   // CO5, 2.2: si todo está hecho, no se pide nada
-  const titulo = `${porConseguir.length === 0 ? 'Trabajo ya realizado' : nombreRequerimiento(d.renglones)} N.º ${d.solicitud}`;
-  const asunto = `${titulo} — Intervención N.º ${d.intervencion} — ${d.maquinaCodigo ?? d.maquinaNombre}`;
-  const avisoIntervencion = (numero: string) =>
-    `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
+  const paraStock = d.intervencion === null;
+  const titulo = `${
+    paraStock ? 'Requerimiento para stock' : porConseguir.length === 0 ? 'Trabajo ya realizado' : nombreRequerimiento(d.renglones)
+  } N.º ${d.solicitud}`;
+  const asunto = paraStock ? titulo : `${titulo} — Intervención N.º ${d.intervencion} — ${d.maquinaCodigo ?? d.maquinaNombre}`;
+  // El número que tiene que volver en la factura: el de la intervención o, para stock, el del requerimiento
+  const numeroFactura = String(paraStock ? d.solicitud : d.intervencion);
+  const avisoNumero = (numero: string) =>
+    paraStock
+      ? `Es para reponer stock: no lleva número de intervención. Al cargar la factura, anotá el requerimiento ${numero}.`
+      : `Al cargarlo en el sistema contable, anotá el número de intervención: ${numero}. Sirve para que el costo se asocie solo.`;
   const avisoAdjunto =
     'El archivo adjunto se importa en el sistema contable. Importalo como llegó, sin abrirlo y guardarlo en Excel.';
   // CO4, 4.4: a quién consultar
@@ -115,15 +131,17 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   const numeroIntervencion = `intervención N.º ${d.intervencion}`;
 
   // --- Texto ---
-  const lineas: string[] = [
-    titulo,
-    `Intervención N.º ${d.intervencion}`,
-    '',
-    `Pide: ${d.solicitante}`,
-    `Máquina: ${maquina}`,
-    ...(d.trabajo ? [textoTrabajo(d.trabajo)] : []),
-    `Sector: ${d.sector}`,
-  ];
+  const lineas: string[] = paraStock
+    ? [titulo, '', `Pide: ${d.solicitante}`, avisoNumero(numeroFactura)]
+    : [
+        titulo,
+        `Intervención N.º ${d.intervencion}`,
+        '',
+        `Pide: ${d.solicitante}`,
+        `Máquina: ${textoMaquina(d.maquinaCodigo, d.maquinaNombre)}`,
+        ...(d.trabajo ? [textoTrabajo(d.trabajo)] : []),
+        `Sector: ${d.sector}`,
+      ];
   if (porConseguir.length > 0) lineas.push('', 'Qué se necesita:');
   porConseguir.forEach((r, i) => {
     lineas.push(`${i + 1}. ${que(r)}: ${cantidadConUnidad(r)}`);
@@ -143,7 +161,7 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
   if (d.observacionGeneral) {
     lineas.push('', `Observación: ${d.observacionGeneral}`);
   }
-  if (porConseguir.length > 0) lineas.push('', avisoIntervencion(String(d.intervencion)));
+  if (porConseguir.length > 0 && !paraStock) lineas.push('', avisoNumero(numeroFactura));
   lineas.push('', avisoAdjunto, '', avisoConsultas, '', `— ${d.firma}`);
   const texto = lineas.join('\n');
 
@@ -184,15 +202,19 @@ export function armarMailSolicitud(d: DatosMail): MailArmado {
     ),
     `${escaparHtml(avisoFactura('§')).replace('§', `<strong>${numeroIntervencion}</strong>`)}</p>`,
   ].join('');
+  const avisoNumeroHtml = escaparHtml(avisoNumero('§')).replace('§', `<strong>${numeroFactura}</strong>`);
+  const encabezadoHtml = paraStock
+    ? [`<p><strong>${titulo}</strong></p>`, `<p>Pide: ${escaparHtml(d.solicitante)}<br />${avisoNumeroHtml}</p>`]
+    : [
+        `<p><strong>${titulo}</strong><br />Intervención N.º ${d.intervencion}</p>`,
+        `<p>Pide: ${escaparHtml(d.solicitante)}<br />Máquina: ${escaparHtml(textoMaquina(d.maquinaCodigo, d.maquinaNombre))}<br />${d.trabajo ? `${escaparHtml(textoTrabajo(d.trabajo))}<br />` : ''}Sector: ${escaparHtml(d.sector)}</p>`,
+      ];
   const html = [
-    `<p><strong>${titulo}</strong><br />Intervención N.º ${d.intervencion}</p>`,
-    `<p>Pide: ${escaparHtml(d.solicitante)}<br />Máquina: ${escaparHtml(maquina)}<br />${d.trabajo ? `${escaparHtml(textoTrabajo(d.trabajo))}<br />` : ''}Sector: ${escaparHtml(d.sector)}</p>`,
+    ...encabezadoHtml,
     porConseguir.length > 0 ? tabla : '',
     realizados.length > 0 ? parteRealizados : '',
     d.observacionGeneral ? `<p>Observación: ${escaparHtml(d.observacionGeneral)}</p>` : '',
-    porConseguir.length > 0
-      ? `<p>${escaparHtml(avisoIntervencion('§')).replace('§', `<strong>${d.intervencion}</strong>`)}</p>`
-      : '',
+    porConseguir.length > 0 && !paraStock ? `<p>${avisoNumeroHtml}</p>` : '',
     `<p>${escaparHtml(avisoAdjunto)}</p>`,
     `<p style="color:#666;font-size:12px">${escaparHtml(avisoConsultas)}</p>`,
     `<p>— ${escaparHtml(d.firma)}</p>`,
